@@ -1,0 +1,59 @@
+
+name: Build English Diploma Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'English-Diploma-New-GitHub.zip'
+      - '.github/workflows/main.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Extract project
+        run: |
+          unzip -q English-Diploma-New-GitHub.zip -d extracted
+
+      - name: Install and prepare Android
+        run: |
+          PROJECT_DIR=$(dirname "$(find extracted -name package.json -print -quit)")
+          if [ "$PROJECT_DIR" = "extracted" ] && [ ! -f extracted/package.json ]; then
+            echo "package.json not found"
+            exit 1
+          fi
+          cd "$PROJECT_DIR"
+          echo "PROJECT_DIR=$PWD" >> $GITHUB_ENV
+          npm install
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Build APK
+        run: |
+          cd "$PROJECT_DIR/android"
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: English-Diploma-New-APK
+          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
