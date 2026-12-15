@@ -1,10 +1,102 @@
 import fs from 'node:fs';
+
 const file = 'www/index.html';
 let html = fs.readFileSync(file, 'utf8');
-const start = html.indexOf('<script id="english-diploma-native-tts">');
-const close = '</script>';
-const end = start >= 0 ? html.indexOf(close, start) : -1;
-const bridge = `<script id="english-diploma-native-tts">
+
+function replaceRequired(pattern, replacement, label) {
+  if (!pattern.test(html)) throw new Error('Required source not found: ' + label);
+  html = html.replace(pattern, replacement);
+}
+
+// 1) Keep the embedded MP3 clips, but reliably fall back when a clip cannot play.
+const speakReplacement = String.raw`function speak(t){
+  const fallback = () => {
+    try {
+      if (window.NativeTextToSpeech) {
+        const lang = (typeof S !== 'undefined' && S.accent === 'UK') ? 'en-GB' : 'en-US';
+        Promise.resolve(window.NativeTextToSpeech.speak(String(t || ''), false, {lang:lang, rate:.85}))
+          .catch(() => browserSpeakFallback(t));
+        return;
+      }
+    } catch (e) {}
+    browserSpeakFallback(t);
+  };
+  try { if (CUR) CUR.pause(); } catch (e) {}
+  const clip = (typeof AUDIO !== 'undefined' && AUDIO) ? AUDIO[t] : null;
+  if (clip) {
+    let usedFallback = false;
+    const useFallback = () => { if (!usedFallback) { usedFallback = true; fallback(); } };
+    try {
+      const audio = new Audio('data:audio/mpeg;base64,' + clip);
+      audio.preload = 'auto';
+      audio.playbackRate = 1;
+      audio.onerror = useFallback;
+      CUR = audio;
+      const result = audio.play();
+      if (result && typeof result.catch === 'function') result.catch(useFallback);
+      return;
+    } catch (e) { useFallback(); return; }
+  }
+  fallback();
+}
+function browserSpeakFallback(t) {
+  try {
+    if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) {
+      toast('الصوت غير متاح لهذه الجملة على جهازك');
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(String(t || ''));
+    utterance.lang = (typeof S !== 'undefined' && S.accent === 'UK') ? 'en-GB' : 'en-US';
+    utterance.rate = .85;
+    try { if (typeof VOICE !== 'undefined' && VOICE) utterance.voice = VOICE; } catch (e) {}
+    window.speechSynthesis.speak(utterance);
+  } catch (e) { toast('تعذر تشغيل الصوت على هذا الجهاز'); }
+}
+function beep()`;
+replaceRequired(/function speak\(t\)\s*\{[\s\S]*?\n\}\nfunction beep\(\)/, speakReplacement, 'original speak(t) function');
+
+// 2) Ask for the microphone only when the learner presses the microphone button.
+// Capacitor's BridgeWebChromeClient displays Android's runtime permission dialog
+// for AUDIO_CAPTURE when RECORD_AUDIO and MODIFY_AUDIO_SETTINGS are declared.
+const micReplacement = String.raw`async function micEnsure(){
+  micErr = null;
+  if (!window.isSecureContext) { micErr = {code:'insecure'}; return false; }
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+    micErr = {code:'unsupported'}; return false;
+  }
+  let stream = null, timer = null;
+  try {
+    stream = await Promise.race([
+      navigator.mediaDevices.getUserMedia({audio:true}),
+      new Promise((_, reject) => { timer = setTimeout(() => reject({name:'MicTimeout'}), 30000); })
+    ]);
+    clearTimeout(timer);
+    stream.getTracks().forEach(track => track.stop());
+    await new Promise(resolve => setTimeout(resolve, 250));
+    return true;
+  } catch (e) {
+    clearTimeout(timer);
+    const name = (e && e.name) || '';
+    let code = 'other';
+    if (name === 'MicTimeout') code = 'timeout';
+    else if (name === 'SecurityError') code = 'insecure';
+    else if (/NotAllowed|PermissionDenied/.test(name)) code = 'denied';
+    else if (/NotFound|DevicesNotFound|Overconstrained/.test(name)) code = 'notfound';
+    else if (/NotReadable|TrackStart|Abort/.test(name)) code = 'busy';
+    else if (name === 'TypeError') code = 'unsupported';
+    micErr = {code:code, detail:name};
+    return false;
+  }
+}
+async function micDiag()`;
+replaceRequired(/async function micEnsure\(\)\s*\{[\s\S]*?\nasync function micDiag\(\)/, micReplacement, 'micEnsure function');
+
+// 3) Remove the earlier ineffective global speech override, if it exists.
+html = html.replace(/<script id="english-diploma-speech-fallback">[\s\S]*?<\/script>/g, '');
+
+// 4) Register the native TTS bridge after the app's own script has loaded.
+const bridge = String.raw`<script id="english-diploma-native-tts">
 (function () {
   var cap = window.Capacitor, plugin = null;
   try {
@@ -12,102 +104,27 @@ const bridge = `<script id="english-diploma-native-tts">
     if (!plugin && cap && typeof cap.registerPlugin === 'function') plugin = cap.registerPlugin('NativeTextToSpeech');
   } catch (e) {}
   var nativeReady = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform() && plugin);
-  window.__nativeTTSAvailable = nativeReady;
   window.NativeTextToSpeech = nativeReady ? {
     speak: function (text, slow, extra) {
-      return plugin.speak(Object.assign({text:String(text||''),lang:'en-US',rate:slow?.6:.9,pitch:1,volume:1},extra||{}));
+      var args = Object.assign({text:String(text || ''), lang:'en-US', rate:slow ? .6 : .9, pitch:1, volume:1}, extra || {});
+      return plugin.speak(args);
     },
     stop: function () { return plugin.stop(); },
     getVoices: function () { return plugin.getVoices(); }
   } : null;
-  window.__cancelSpeech = function () {
-    if(nativeReady&&plugin){try{var p=plugin.stop();if(p&&p.catch)p.catch(function(){});}catch(e){}}
-    if(window.speechSynthesis){try{window.speechSynthesis.cancel();}catch(e){}}
-  };
 })();
 </script>`;
-if (start >= 0 && end >= 0) html = html.slice(0, start) + bridge + html.slice(end + close.length);
-else html = html.replace('</body>', bridge + '</body>');
+const bridgePattern = /<script id="english-diploma-native-tts">[\s\S]*?<\/script>/;
+if (bridgePattern.test(html)) html = html.replace(bridgePattern, bridge);
+else html = html.replace('</body>', bridge + '\n</body>');
 
-const micFix = `async function micEnsure(){micErr=null;
-  if(!window.isSecureContext){micErr={code:'insecure'};return false;}
-  if(!navigator.mediaDevices||typeof navigator.mediaDevices.getUserMedia!=='function'){micErr={code:'unsupported'};return false;}
-  let stream=null,timer=null;
-  try{
-    stream=await Promise.race([
-      navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}),
-      new Promise((_,rej)=>{timer=setTimeout(()=>rej({name:'MicTimeout'}),30000);})]);
-    clearTimeout(timer);
-    stream.getTracks().forEach(t=>t.stop());
-    try{localStorage.setItem('eb-mic','1');}catch(x){}
-    await new Promise(r=>setTimeout(r,300));
-    return true;
-  }catch(e){clearTimeout(timer);try{localStorage.removeItem('eb-mic');}catch(x){}
-    const n=(e&&e.name)||'',msg=(e&&e.message)||'';
-    let code;
-    if(n==='MicTimeout')code='timeout';
-    else if(n==='SecurityError')code='insecure';
-    else if(/NotAllowed|PermissionDenied/.test(n))code=/dismiss/i.test(msg)?'dismissed':'denied';
-    else if(/NotFound|DevicesNotFound|Overconstrained/.test(n))code='notfound';
-    else if(/NotReadable|TrackStart|Abort/.test(n))code='busy';
-    else if(n==='TypeError')code='unsupported';
-    else code='other';
-    micErr={code,detail:n};return false;}}
-`;
-const micPattern = /async function micEnsure\(\)\s*\{[\s\S]*?\nasync function micDiag\(\)/;
-if (micPattern.test(html)) html = html.replace(micPattern, micFix + '\nasync function micDiag()');
-else console.warn('micEnsure not found; microphone patch skipped');
+// 5) Ensure browser/PWA icon links point at the icon files already bundled by the project.
+const iconLinks = '<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png"><link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">';
+if (/<link[^>]+rel=["'](?:icon|apple-touch-icon)/i.test(html)) {
+  html = html.replace(/<link[^>]+rel=["'](?:icon|apple-touch-icon)[^>]*>/i, iconLinks);
+} else {
+  html = html.replace('</head>', iconLinks + '\n</head>');
+}
 
-const speechFix = `<script id="english-diploma-speech-fallback">
-(function(){
-  function browserSpeak(text, slow){
-    try {
-      if(!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) return false;
-      window.speechSynthesis.cancel();
-      var u=new SpeechSynthesisUtterance(text);
-      u.lang=(typeof S!=='undefined'&&S.accent==='UK')?'en-GB':'en-US';
-      u.rate=slow?0.6:0.9;
-      try{if(typeof voiceFor==='function'){var v=voiceFor();if(v)u.voice=v;}}catch(e){}
-      window.speechSynthesis.speak(u); return true;
-    } catch(e){return false;}
-  }
-  function nativeSpeak(text, slow, quiet){
-    if(window.NativeTextToSpeech){
-      try{
-        var lang=(typeof S!=='undefined'&&S.accent==='UK')?'en-GB':'en-US';
-        Promise.resolve(window.NativeTextToSpeech.speak(text,!!slow,{lang:lang,rate:slow?0.6:0.9}))
-          .catch(function(){if(!browserSpeak(text,slow)&&!quiet&&typeof toast==='function')toast('تعذر تشغيل الصوت. تحقق من تثبيت محرك تحويل النص إلى كلام.');});
-        return true;
-      }catch(e){}
-    }
-    if(!browserSpeak(text,slow)&&!quiet&&typeof toast==='function')toast('الصوت غير متاح على هذا الجهاز.');
-    return false;
-  }
-  window.speak=function(value, slow, quiet){
-    var text=String(value==null?'':value).trim(); if(!text)return;
-    var isSlow=slow===true || (typeof S!=='undefined'&&!!S.slow);
-    try{if(window.__cancelSpeech)window.__cancelSpeech();}catch(e){}
-    try{if(typeof CUR!=='undefined'&&CUR)CUR.pause();}catch(e){}
-    var clip=null;
-    try{if(typeof AN!=='undefined'&&typeof norm==='function')clip=AN[norm(text)];}catch(e){}
-    if(clip){
-      try{
-        var a=new Audio('data:audio/mpeg;base64,'+clip); a.playbackRate=isSlow?0.7:1;
-        var p=a.play();
-        if(p&&typeof p.then==='function'){
-          p.then(function(){try{CUR=a;}catch(e){}}).catch(function(){nativeSpeak(text,isSlow,quiet);});
-        } else {try{CUR=a;}catch(e){}}
-        return;
-      }catch(e){}
-    }
-    nativeSpeak(text,isSlow,quiet);
-  };
-})();
-</script>`;
-if (!html.includes('id="english-diploma-speech-fallback"')) html = html.replace('</body>', speechFix + '</body>');
-
-const icons = '<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png"><link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">';
-if (/<link[^>]+rel=["'](?:icon|apple-touch-icon)/i.test(html)) html = html.replace(/<link[^>]+rel=["'](?:icon|apple-touch-icon)[^>]*>/i, icons);
-else html = html.replace('</head>', icons + '</head>');
 fs.writeFileSync(file, html, 'utf8');
-console.log('Patched speech fallback, microphone first-tap permission flow, and PWA icons.');
+console.log('Applied audio clip fallback, first-tap microphone permission flow, native TTS bridge, and icon links.');
