@@ -17,21 +17,17 @@ jobs:
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
-
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-
       - name: Extract project
         run: unzip -q English-Diploma-New-GitHub.zip -d extracted
-
       - name: Apply audio, microphone, and icon repairs
         run: |
           set -euo pipefail
@@ -39,7 +35,6 @@ jobs:
           test -f "$PROJECT_DIR/package.json"
           mkdir -p "$PROJECT_DIR/native/android"
           cp build-patches/NativeTextToSpeechPlugin.java "$PROJECT_DIR/native/android/NativeTextToSpeechPlugin.java"
-
           if [ ! -f "$PROJECT_DIR/native/android/MainActivity.java" ]; then
             cat > "$PROJECT_DIR/native/android/MainActivity.java" <<'JAVA'
           package com.englishdiploma.standalone;
@@ -56,91 +51,42 @@ jobs:
             echo "Existing MainActivity.java needs explicit NativeTextToSpeechPlugin registration."
             exit 1
           fi
-
           mkdir -p "$PROJECT_DIR/assets"
           cp "$PROJECT_DIR/resources/icon.png" "$PROJECT_DIR/assets/icon.png"
           cd "$PROJECT_DIR"
           node "$GITHUB_WORKSPACE/build-patches/patch-html.mjs"
-
-          node -e "const fs=require('fs');const p='www/manifest.webmanifest';const m=JSON.parse(fs.readFileSync(p,'utf8'));m.icons=m.icons.map(i=>({...i,purpose:'any maskable'}));fs.writeFileSync(p,JSON.stringify(m,null,2)+'\\n')"
-          if [ -f www/sw.js ]; then sed -i 's/english-diploma-shell-v[0-9]*/english-diploma-shell-v6/' www/sw.js; fi
+          node -e "const fs=require('fs');const p='www/manifest.webmanifest';const m=JSON.parse(fs.readFileSync(p,'utf8'));m.icons=m.icons.map(i=>({...i,purpose:'any maskable'}));fs.writeFileSync(p,JSON.stringify(m,null,2)+'\n')"
+          if [ -f www/sw.js ]; then sed -i 's/english-diploma-shell-v[0-9]*/english-diploma-shell-v7/' www/sw.js; fi
           echo "PROJECT_DIR=$PWD" >> "$GITHUB_ENV"
-
       - name: Install and prepare Android
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
           npm install
           if [ ! -d android ]; then npx cap add android; fi
-
           MANIFEST=android/app/src/main/AndroidManifest.xml
-          grep -q 'android.permission.RECORD_AUDIO' "$MANIFEST" || sed -i '/<manifest/a\\    <uses-permission android:name="android.permission.RECORD_AUDIO" />' "$MANIFEST"
-          grep -q 'android.permission.MODIFY_AUDIO_SETTINGS' "$MANIFEST" || sed -i '/<manifest/a\\    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />' "$MANIFEST"
-
+          grep -q 'android.permission.RECORD_AUDIO' "$MANIFEST" || sed -i '/<manifest/a\    <uses-permission android:name="android.permission.RECORD_AUDIO" />' "$MANIFEST"
+          grep -q 'android.permission.MODIFY_AUDIO_SETTINGS' "$MANIFEST" || sed -i '/<manifest/a\    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />' "$MANIFEST"
           npx cap sync android
-
           if [ -f android/variables.gradle ]; then
-            python3 - <<'PY'
-import re
-from pathlib import Path
-paths = [Path('android/variables.gradle'), Path('android/build.gradle')]
-for p in paths:
-    if not p.exists():
-        continue
-    s = p.read_text()
-    s, n = re.subn(r'(minSdkVersion\\s*=\\s*)\\d+', r'\\g<1>24', s, count=1)
-    if n:
-        p.write_text(s)
-        break
-else:
-    raise SystemExit('Could not locate minSdkVersion in the generated Android project.')
-PY
+            sed -i -E 's/minSdkVersion[[:space:]]*=[[:space:]]*[0-9]+/minSdkVersion = 24/' android/variables.gradle
           elif grep -q 'minSdkVersion' android/build.gradle; then
-            python3 - <<'PY'
-import re
-from pathlib import Path
-paths = [Path('android/variables.gradle'), Path('android/build.gradle')]
-for p in paths:
-    if not p.exists():
-        continue
-    s = p.read_text()
-    s, n = re.subn(r'(minSdkVersion\\s*=\\s*)\\d+', r'\\g<1>24', s, count=1)
-    if n:
-        p.write_text(s)
-        break
-else:
-    raise SystemExit('Could not locate minSdkVersion in the generated Android project.')
-PY
+            sed -i -E 's/minSdkVersion[[:space:]]*=[[:space:]]*[0-9]+/minSdkVersion = 24/' android/build.gradle
           else
             echo "Could not locate minSdkVersion in the generated Android project."
             exit 1
           fi
-
-          python3 - <<'PY'
-          import os, re
-          from pathlib import Path
-          p = Path("android/app/build.gradle")
-          s = p.read_text()
-          code = 100 + int(os.environ["GITHUB_RUN_NUMBER"])
-          s, n1 = re.subn(r"versionCode\s+\d+", f"versionCode {code}", s, count=1)
-          s, n2 = re.subn(r'versionName\s+"[^"]+"', f'versionName "1.0.{code}"', s, count=1)
-          if n1 != 1 or n2 != 1:
-              raise SystemExit("Could not safely update Android versionCode/versionName.")
-          p.write_text(s)
-          PY
-
+          node -e 'const fs=require("fs");const p="android/app/build.gradle";let s=fs.readFileSync(p,"utf8");const code=100+Number(process.env.GITHUB_RUN_NUMBER);let n=0;s=s.replace(/versionCode\s+\d+/,()=>{n++;return "versionCode "+code;});s=s.replace(/versionName\s+"[^"]+"/, "versionName \"1.0."+code+"\"");if(n!==1)throw new Error("Could not update versionCode");fs.writeFileSync(p,s);'
           npx @capacitor/assets generate --android
           mkdir -p android/app/src/main/java/com/englishdiploma/standalone
           cp native/android/MainActivity.java android/app/src/main/java/com/englishdiploma/standalone/MainActivity.java
           cp native/android/NativeTextToSpeechPlugin.java android/app/src/main/java/com/englishdiploma/standalone/NativeTextToSpeechPlugin.java
-
       - name: Build Android APK
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR/android"
           chmod +x gradlew
           ./gradlew assembleDebug
-
       - name: Sign APK with the permanent app key
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -153,20 +99,12 @@ PY
           test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "Missing GitHub Actions secret: ANDROID_KEYSTORE_PASSWORD"; exit 1; }
           test -n "$ANDROID_KEY_ALIAS" || { echo "Missing GitHub Actions secret: ANDROID_KEY_ALIAS"; exit 1; }
           test -n "$ANDROID_KEY_PASSWORD" || { echo "Missing GitHub Actions secret: ANDROID_KEY_PASSWORD"; exit 1; }
-
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/english-diploma.jks"
           BUILD_TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
           APK="$PROJECT_DIR/android/app/build/outputs/apk/debug/app-debug.apk"
           "$BUILD_TOOLS/zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/english-diploma-aligned.apk"
-          "$BUILD_TOOLS/apksigner" sign \
-            --ks "$RUNNER_TEMP/english-diploma.jks" \
-            --ks-key-alias "$ANDROID_KEY_ALIAS" \
-            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
-            --key-pass env:ANDROID_KEY_PASSWORD \
-            --out "$PROJECT_DIR/android/app/build/outputs/apk/debug/English-Diploma-New.apk" \
-            "$RUNNER_TEMP/english-diploma-aligned.apk"
+          "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/english-diploma.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "$PROJECT_DIR/android/app/build/outputs/apk/debug/English-Diploma-New.apk" "$RUNNER_TEMP/english-diploma-aligned.apk"
           "$BUILD_TOOLS/apksigner" verify --verbose "$PROJECT_DIR/android/app/build/outputs/apk/debug/English-Diploma-New.apk"
-
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
