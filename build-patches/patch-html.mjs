@@ -4,7 +4,7 @@ let html = fs.readFileSync(file, 'utf8');
 const start = html.indexOf('<script id="english-diploma-native-tts">');
 const close = '</script>';
 const end = start >= 0 ? html.indexOf(close, start) : -1;
-if (start < 0 || end < 0) throw new Error('Native TTS bridge block was not found');
+const hasBridge = start >= 0 && end >= 0;
 const bridge = `<script id="english-diploma-native-tts">
 /* Native Android speech bridge with fallback and asynchronous voice discovery. */
 (function () {
@@ -53,7 +53,7 @@ const bridge = `<script id="english-diploma-native-tts">
   });
 })();
 </script>`;
-html = html.slice(0, start) + bridge + html.slice(end + close.length);
+if (hasBridge) html = html.slice(0, start) + bridge + html.slice(end + close.length);\nelse html = html.replace('</body>', bridge + '</body>');
 const icons = '<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png"><link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">';
 if (/<link[^>]+rel=["'](?:icon|apple-touch-icon)/i.test(html)) {
   html = html.replace(/<link[^>]+rel=["'](?:icon|apple-touch-icon)[^>]*>/i, icons);
