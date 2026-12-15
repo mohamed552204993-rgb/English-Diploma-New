@@ -31,6 +31,19 @@ jobs:
           test -f "$PROJECT_DIR/package.json"
           mkdir -p "$PROJECT_DIR/native/android"
           cp build-patches/NativeTextToSpeechPlugin.java "$PROJECT_DIR/native/android/NativeTextToSpeechPlugin.java"
+          if [ ! -f "$PROJECT_DIR/native/android/MainActivity.java" ]; then
+            cat > "$PROJECT_DIR/native/android/MainActivity.java" <<'JAVA'
+          package com.englishdiploma.standalone;
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+          public class MainActivity extends BridgeActivity {
+            @Override public void onCreate(Bundle savedInstanceState) {
+              registerPlugin(NativeTextToSpeechPlugin.class);
+              super.onCreate(savedInstanceState);
+            }
+          }
+          JAVA
+          fi
           mkdir -p "$PROJECT_DIR/assets"
           cp "$PROJECT_DIR/resources/icon.png" "$PROJECT_DIR/assets/icon.png"
           cd "$PROJECT_DIR"
@@ -48,9 +61,7 @@ jobs:
           npx cap sync android
           npx @capacitor/assets generate --android
           mkdir -p android/app/src/main/java/com/englishdiploma/standalone
-          if [ -f native/android/MainActivity.java ]; then
-            cp native/android/MainActivity.java android/app/src/main/java/com/englishdiploma/standalone/MainActivity.java
-          fi
+          cp native/android/MainActivity.java android/app/src/main/java/com/englishdiploma/standalone/MainActivity.java
           cp native/android/NativeTextToSpeechPlugin.java android/app/src/main/java/com/englishdiploma/standalone/NativeTextToSpeechPlugin.java
       - name: Build APK
         run: |
