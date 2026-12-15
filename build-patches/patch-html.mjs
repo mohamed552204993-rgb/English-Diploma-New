@@ -6,12 +6,12 @@ const close = '</script>';
 const end = start >= 0 ? html.indexOf(close, start) : -1;
 if (start < 0 || end < 0) throw new Error('Native TTS bridge block was not found');
 const bridge = `<script id="english-diploma-native-tts">
-/* Native Android speech bridge with delayed WebView voice support and fallback. */
+/* Native Android speech bridge with fallback and asynchronous voice discovery. */
 (function () {
   var cap = window.Capacitor, plugin = null;
   try {
-    if (cap && typeof cap.registerPlugin === 'function') plugin = cap.registerPlugin('NativeTextToSpeech');
-    else if (cap && cap.Plugins) plugin = cap.Plugins.NativeTextToSpeech || null;
+    if (cap && cap.Plugins) plugin = cap.Plugins.NativeTextToSpeech || null;
+    if (!plugin && cap && typeof cap.registerPlugin === 'function') plugin = cap.registerPlugin('NativeTextToSpeech');
   } catch (e) {}
   var nativeReady = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform() && plugin);
   window.__nativeTTSAvailable = nativeReady;
@@ -26,7 +26,7 @@ const bridge = `<script id="english-diploma-native-tts">
     u = u || {};
     if (nativeReady && plugin) {
       try {
-        Promise.resolve(plugin.speak({text:String(u.text||''),lang:String(u.lang||'en-US'),rate:Number(u.rate||.9),pitch:Number(u.pitch||1),volume:1}))
+        Promise.resolve(plugin.speak({text:String(u.text||''),lang:String(u.lang||'en-US'),rate:Number(u.rate||.9),pitch:Number(u.pitch||1),volume:1,voiceName:(u.voice&&u.voice.name)?String(u.voice.name):''}))
           .then(function(){try{if(typeof u.onend==='function')u.onend({type:'end'});}catch(e){}})
           .catch(function(err){
             if(window.speechSynthesis&&window.SpeechSynthesisUtterance){try{window.speechSynthesis.speak(u);return;}catch(e){}}
@@ -49,12 +49,16 @@ const bridge = `<script id="english-diploma-native-tts">
       if(list.length&&!done){done=true;resolve(list);}}
     collect();
     if(!done){try{window.speechSynthesis.addEventListener('voiceschanged',collect);}catch(e){}
-      setTimeout(function(){collect();if(!done){done=true;resolve([]);}},2500);}
+      setTimeout(function(){collect();if(!done){done=true;resolve([]);}},3000);}
   });
 })();
 </script>`;
 html = html.slice(0, start) + bridge + html.slice(end + close.length);
 const icons = '<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png"><link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">';
-html = html.replace(/<link rel="icon"[^>]*>/i, icons);
+if (/<link[^>]+rel=["'](?:icon|apple-touch-icon)/i.test(html)) {
+  html = html.replace(/<link[^>]+rel=["'](?:icon|apple-touch-icon)[^>]*>/i, icons);
+} else {
+  html = html.replace('</head>', icons + '</head>');
+}
 fs.writeFileSync(file, html, 'utf8');
-console.log('Patched speech bridge and icon declarations.');
+console.log('Patched native speech bridge and PWA icon declarations.');
