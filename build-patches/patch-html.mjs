@@ -53,7 +53,8 @@ const bridge = `<script id="english-diploma-native-tts">
   });
 })();
 </script>`;
-if (hasBridge) html = html.slice(0, start) + bridge + html.slice(end + close.length);\nelse html = html.replace('</body>', bridge + '</body>');
+if (hasBridge) html = html.slice(0, start) + bridge + html.slice(end + close.length);
+else html = html.replace('</body>', bridge + '</body>');
 const icons = '<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png"><link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">';
 if (/<link[^>]+rel=["'](?:icon|apple-touch-icon)/i.test(html)) {
   html = html.replace(/<link[^>]+rel=["'](?:icon|apple-touch-icon)[^>]*>/i, icons);
