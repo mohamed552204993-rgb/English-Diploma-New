@@ -44,6 +44,7 @@ jobs:
           }
           JAVA
           fi
+          mkdir -p "$PROJECT_DIR/assets"
           cp "$PROJECT_DIR/resources/icon.png" "$PROJECT_DIR/assets/icon.png"
           cd "$PROJECT_DIR"
           node "$GITHUB_WORKSPACE/build-patches/patch-html.mjs"
