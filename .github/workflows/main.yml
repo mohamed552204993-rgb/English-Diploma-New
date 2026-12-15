@@ -31,35 +31,26 @@ jobs:
           test -f "$PROJECT_DIR/package.json"
           mkdir -p "$PROJECT_DIR/native/android"
           cp build-patches/NativeTextToSpeechPlugin.java "$PROJECT_DIR/native/android/NativeTextToSpeechPlugin.java"
-          if [ ! -f "$PROJECT_DIR/native/android/MainActivity.java" ]; then
-            cat > "$PROJECT_DIR/native/android/MainActivity.java" <<'JAVA'
-          package com.englishdiploma.standalone;
-          import android.os.Bundle;
-          import com.getcapacitor.BridgeActivity;
-          public class MainActivity extends BridgeActivity {
-            @Override public void onCreate(Bundle savedInstanceState) {
-              registerPlugin(NativeTextToSpeechPlugin.class);
-              super.onCreate(savedInstanceState);
-            }
-          }
-          JAVA
-          fi
           mkdir -p "$PROJECT_DIR/assets"
           cp "$PROJECT_DIR/resources/icon.png" "$PROJECT_DIR/assets/icon.png"
           cd "$PROJECT_DIR"
           node "$GITHUB_WORKSPACE/build-patches/patch-html.mjs"
           node -e "const fs=require('fs');const p='www/manifest.webmanifest';const m=JSON.parse(fs.readFileSync(p,'utf8'));m.icons=m.icons.map(i=>({...i,purpose:'any maskable'}));fs.writeFileSync(p,JSON.stringify(m,null,2)+'\\n')"
-          sed -i 's/english-diploma-shell-v2/english-diploma-shell-v3/' www/sw.js
+          sed -i 's/english-diploma-shell-v2/english-diploma-shell-v4/' www/sw.js
           echo "PROJECT_DIR=$PWD" >> "$GITHUB_ENV"
       - name: Install and prepare Android
         run: |
           cd "$PROJECT_DIR"
           npm install
           if [ ! -d android ]; then npx cap add android; fi
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.RECORD_AUDIO' "$MANIFEST" || sed -i '/<manifest/a\    <uses-permission android:name="android.permission.RECORD_AUDIO" />' "$MANIFEST"
           npx cap sync android
           npx @capacitor/assets generate --android
           mkdir -p android/app/src/main/java/com/englishdiploma/standalone
-          cp native/android/MainActivity.java android/app/src/main/java/com/englishdiploma/standalone/MainActivity.java
+          if [ -f native/android/MainActivity.java ]; then
+            cp native/android/MainActivity.java android/app/src/main/java/com/englishdiploma/standalone/MainActivity.java
+          fi
           cp native/android/NativeTextToSpeechPlugin.java android/app/src/main/java/com/englishdiploma/standalone/NativeTextToSpeechPlugin.java
       - name: Build APK
         run: |
