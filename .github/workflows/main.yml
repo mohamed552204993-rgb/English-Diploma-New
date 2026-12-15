@@ -57,7 +57,7 @@ jobs:
           npm install
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
-          npx capacitor-assets generate --android
+          npx @capacitor/assets generate --android
           mkdir -p android/app/src/main/java/com/englishdiploma/standalone
           cp native/android/MainActivity.java android/app/src/main/java/com/englishdiploma/standalone/MainActivity.java
           cp native/android/NativeTextToSpeechPlugin.java android/app/src/main/java/com/englishdiploma/standalone/NativeTextToSpeechPlugin.java
