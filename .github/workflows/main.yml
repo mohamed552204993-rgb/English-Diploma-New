@@ -29,7 +29,21 @@ jobs:
         run: |
           PROJECT_DIR=$(dirname "$(find extracted -name package.json -print -quit)")
           test -f "$PROJECT_DIR/package.json"
+          mkdir -p "$PROJECT_DIR/native/android"
           cp build-patches/NativeTextToSpeechPlugin.java "$PROJECT_DIR/native/android/NativeTextToSpeechPlugin.java"
+          if [ ! -f "$PROJECT_DIR/native/android/MainActivity.java" ]; then
+            cat > "$PROJECT_DIR/native/android/MainActivity.java" <<'JAVA'
+          package com.englishdiploma.standalone;
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+          public class MainActivity extends BridgeActivity {
+            @Override public void onCreate(Bundle savedInstanceState) {
+              registerPlugin(NativeTextToSpeechPlugin.class);
+              super.onCreate(savedInstanceState);
+            }
+          }
+          JAVA
+          fi
           cp "$PROJECT_DIR/resources/icon.png" "$PROJECT_DIR/assets/icon.png"
           cd "$PROJECT_DIR"
           node "$GITHUB_WORKSPACE/build-patches/patch-html.mjs"
