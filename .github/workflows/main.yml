@@ -80,9 +80,37 @@ jobs:
           npx cap sync android
 
           if [ -f android/variables.gradle ]; then
-            sed -i -E 's/(minSdkVersion[[:space:]]*=[[:space:]]*)[0-9]+/\\124/' android/variables.gradle
+            python3 - <<'PY'
+import re
+from pathlib import Path
+paths = [Path('android/variables.gradle'), Path('android/build.gradle')]
+for p in paths:
+    if not p.exists():
+        continue
+    s = p.read_text()
+    s, n = re.subn(r'(minSdkVersion\\s*=\\s*)\\d+', r'\\g<1>24', s, count=1)
+    if n:
+        p.write_text(s)
+        break
+else:
+    raise SystemExit('Could not locate minSdkVersion in the generated Android project.')
+PY
           elif grep -q 'minSdkVersion' android/build.gradle; then
-            sed -i -E 's/(minSdkVersion[[:space:]]+)[0-9]+/\\124/' android/build.gradle
+            python3 - <<'PY'
+import re
+from pathlib import Path
+paths = [Path('android/variables.gradle'), Path('android/build.gradle')]
+for p in paths:
+    if not p.exists():
+        continue
+    s = p.read_text()
+    s, n = re.subn(r'(minSdkVersion\\s*=\\s*)\\d+', r'\\g<1>24', s, count=1)
+    if n:
+        p.write_text(s)
+        break
+else:
+    raise SystemExit('Could not locate minSdkVersion in the generated Android project.')
+PY
           else
             echo "Could not locate minSdkVersion in the generated Android project."
             exit 1
@@ -94,8 +122,8 @@ jobs:
           p = Path("android/app/build.gradle")
           s = p.read_text()
           code = 100 + int(os.environ["GITHUB_RUN_NUMBER"])
-          s, n1 = re.subn(r"versionCode\\s+\\d+", f"versionCode {code}", s, count=1)
-          s, n2 = re.subn(r'versionName\\s+"[^"]+"', f'versionName "1.0.{code}"', s, count=1)
+          s, n1 = re.subn(r"versionCode\s+\d+", f"versionCode {code}", s, count=1)
+          s, n2 = re.subn(r'versionName\s+"[^"]+"', f'versionName "1.0.{code}"', s, count=1)
           if n1 != 1 or n2 != 1:
               raise SystemExit("Could not safely update Android versionCode/versionName.")
           p.write_text(s)
@@ -115,10 +143,10 @@ jobs:
 
       - name: Sign APK with the permanent app key
         env:
-          ANDROID_KEYSTORE_BASE64: \${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: \${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: \${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: \${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           test -n "$ANDROID_KEYSTORE_BASE64" || { echo "Missing GitHub Actions secret: ANDROID_KEYSTORE_BASE64"; exit 1; }
@@ -143,4 +171,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: English-Diploma-New-APK
-          path: \${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/English-Diploma-New.apk
+          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/English-Diploma-New.apk
