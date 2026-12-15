@@ -29,8 +29,6 @@ const bridge = `<script id="english-diploma-native-tts">
 if (start >= 0 && end >= 0) html = html.slice(0, start) + bridge + html.slice(end + close.length);
 else html = html.replace('</body>', bridge + '</body>');
 
-/* Always ask through getUserMedia on the first tap. Do not let a stale
-   Permissions-API "denied" result suppress the native/browser permission prompt. */
 const micFix = `async function micEnsure(){micErr=null;
   if(!window.isSecureContext){micErr={code:'insecure'};return false;}
   if(!navigator.mediaDevices||typeof navigator.mediaDevices.getUserMedia!=='function'){micErr={code:'unsupported'};return false;}
@@ -60,8 +58,6 @@ const micPattern = /async function micEnsure\(\)\s*\{[\s\S]*?\nasync function mi
 if (micPattern.test(html)) html = html.replace(micPattern, micFix + '\nasync function micDiag()');
 else console.warn('micEnsure not found; microphone patch skipped');
 
-/* Prefer embedded clips; if a clip fails, or is absent, use native Android
-   TextToSpeech, then the browser engine as a final fallback. */
 const speechFix = `<script id="english-diploma-speech-fallback">
 (function(){
   function browserSpeak(text, slow){
@@ -69,7 +65,7 @@ const speechFix = `<script id="english-diploma-speech-fallback">
       if(!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) return false;
       window.speechSynthesis.cancel();
       var u=new SpeechSynthesisUtterance(text);
-      u.lang=(window.S&&window.S.accent==='UK')?'en-GB':'en-US';
+      u.lang=(typeof S!=='undefined'&&S.accent==='UK')?'en-GB':'en-US';
       u.rate=slow?0.6:0.9;
       try{if(typeof voiceFor==='function'){var v=voiceFor();if(v)u.voice=v;}}catch(e){}
       window.speechSynthesis.speak(u); return true;
@@ -78,7 +74,7 @@ const speechFix = `<script id="english-diploma-speech-fallback">
   function nativeSpeak(text, slow, quiet){
     if(window.NativeTextToSpeech){
       try{
-        var lang=(window.S&&window.S.accent==='UK')?'en-GB':'en-US';
+        var lang=(typeof S!=='undefined'&&S.accent==='UK')?'en-GB':'en-US';
         Promise.resolve(window.NativeTextToSpeech.speak(text,!!slow,{lang:lang,rate:slow?0.6:0.9}))
           .catch(function(){if(!browserSpeak(text,slow)&&!quiet&&typeof toast==='function')toast('تعذر تشغيل الصوت. تحقق من تثبيت محرك تحويل النص إلى كلام.');});
         return true;
@@ -89,7 +85,7 @@ const speechFix = `<script id="english-diploma-speech-fallback">
   }
   window.speak=function(value, slow, quiet){
     var text=String(value==null?'':value).trim(); if(!text)return;
-    var isSlow=slow===true || !!(window.S&&window.S.slow);
+    var isSlow=slow===true || (typeof S!=='undefined'&&!!S.slow);
     try{if(window.__cancelSpeech)window.__cancelSpeech();}catch(e){}
     try{if(typeof CUR!=='undefined'&&CUR)CUR.pause();}catch(e){}
     var clip=null;
@@ -97,7 +93,6 @@ const speechFix = `<script id="english-diploma-speech-fallback">
     if(clip){
       try{
         var a=new Audio('data:audio/mpeg;base64,'+clip); a.playbackRate=isSlow?0.7:1;
-        a.onended=function(){};
         var p=a.play();
         if(p&&typeof p.then==='function'){
           p.then(function(){try{CUR=a;}catch(e){}}).catch(function(){nativeSpeak(text,isSlow,quiet);});
@@ -115,4 +110,4 @@ const icons = '<link rel="icon" type="image/png" sizes="192x192" href="./icon-19
 if (/<link[^>]+rel=["'](?:icon|apple-touch-icon)/i.test(html)) html = html.replace(/<link[^>]+rel=["'](?:icon|apple-touch-icon)[^>]*>/i, icons);
 else html = html.replace('</head>', icons + '</head>');
 fs.writeFileSync(file, html, 'utf8');
-console.log('Patched Android/browser speech fallback, first-tap microphone permission flow, and PWA icons.');
+console.log('Patched speech fallback, microphone first-tap permission flow, and PWA icons.');
