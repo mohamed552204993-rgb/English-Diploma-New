@@ -15,7 +15,7 @@ const speakReplacement = String.raw`function speak(t){
       if (window.NativeTextToSpeech) {
         const lang = (typeof S !== 'undefined' && S.accent === 'UK') ? 'en-GB' : 'en-US';
         Promise.resolve(window.NativeTextToSpeech.speak(String(t || ''), false, {lang:lang, rate:.85}))
-          .catch(() => browserSpeakFallback(t));
+          .catch(() => onlineSpeakFallback(t));
         return;
       }
     } catch (e) {}
@@ -39,10 +39,46 @@ const speakReplacement = String.raw`function speak(t){
   }
   fallback();
 }
+function onlineSpeakFallback(t) {
+  const text = String(t || '').trim();
+  if (!text) return;
+  try {
+    if (CUR) { try { CUR.pause(); } catch (e) {} }
+    const lang = (typeof S !== 'undefined' && S.accent === 'UK') ? 'en-GB' : 'en-US';
+    const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + lang + '&q=' + encodeURIComponent(text);
+    const audio = new Audio(url);
+    audio.preload = 'auto';
+    audio.playbackRate = .85;
+    let settled = false;
+    const fail = () => {
+      if (settled) return;
+      settled = true;
+      browserSpeakFallbackLastResort(text);
+    };
+    audio.onerror = fail;
+    CUR = audio;
+    const p = audio.play();
+    if (p && typeof p.catch === 'function') p.catch(fail);
+    audio.onended = () => { settled = true; };
+  } catch (e) { browserSpeakFallbackLastResort(text); }
+}
+function browserSpeakFallbackLastResort(t) {
+  try {
+    if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) {
+      toast('تعذر الاتصال بخدمة الصوت؛ تحقق من الإنترنت');
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(String(t || ''));
+    u.lang = (typeof S !== 'undefined' && S.accent === 'UK') ? 'en-GB' : 'en-US';
+    u.rate = .85;
+    window.speechSynthesis.speak(u);
+  } catch (e) { toast('تعذر تشغيل الصوت؛ تحقق من الإنترنت وإعدادات الصوت'); }
+}
 function browserSpeakFallback(t) {
   try {
     if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) {
-      toast('الصوت غير متاح لهذه الجملة على جهازك');
+      onlineSpeakFallback(t);
       return;
     }
     window.speechSynthesis.cancel();
