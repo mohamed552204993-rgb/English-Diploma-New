@@ -92,6 +92,62 @@ function browserSpeakFallback(t) {
 function beep()`;
 replaceRequired(/function speak\(t\)\s*\{[\s\S]*?\n\}\nfunction beep\(\)/, speakReplacement, 'original speak(t) function');
 
+// 2) Patch the later speech override used by vocabulary and the separate listening player.
+// The original project reassigns speak() after the first function, which bypassed
+// the native bridge installed above. Keep working embedded clips, then use native TTS.
+const overriddenSpeak = String.raw\`speak=function(t,slow,quiet){
+  const sl=slow===true||S.slow;
+  try{if('speechSynthesis' in window)speechSynthesis.cancel();}catch(x){}
+  const d=AN[norm(t)];
+  if(d&&S.accent!=='UK'&&playClip(d,sl,quiet))return;
+  const text=String(t||'').trim();
+  if(!text)return;
+  const lang=S.accent==='UK'?'en-GB':'en-US';
+  if(window.NativeTextToSpeech){
+    window.NativeTextToSpeech.speak(text,sl,{lang:lang,rate:sl?.6:.9})
+      .catch(()=>onlineSpeakFallback(text));
+    return;
+  }
+  if('speechSynthesis' in window&&window.SpeechSynthesisUtterance){
+    try{
+      const u=new SpeechSynthesisUtterance(text);u.lang=lang;u.rate=sl?.6:.9;
+      const v=voiceFor();if(v)u.voice=v;speechSynthesis.speak(u);return;
+    }catch(x){}
+  }
+  onlineSpeakFallback(text);
+};\`;
+replaceRequired(/speak=function\\(t,slow,quiet\\)\\s*\\{[\\s\\S]*?\\};/, overriddenSpeak, 'later speak reassignment');
+
+const stopListening = "function stopL(){tok++;try{speechSynthesis.cancel();}catch(x){}}";
+const stopListeningFixed = "function stopL(){tok++;try{speechSynthesis.cancel();}catch(x){}try{if(window.NativeTextToSpeech)window.NativeTextToSpeech.stop();}catch(x){}}";
+if (html.includes(stopListening)) html = html.replace(stopListening, stopListeningFixed);
+
+const listeningPlayer = String.raw\`function play(lines,slow){
+  stopL();const my=tok;plays++;
+  const go=async i=>{
+    if(my!==tok||i>=lines.length)return;
+    const text=String(lines[i][1]||'');const lang=S.accent==='UK'?'en-GB':'en-US';
+    const pitch=lines[i][0]==='B'?1.35:1;
+    if(window.NativeTextToSpeech){
+      try{await window.NativeTextToSpeech.speak(text,slow===true,{lang:lang,rate:slow?.6:.9,pitch:pitch});}
+      catch(e){onlineSpeakFallback(text);await new Promise(resolve=>setTimeout(resolve,Math.max(1200,text.length*75)));}
+      if(my===tok)setTimeout(()=>go(i+1),180);
+      return;
+    }
+    if('speechSynthesis' in window&&window.SpeechSynthesisUtterance){
+      const u=new SpeechSynthesisUtterance(text);u.lang=lang;u.rate=slow?.6:.9;u.pitch=pitch;
+      try{const vs=speechSynthesis.getVoices(),w=u.lang.toLowerCase();const v=vs.find(x=>x.lang.replace('_','-').toLowerCase()===w);if(v)u.voice=v;}catch(x){}
+      u.onend=()=>{if(my===tok)setTimeout(()=>go(i+1),250);};
+      u.onerror=()=>{if(my===tok){onlineSpeakFallback(text);setTimeout(()=>go(i+1),Math.max(1200,text.length*75));}};
+      speechSynthesis.speak(u);return;
+    }
+    onlineSpeakFallback(text);
+    if(my===tok)setTimeout(()=>go(i+1),Math.max(1200,text.length*75));
+  };
+  go(0);
+}\`;
+replaceRequired(/function play\\(lines,slow\\)\\s*\\{[\\s\\S]*?\\n\\s*go\\(0\\);\\n\\}/, listeningPlayer, 'listening lesson player');
+
 // 2) Ask for the microphone only when the learner presses the microphone button.
 // Capacitor's BridgeWebChromeClient displays Android's runtime permission dialog
 // for AUDIO_CAPTURE when RECORD_AUDIO and MODIFY_AUDIO_SETTINGS are declared.
