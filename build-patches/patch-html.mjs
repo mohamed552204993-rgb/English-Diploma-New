@@ -95,7 +95,7 @@ replaceRequired(/function speak\(t\)\s*\{[\s\S]*?\n\}\nfunction beep\(\)/, speak
 // 2) Patch the later speech override used by vocabulary and the separate listening player.
 // The original project reassigns speak() after the first function, which bypassed
 // the native bridge installed above. Keep working embedded clips, then use native TTS.
-const overriddenSpeak = String.raw\`speak=function(t,slow,quiet){
+const overriddenSpeak = String.raw`speak=function(t,slow,quiet){
   const sl=slow===true||S.slow;
   try{if('speechSynthesis' in window)speechSynthesis.cancel();}catch(x){}
   const d=AN[norm(t)];
@@ -115,14 +115,14 @@ const overriddenSpeak = String.raw\`speak=function(t,slow,quiet){
     }catch(x){}
   }
   onlineSpeakFallback(text);
-};\`;
-replaceRequired(/speak=function\\(t,slow,quiet\\)\\s*\\{[\\s\\S]*?\\};/, overriddenSpeak, 'later speak reassignment');
+};`;
+replaceRequired(/speak=function\(t,slow,quiet\)\s*\{[\s\S]*?\};/, overriddenSpeak, 'later speak reassignment');
 
 const stopListening = "function stopL(){tok++;try{speechSynthesis.cancel();}catch(x){}}";
 const stopListeningFixed = "function stopL(){tok++;try{speechSynthesis.cancel();}catch(x){}try{if(window.NativeTextToSpeech)window.NativeTextToSpeech.stop();}catch(x){}}";
 if (html.includes(stopListening)) html = html.replace(stopListening, stopListeningFixed);
 
-const listeningPlayer = String.raw\`function play(lines,slow){
+const listeningPlayer = String.raw`function play(lines,slow){
   stopL();const my=tok;plays++;
   const go=async i=>{
     if(my!==tok||i>=lines.length)return;
@@ -145,8 +145,8 @@ const listeningPlayer = String.raw\`function play(lines,slow){
     if(my===tok)setTimeout(()=>go(i+1),Math.max(1200,text.length*75));
   };
   go(0);
-}\`;
-replaceRequired(/function play\\(lines,slow\\)\\s*\\{[\\s\\S]*?\\n\\s*go\\(0\\);\\n\\}/, listeningPlayer, 'listening lesson player');
+}`;
+replaceRequired(/function play\(lines,slow\)\s*\{[\s\S]*?\n\s*go\(0\);\n\}/, listeningPlayer, 'listening lesson player');
 
 // 2) Ask for the microphone only when the learner presses the microphone button.
 // Capacitor's BridgeWebChromeClient displays Android's runtime permission dialog
