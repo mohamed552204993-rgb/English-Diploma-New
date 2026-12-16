@@ -162,5 +162,20 @@ if (/<link[^>]+rel=["'](?:icon|apple-touch-icon)/i.test(html)) {
   html = html.replace('</head>', iconLinks + '\n</head>');
 }
 
+// 6) Repair the separate dialogue/listening player. Embedded-clip failures
+// previously returned immediately without trying any speech fallback.
+const clipFailure = "a.addEventListener('ended',()=>{if(aud===a)clearHL();});";
+const clipRecovery = "a.addEventListener('ended',()=>{if(aud===a)clearHL();});\\n      a.addEventListener('error',()=>{if(aud===a){clearHL();onlineSpeakFallback(spoken);fallback(total/(14*(slow?.6:.9))*1000);}});";
+if (html.includes(clipFailure)) html = html.replace(clipFailure, clipRecovery);
+const playFailure = "if(pr&&pr.catch)pr.catch(()=>toast('تعذر تشغيل الصوت. تأكد أن الجهاز ليس في الوضع الصامت.'));";
+const playRecovery = "if(pr&&pr.catch)pr.catch(()=>{if(aud===a){clearHL();onlineSpeakFallback(spoken);fallback(total/(14*(slow?.6:.9))*1000);}});";
+if (html.includes(playFailure)) html = html.replace(playFailure, playRecovery);
+const noEngine = "if(!('speechSynthesis' in window)){toast('الصوت غير متاح على جهازك');return;}";
+const noEngineRecovery = "if(!('speechSynthesis' in window)){onlineSpeakFallback(spoken);fallback(total/(14*(slow?.6:.9))*1000);return;}";
+if (html.includes(noEngine)) html = html.replace(noEngine, noEngineRecovery);
+const slowOld = "function speakSlow(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=S.accent==='UK'?'en-GB':'en-US';u.rate=.6;speechSynthesis.speak(u);}catch(x){toast('الصوت غير متاح');}}";
+const slowNew = "function speakSlow(t){try{if(window.NativeTextToSpeech){window.NativeTextToSpeech.speak(String(t||''),true,{lang:S.accent==='UK'?'en-GB':'en-US',rate:.6}).catch(()=>onlineSpeakFallback(t));return;}if('speechSynthesis' in window){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(String(t||''));u.lang=S.accent==='UK'?'en-GB':'en-US';u.rate=.6;speechSynthesis.speak(u);return;}onlineSpeakFallback(t);}catch(x){onlineSpeakFallback(t);}}";
+if (html.includes(slowOld)) html = html.replace(slowOld, slowNew);
+else throw new Error('Could not find exact speakSlow implementation');
 fs.writeFileSync(file, html, 'utf8');
 console.log('Applied audio clip fallback, first-tap microphone permission flow, native TTS bridge, and icon links.');
