@@ -165,7 +165,7 @@ if (/<link[^>]+rel=["'](?:icon|apple-touch-icon)/i.test(html)) {
 // 6) Repair the separate dialogue/listening player. Embedded-clip failures
 // previously returned immediately without trying any speech fallback.
 const clipFailure = "a.addEventListener('ended',()=>{if(aud===a)clearHL();});";
-const clipRecovery = "a.addEventListener('ended',()=>{if(aud===a)clearHL();});\\n      a.addEventListener('error',()=>{if(aud===a){clearHL();onlineSpeakFallback(spoken);fallback(total/(14*(slow?.6:.9))*1000);}});";
+const clipRecovery = "a.addEventListener('ended',()=>{if(aud===a)clearHL();});\n      a.addEventListener('error',()=>{if(aud===a){clearHL();onlineSpeakFallback(spoken);fallback(total/(14*(slow?.6:.9))*1000);}});";
 if (html.includes(clipFailure)) html = html.replace(clipFailure, clipRecovery);
 const playFailure = "if(pr&&pr.catch)pr.catch(()=>toast('تعذر تشغيل الصوت. تأكد أن الجهاز ليس في الوضع الصامت.'));";
 const playRecovery = "if(pr&&pr.catch)pr.catch(()=>{if(aud===a){clearHL();onlineSpeakFallback(spoken);fallback(total/(14*(slow?.6:.9))*1000);}});";
