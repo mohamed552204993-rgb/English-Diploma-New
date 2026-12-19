@@ -3,6 +3,19 @@ import fs from 'node:fs';
 const file = 'www/index.html';
 let html = fs.readFileSync(file, 'utf8');
 
+// Point every embedded Supabase client configuration at the current English Diploma project.
+const oldSupabaseUrl = 'https://seerwlfzfbiunhghynch.supabase.co';
+const newSupabaseUrl = 'https://whhztpxodjwdbhbtixzb.supabase.co';
+const oldPublishableKey = 'sb_publishable_5rLCTydWUpI7uNQo5nRQbA_4k90yixl';
+const newPublishableKey = 'sb_publishable_zSH4mWOusoqyNfAa5JIcmg_hNXpd7IE';
+if (!html.includes(oldSupabaseUrl) || !html.includes(oldPublishableKey)) {
+  throw new Error('Expected previous Supabase client configuration was not found; refusing to build with an unknown backend.');
+}
+html = html.replaceAll(oldSupabaseUrl, newSupabaseUrl).replaceAll(oldPublishableKey, newPublishableKey);
+if (html.includes(oldSupabaseUrl) || html.includes(oldPublishableKey)) {
+  throw new Error('Supabase client configuration replacement was incomplete.');
+}
+
 function replaceRequired(pattern, replacement, label) {
   if (!pattern.test(html)) throw new Error('Required source not found: ' + label);
   html = html.replace(pattern, replacement);
