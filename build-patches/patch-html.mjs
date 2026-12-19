@@ -3,20 +3,21 @@ import fs from 'node:fs';
 const file = 'www/index.html';
 let html = fs.readFileSync(file, 'utf8');
 
-// Point every embedded Supabase client configuration at the current English Diploma project.
-const oldSupabaseUrl = 'https://seerwlfzfbiunhghynch.supabase.co';
-const newSupabaseUrl = 'https://whhztpxodjwdbhbtixzb.supabase.co';
-const oldPublishableKey = 'sb_publishable_5rLCTydWUpI7uNQo5nRQbA_4k90yixl';
-const newPublishableKey = 'sb_publishable_zSH4mWOusoqyNfAa5JIcmg_hNXpd7IE';
-// Accept either the previous configuration (current zip) or the current one
-// (once the source itself is updated), but refuse a mixed/unknown backend.
-const hasOld = html.includes(oldSupabaseUrl) && html.includes(oldPublishableKey);
-const hasNew = html.includes(newSupabaseUrl) && html.includes(newPublishableKey);
-if (!hasOld && !hasNew) {
+// Point every embedded Supabase client configuration at the project the
+// owner actually controls (seerwlfzfbiunhghynch, verified 2026-12-20).
+// The whhztpxodjwdbhbtixzb project is not accessible from the owner's
+// Supabase account, so builds must not depend on it.
+const ownedSupabaseUrl = 'https://seerwlfzfbiunhghynch.supabase.co';
+const otherSupabaseUrl = 'https://whhztpxodjwdbhbtixzb.supabase.co';
+const ownedPublishableKey = 'sb_publishable_5rLCTydWUpI7uNQo5nRQbA_4k90yixl';
+const otherPublishableKey = 'sb_publishable_zSH4mWOusoqyNfAa5JIcmg_hNXpd7IE';
+const hasOwned = html.includes(ownedSupabaseUrl) && html.includes(ownedPublishableKey);
+const hasOther = html.includes(otherSupabaseUrl) && html.includes(otherPublishableKey);
+if (!hasOwned && !hasOther) {
   throw new Error('No known Supabase client configuration was found; refusing to build with an unknown backend.');
 }
-html = html.replaceAll(oldSupabaseUrl, newSupabaseUrl).replaceAll(oldPublishableKey, newPublishableKey);
-if (html.includes(oldSupabaseUrl) || html.includes(oldPublishableKey) || !html.includes(newSupabaseUrl)) {
+html = html.replaceAll(otherSupabaseUrl, ownedSupabaseUrl).replaceAll(otherPublishableKey, ownedPublishableKey);
+if (html.includes(otherSupabaseUrl) || html.includes(otherPublishableKey) || !html.includes(ownedSupabaseUrl)) {
   throw new Error('Supabase client configuration replacement was incomplete.');
 }
 

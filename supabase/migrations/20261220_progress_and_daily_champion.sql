@@ -1,6 +1,6 @@
 -- English Diploma: progress sync + daily champion leaderboard.
 -- Run once in the Supabase SQL Editor of the CURRENT project
--- (whhztpxodjwdbhbtixzb). Safe to re-run: everything is IF NOT EXISTS /
+-- (seerwlfzfbiunhghynch). Safe to re-run: everything is IF NOT EXISTS /
 -- DROP POLICY IF EXISTS. No secret keys belong in this file.
 
 -- 1) Student progress: one row per user, whole app state as JSONB.
@@ -58,3 +58,9 @@ drop policy if exists "champion_update_own" on public.daily_champion_scores;
 create policy "champion_update_own" on public.daily_champion_scores
   for update to authenticated
   using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Table privileges for signed-in users (RLS policies above still apply),
+-- then refresh the Data API schema cache.
+grant select, insert, update on public.progress to authenticated;
+grant select, insert, update on public.daily_champion_scores to authenticated;
+notify pgrst, 'reload schema';
