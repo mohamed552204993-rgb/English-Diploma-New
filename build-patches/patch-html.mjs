@@ -8,11 +8,15 @@ const oldSupabaseUrl = 'https://seerwlfzfbiunhghynch.supabase.co';
 const newSupabaseUrl = 'https://whhztpxodjwdbhbtixzb.supabase.co';
 const oldPublishableKey = 'sb_publishable_5rLCTydWUpI7uNQo5nRQbA_4k90yixl';
 const newPublishableKey = 'sb_publishable_zSH4mWOusoqyNfAa5JIcmg_hNXpd7IE';
-if (!html.includes(oldSupabaseUrl) || !html.includes(oldPublishableKey)) {
-  throw new Error('Expected previous Supabase client configuration was not found; refusing to build with an unknown backend.');
+// Accept either the previous configuration (current zip) or the current one
+// (once the source itself is updated), but refuse a mixed/unknown backend.
+const hasOld = html.includes(oldSupabaseUrl) && html.includes(oldPublishableKey);
+const hasNew = html.includes(newSupabaseUrl) && html.includes(newPublishableKey);
+if (!hasOld && !hasNew) {
+  throw new Error('No known Supabase client configuration was found; refusing to build with an unknown backend.');
 }
 html = html.replaceAll(oldSupabaseUrl, newSupabaseUrl).replaceAll(oldPublishableKey, newPublishableKey);
-if (html.includes(oldSupabaseUrl) || html.includes(oldPublishableKey)) {
+if (html.includes(oldSupabaseUrl) || html.includes(oldPublishableKey) || !html.includes(newSupabaseUrl)) {
   throw new Error('Supabase client configuration replacement was incomplete.');
 }
 
@@ -229,6 +233,10 @@ if (/<link[^>]+rel=["'](?:icon|apple-touch-icon)/i.test(html)) {
   html = html.replace(/<link[^>]+rel=["'](?:icon|apple-touch-icon)[^>]*>/i, iconLinks);
 } else {
   html = html.replace('</head>', iconLinks + '\n</head>');
+}
+// Link the PWA manifest that already ships in www/ (it was never referenced).
+if (!/<link[^>]+rel=["']manifest["']/i.test(html)) {
+  html = html.replace('</head>', '<link rel="manifest" href="./manifest.webmanifest">\n</head>');
 }
 
 // 6) Repair the separate dialogue/listening player. Embedded-clip failures
