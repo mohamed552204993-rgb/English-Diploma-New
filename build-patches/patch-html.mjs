@@ -252,7 +252,9 @@ const noEngine = "if(!('speechSynthesis' in window)){toast('الصوت غير م
 const noEngineRecovery = "if(!('speechSynthesis' in window)){onlineSpeakFallback(spoken);fallback(total/(14*(slow?.6:.9))*1000);return;}";
 if (html.includes(noEngine)) html = html.replace(noEngine, noEngineRecovery);
 const slowOld = "function speakSlow(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=S.accent==='UK'?'en-GB':'en-US';u.rate=.6;speechSynthesis.speak(u);}catch(x){toast('الصوت غير متاح');}}";
-const slowNew = "function speakSlow(t){try{if(window.NativeTextToSpeech){window.NativeTextToSpeech.speak(String(t||''),true,{lang:S.accent==='UK'?'en-GB':'en-US',rate:.6}).catch(()=>onlineSpeakFallback(t));return;}if('speechSynthesis' in window){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(String(t||''));u.lang=S.accent==='UK'?'en-GB':'en-US';u.rate=.6;speechSynthesis.speak(u);return;}onlineSpeakFallback(t);}catch(x){onlineSpeakFallback(t);}}";
+// Slow button: reuse speak(t, true) so the embedded clip plays at slow
+// rate (device-verified silent when it went straight to native TTS).
+const slowNew = "function speakSlow(t){try{speak(String(t||''),true);}catch(x){onlineSpeakFallback(t);}}";
 if (html.includes(slowOld)) html = html.replace(slowOld, slowNew);
 else throw new Error('Could not find exact speakSlow implementation');
 // 7) Google OAuth return on Android: Google sign-in opens in the external
