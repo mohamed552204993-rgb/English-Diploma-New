@@ -57,7 +57,7 @@ const speakReplacement = String.raw`function speak(t){
   }
   fallback();
 }
-function onlineSpeakFallback(t) {
+function onlineSpeakFallback(t, rate) {
   const text = String(t || '').trim();
   if (!text) return;
   try {
@@ -66,7 +66,7 @@ function onlineSpeakFallback(t) {
     const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + lang + '&q=' + encodeURIComponent(text);
     const audio = new Audio(url);
     audio.preload = 'auto';
-    audio.playbackRate = .85;
+    audio.playbackRate = rate || .85;
     let settled = false;
     const fail = () => {
       if (settled) return;
@@ -251,8 +251,11 @@ if (html.includes(playFailure)) html = html.replace(playFailure, playRecovery);
 const noEngine = "if(!('speechSynthesis' in window)){toast('الصوت غير متاح على جهازك');return;}";
 const noEngineRecovery = "if(!('speechSynthesis' in window)){onlineSpeakFallback(spoken);fallback(total/(14*(slow?.6:.9))*1000);return;}";
 if (html.includes(noEngine)) html = html.replace(noEngine, noEngineRecovery);
+html = html.replace('</head>', '<style id="toast-zfix">#toast{z-index:100001!important}</style></head>');
 const slowOld = "function speakSlow(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=S.accent==='UK'?'en-GB':'en-US';u.rate=.6;speechSynthesis.speak(u);}catch(x){toast('الصوت غير متاح');}}";
-const slowNew = "function speakSlow(t){try{if(window.NativeTextToSpeech){window.NativeTextToSpeech.speak(String(t||''),true,{lang:S.accent==='UK'?'en-GB':'en-US',rate:.6}).catch(()=>onlineSpeakFallback(t));return;}if('speechSynthesis' in window){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(String(t||''));u.lang=S.accent==='UK'?'en-GB':'en-US';u.rate=.6;speechSynthesis.speak(u);return;}onlineSpeakFallback(t);}catch(x){onlineSpeakFallback(t);}}";
+// Slow button: reuse speak(t, true) so the embedded clip plays at slow
+// rate (device-verified silent when it went straight to native TTS).
+const slowNew = "window.speakSlow=function speakSlow(t){try{const text=String(t||'');try{document.querySelectorAll('[data-a=\"slow\"]').forEach(b=>{const o=b.innerHTML;b.textContent='🐢 جارٍ التشغيل ببطء…';setTimeout(()=>{b.innerHTML=o;},2500);});}catch(e){}const d=(typeof AN!=='undefined'&&typeof norm==='function')?AN[norm(text)]:null;if(d&&S.accent!=='UK'){try{if(CUR)CUR.pause();}catch(x){}const a=new Audio('data:audio/mpeg;base64,'+d);a.playbackRate=.65;CUR=a;const pr=a.play();if(pr&&pr.catch)pr.catch(()=>onlineSpeakFallback(text,.65));return;}if(window.NativeTextToSpeech){window.NativeTextToSpeech.speak(text,true,{lang:S.accent==='UK'?'en-GB':'en-US',rate:.7}).catch(()=>onlineSpeakFallback(text,.65));return;}onlineSpeakFallback(text,.65);}catch(x){onlineSpeakFallback(t,.65);}}";
 if (html.includes(slowOld)) html = html.replace(slowOld, slowNew);
 else throw new Error('Could not find exact speakSlow implementation');
 // 7) Google OAuth return on Android: Google sign-in opens in the external
