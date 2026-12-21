@@ -57,7 +57,7 @@ const speakReplacement = String.raw`function speak(t){
   }
   fallback();
 }
-function onlineSpeakFallback(t) {
+function onlineSpeakFallback(t, rate) {
   const text = String(t || '').trim();
   if (!text) return;
   try {
@@ -66,7 +66,7 @@ function onlineSpeakFallback(t) {
     const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + lang + '&q=' + encodeURIComponent(text);
     const audio = new Audio(url);
     audio.preload = 'auto';
-    audio.playbackRate = .85;
+    audio.playbackRate = rate || .85;
     let settled = false;
     const fail = () => {
       if (settled) return;
@@ -254,7 +254,7 @@ if (html.includes(noEngine)) html = html.replace(noEngine, noEngineRecovery);
 const slowOld = "function speakSlow(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=S.accent==='UK'?'en-GB':'en-US';u.rate=.6;speechSynthesis.speak(u);}catch(x){toast('الصوت غير متاح');}}";
 // Slow button: reuse speak(t, true) so the embedded clip plays at slow
 // rate (device-verified silent when it went straight to native TTS).
-const slowNew = "function speakSlow(t){try{speak(String(t||''),true);}catch(x){onlineSpeakFallback(t);}}";
+const slowNew = "function speakSlow(t){try{const text=String(t||'');const d=(typeof AN!=='undefined'&&typeof norm==='function')?AN[norm(text)]:null;if(d&&S.accent!=='UK'&&typeof ac==='function'){const c=ac();if(c){try{if(CUR)CUR.pause();}catch(x){}const bin=atob(d),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);c.decodeAudioData(u.buffer,buf=>{const n=c.createBufferSource();n.buffer=buf;n.playbackRate.value=.65;n.connect(c.destination);n.start();},()=>onlineSpeakFallback(text,.65));return;}}onlineSpeakFallback(text,.65);}catch(x){onlineSpeakFallback(t,.65);}}";
 if (html.includes(slowOld)) html = html.replace(slowOld, slowNew);
 else throw new Error('Could not find exact speakSlow implementation');
 // 7) Google OAuth return on Android: Google sign-in opens in the external
