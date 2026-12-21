@@ -329,7 +329,12 @@ const pluginFiles = {
     '    }',
     '}',
     'repositories { google(); mavenCentral() }',
-    'dependencies { implementation project(":capacitor-android") }',
+    'dependencies {',
+    '    implementation project(":capacitor-android")',
+    '    // Plugin.getActivity() returns AppCompatActivity, which capacitor-android',
+    '    // exposes only as an implementation dependency, so declare it here too.',
+    '    implementation "androidx.appcompat:appcompat:${rootProject.ext.has(\'androidxAppCompatVersion\') ? rootProject.ext.androidxAppCompatVersion : \'1.7.0\'}"',
+    '}',
     ''
   ].join('\n'),
   'android/src/main/AndroidManifest.xml': [
