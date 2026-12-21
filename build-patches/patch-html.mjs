@@ -402,25 +402,5 @@ pkg.dependencies = pkg.dependencies || {};
 pkg.dependencies['auth-return'] = 'file:plugins/auth-return';
 fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n', 'utf8');
 
-// Diagnostic: surface the root Gradle failure as a GitHub Actions
-// annotation, so a failed APK build shows its cause without log access.
-try {
-  const os = await import('node:os');
-  const initDir = path.join(os.homedir(), '.gradle', 'init.d');
-  fs.mkdirSync(initDir, { recursive: true });
-  fs.writeFileSync(path.join(initDir, 'english-diploma-diag.gradle'), [
-    'gradle.buildFinished { result ->',
-    '    if (result.failure) {',
-    '        def causes = []',
-    '        def e = result.failure',
-    '        while (e != null && causes.size() < 6) { causes.add(e.toString()); e = e.cause }',
-    "        def msg = causes.join(' <- ').replaceAll(/\\s+/, ' ')",
-    '        println "::error title=Gradle failure::" + msg.take(1200)',
-    '    }',
-    '}',
-    ''
-  ].join('\n'), 'utf8');
-} catch (e) { /* diagnostic only; never fail the patch for it */ }
-
 fs.writeFileSync(file, html, 'utf8');
 console.log('Applied audio clip fallback, first-tap microphone permission flow, native TTS bridge, icon links, and Google auth return.');
