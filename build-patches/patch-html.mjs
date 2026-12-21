@@ -265,6 +265,15 @@ const googleTargetNative = "var target=c.url.replace(/\\/$/,'')+'/auth/v1/author
 if (html.includes(googleTarget)) html = html.replace(googleTarget, googleTargetNative);
 else if (!html.includes(googleTargetNative)) throw new Error('Could not find Google authorize target');
 
+// Email confirmation, password-recovery, and OTP links use the same
+// redirect() helper; on native they must also return via the deep link,
+// otherwise the link in the email opens https://localhost/ in the phone
+// browser and strands the session there, exactly like Google did.
+const redirectOld = "function redirect(){return location.origin+location.pathname.replace(/index\\.html$/,'')}";
+const redirectNew = "function redirect(){return window.__authRedirect?window.__authRedirect():(location.origin+location.pathname.replace(/index\\.html$/,''))}";
+if (html.includes(redirectOld)) html = html.replace(redirectOld, redirectNew);
+else if (!html.includes(redirectNew)) throw new Error('Could not find auth redirect helper');
+
 const authBridge = String.raw`<script id="english-diploma-auth-return">
 (function () {
   var cap = window.Capacitor, plugin = null;
