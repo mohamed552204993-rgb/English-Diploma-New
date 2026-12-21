@@ -255,5 +255,152 @@ const slowOld = "function speakSlow(t){try{speechSynthesis.cancel();const u=new 
 const slowNew = "function speakSlow(t){try{if(window.NativeTextToSpeech){window.NativeTextToSpeech.speak(String(t||''),true,{lang:S.accent==='UK'?'en-GB':'en-US',rate:.6}).catch(()=>onlineSpeakFallback(t));return;}if('speechSynthesis' in window){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(String(t||''));u.lang=S.accent==='UK'?'en-GB':'en-US';u.rate=.6;speechSynthesis.speak(u);return;}onlineSpeakFallback(t);}catch(x){onlineSpeakFallback(t);}}";
 if (html.includes(slowOld)) html = html.replace(slowOld, slowNew);
 else throw new Error('Could not find exact speakSlow implementation');
+// 7) Google OAuth return on Android: Google sign-in opens in the external
+// browser, so redirecting back to https://localhost/ strands the session
+// there. On native platforms redirect to the app's own deep link instead,
+// handled by a small local Capacitor plugin generated below (its manifest
+// adds the intent filter to MainActivity via manifest merger).
+const googleTarget = "var target=c.url.replace(/\\/$/,'')+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(redirect());";
+const googleTargetNative = "var target=c.url.replace(/\\/$/,'')+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(window.__authRedirect?window.__authRedirect():redirect());";
+if (html.includes(googleTarget)) html = html.replace(googleTarget, googleTargetNative);
+else if (!html.includes(googleTargetNative)) throw new Error('Could not find Google authorize target');
+
+const authBridge = String.raw`<script id="english-diploma-auth-return">
+(function () {
+  var cap = window.Capacitor, plugin = null;
+  try {
+    if (cap && cap.Plugins) plugin = cap.Plugins.AuthReturn || null;
+    if (!plugin && cap && typeof cap.registerPlugin === 'function') plugin = cap.registerPlugin('AuthReturn');
+  } catch (e) {}
+  var nativeReady = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform() && plugin);
+  window.__authRedirect = function () {
+    return nativeReady ? 'com.englishdiploma.standalone://auth-callback' : (location.origin + location.pathname.replace(/index\.html$/, ''));
+  };
+  if (!nativeReady) return;
+  function handle(url) {
+    try {
+      if (!url || url.indexOf('auth-callback') < 0) return;
+      var hash = url.split('#')[1] || '';
+      var p = new URLSearchParams(hash);
+      var at = p.get('access_token'), rt = p.get('refresh_token');
+      if (at && rt) {
+        localStorage.setItem('dipl-en-sess', JSON.stringify({access_token: at, refresh_token: rt}));
+        location.reload();
+      }
+    } catch (e) {}
+  }
+  try { plugin.addListener('authReturn', function (data) { handle(data && data.url); }); } catch (e) {}
+  try { plugin.getLaunchUrl().then(function (data) { handle(data && data.url); }).catch(function () {}); } catch (e) {}
+})();
+</script>`;
+const authBridgePattern = /<script id="english-diploma-auth-return">[\s\S]*?<\/script>/;
+if (authBridgePattern.test(html)) html = html.replace(authBridgePattern, authBridge);
+else html = html.replace('</body>', authBridge + '\n</body>');
+
+// Generate the local AuthReturn Capacitor plugin and register it as a
+// file dependency so `npm install` + `cap sync` pick it up at build time.
+import path from 'node:path';
+const pluginDir = path.join('plugins', 'auth-return');
+const pluginFiles = {
+  'package.json': JSON.stringify({
+    name: 'auth-return',
+    version: '1.0.0',
+    description: 'English Diploma OAuth deep-link return',
+    capacitor: { android: { src: 'android' } }
+  }, null, 2) + '\n',
+  'android/build.gradle': [
+    'buildscript {',
+    '    repositories { google(); mavenCentral() }',
+    '    dependencies { classpath "com.android.tools.build:gradle:8.7.2" }',
+    '}',
+    'apply plugin: "com.android.library"',
+    'android {',
+    '    namespace "com.englishdiploma.authreturn"',
+    '    compileSdk rootProject.ext.compileSdkVersion',
+    '    defaultConfig {',
+    '        minSdkVersion rootProject.ext.minSdkVersion',
+    '        targetSdkVersion rootProject.ext.targetSdkVersion',
+    '        versionCode 1',
+    '        versionName "1.0"',
+    '    }',
+    '    compileOptions {',
+    '        sourceCompatibility JavaVersion.VERSION_21',
+    '        targetCompatibility JavaVersion.VERSION_21',
+    '    }',
+    '}',
+    'repositories { google(); mavenCentral() }',
+    'dependencies {',
+    '    implementation project(":capacitor-android")',
+    '    // Plugin.getActivity() returns AppCompatActivity, which capacitor-android',
+    '    // exposes only as an implementation dependency, so declare it here too.',
+    '    implementation "androidx.appcompat:appcompat:${rootProject.ext.has(\'androidxAppCompatVersion\') ? rootProject.ext.androidxAppCompatVersion : \'1.7.0\'}"',
+    '}',
+    ''
+  ].join('\n'),
+  'android/src/main/AndroidManifest.xml': [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<manifest xmlns:android="http://schemas.android.com/apk/res/android">',
+    '    <application>',
+    '        <activity android:name="com.englishdiploma.standalone.MainActivity" android:exported="true">',
+    '            <intent-filter>',
+    '                <action android:name="android.intent.action.VIEW" />',
+    '                <category android:name="android.intent.category.DEFAULT" />',
+    '                <category android:name="android.intent.category.BROWSABLE" />',
+    '                <data android:scheme="com.englishdiploma.standalone" android:host="auth-callback" />',
+    '            </intent-filter>',
+    '        </activity>',
+    '    </application>',
+    '</manifest>',
+    ''
+  ].join('\n'),
+  'android/src/main/java/com/englishdiploma/authreturn/AuthReturnPlugin.java': [
+    'package com.englishdiploma.authreturn;',
+    '',
+    'import android.content.Intent;',
+    'import com.getcapacitor.JSObject;',
+    'import com.getcapacitor.Plugin;',
+    'import com.getcapacitor.PluginCall;',
+    'import com.getcapacitor.PluginMethod;',
+    'import com.getcapacitor.annotation.CapacitorPlugin;',
+    '',
+    '@CapacitorPlugin(name = "AuthReturn")',
+    'public class AuthReturnPlugin extends Plugin {',
+    '',
+    '    @Override',
+    '    protected void handleOnNewIntent(Intent intent) {',
+    '        super.handleOnNewIntent(intent);',
+    '        String url = intent != null ? intent.getDataString() : null;',
+    '        if (url != null) {',
+    '            JSObject ret = new JSObject();',
+    '            ret.put("url", url);',
+    '            notifyListeners("authReturn", ret, true);',
+    '        }',
+    '    }',
+    '',
+    '    @PluginMethod',
+    '    public void getLaunchUrl(PluginCall call) {',
+    '        JSObject ret = new JSObject();',
+    '        String url = null;',
+    '        try {',
+    '            Intent intent = getActivity().getIntent();',
+    '            if (intent != null) url = intent.getDataString();',
+    '        } catch (Exception ignored) {}',
+    '        ret.put("url", url);',
+    '        call.resolve(ret);',
+    '    }',
+    '}',
+    ''
+  ].join('\n')
+};
+for (const [rel, content] of Object.entries(pluginFiles)) {
+  const dest = path.join(pluginDir, rel);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, content, 'utf8');
+}
+const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+pkg.dependencies = pkg.dependencies || {};
+pkg.dependencies['auth-return'] = 'file:plugins/auth-return';
+fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+
 fs.writeFileSync(file, html, 'utf8');
-console.log('Applied audio clip fallback, first-tap microphone permission flow, native TTS bridge, and icon links.');
+console.log('Applied audio clip fallback, first-tap microphone permission flow, native TTS bridge, icon links, and Google auth return.');
