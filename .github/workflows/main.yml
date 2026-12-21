@@ -76,7 +76,7 @@ jobs:
             echo "Could not locate minSdkVersion in the generated Android project."
             exit 1
           fi
-          node -e 'const fs=require("fs");const p="android/app/build.gradle";let s=fs.readFileSync(p,"utf8");const code=100+Number(process.env.GITHUB_RUN_NUMBER);const re=/versionCode\s+\d+/;if(!re.test(s))throw new Error("Could not find versionCode");s=s.replace(re,"versionCode "+code);fs.writeFileSync(p,s);'
+                    node -e 'const fs=require("fs");const p="android/app/build.gradle";let s=fs.readFileSync(p,"utf8");const code=100+Number(process.env.GITHUB_RUN_NUMBER);const re=/versionCode\s+\d+/;if(!re.test(s))throw new Error("Could not find versionCode");s=s.replace(re,"versionCode "+code);s=s.replace(/versionName\s+"[^"]*"/,'versionName "1.0.'+process.env.GITHUB_RUN_NUMBER+'"');fs.writeFileSync(p,s);'
           npx @capacitor/assets generate --android
           mkdir -p android/app/src/main/java/com/englishdiploma/standalone
           cp native/android/MainActivity.java android/app/src/main/java/com/englishdiploma/standalone/MainActivity.java
