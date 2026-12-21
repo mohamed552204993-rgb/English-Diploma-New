@@ -251,7 +251,7 @@ if (html.includes(playFailure)) html = html.replace(playFailure, playRecovery);
 const noEngine = "if(!('speechSynthesis' in window)){toast('الصوت غير متاح على جهازك');return;}";
 const noEngineRecovery = "if(!('speechSynthesis' in window)){onlineSpeakFallback(spoken);fallback(total/(14*(slow?.6:.9))*1000);return;}";
 if (html.includes(noEngine)) html = html.replace(noEngine, noEngineRecovery);
-html = html.replace('</head>', '<style id="toast-zfix">#toast{z-index:100001!important}</style><script id="build-label">addEventListener("DOMContentLoaded",function(){var d=document.createElement("div");d.textContent="نسخة 44";d.style.cssText="position:fixed;bottom:4px;inset-inline-start:6px;z-index:100002;font-size:11px;opacity:.55;pointer-events:none";document.body.appendChild(d);});</script></head>');
+html = html.replace('</head>', '<style id="toast-zfix">#toast{z-index:100001!important}</style></head>');
 const slowOld = "function speakSlow(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=S.accent==='UK'?'en-GB':'en-US';u.rate=.6;speechSynthesis.speak(u);}catch(x){toast('الصوت غير متاح');}}";
 // Slow button: reuse speak(t, true) so the embedded clip plays at slow
 // rate (device-verified silent when it went straight to native TTS).
