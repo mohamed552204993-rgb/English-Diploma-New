@@ -5,8 +5,13 @@
 //
 // Secrets (Supabase Dashboard > Edge Functions > Secrets, never in git):
 //   AI_API_KEY   provider key (required)
-//   AI_MODEL     e.g. gpt-4o-mini (optional, default below)
+//   AI_MODEL     e.g. gemini-3.5-flash-lite (optional, default below)
 //   AI_BASE_URL  OpenAI-compatible base URL (optional)
+//   AI_MODEL_FALLBACKS  comma-separated backup models tried when the main
+//     model is rate-limited (429) or the provider errors (5xx). Optional:
+//     with a Gemini base URL it defaults to the other free-tier models,
+//     each with its own daily quota, so one exhausted model does not take
+//     the tutor down for every student.
 // SUPABASE_URL and SUPABASE_ANON_KEY are injected by Supabase automatically.
 
 const cors = {
@@ -40,6 +45,29 @@ Deno.serve(async (req: Request) => {
     headers: { apikey: anonKey, Authorization: auth },
   });
   if (!userRes.ok) return json({ error: "unauthorized" }, 401);
+  const user = await userRes.json().catch(() => null);
+
+  // Per-plan daily limit, enforced server-side (free 10/day, pro 100/day;
+  // configurable in app_settings). If the subscriptions migration has not
+  // been applied yet the RPC is missing: fail open so the tutor keeps
+  // working exactly as before instead of breaking for every student.
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (serviceKey && user?.id) {
+    try {
+      const r = await fetch(`${supabaseUrl}/rest/v1/rpc/ed_ai_consume`, {
+        method: "POST",
+        headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`,
+          "Content-Type": "application/json" },
+        body: JSON.stringify({ p_user: user.id }),
+      });
+      if (r.ok) {
+        const q = await r.json().catch(() => null);
+        if (q && q.allowed === false) {
+          return json({ error: "ai_daily_limit", plan: q.plan, used: q.used, limit: q.limit }, 429);
+        }
+      }
+    } catch { /* fail open: quota check must never take the tutor down */ }
+  }
 
   let payload: {
     messages?: Array<{ role: string; content: string }>;
@@ -88,23 +116,47 @@ Deno.serve(async (req: Request) => {
   const baseUrl = (Deno.env.get("AI_BASE_URL") ?? "https://api.openai.com/v1")
     .replace(/\/$/, "");
   const model = Deno.env.get("AI_MODEL") ?? "gpt-4o-mini";
+  const fallbackEnv = Deno.env.get("AI_MODEL_FALLBACKS");
+  const fallbacks = fallbackEnv
+    ? fallbackEnv.split(",").map((s) => s.trim()).filter(Boolean)
+    : baseUrl.includes("generativelanguage.googleapis.com")
+    ? ["gemini-3.1-flash-lite", "gemini-3.8-flash"]
+    : [];
+  const candidates = [...new Set([model, ...fallbacks])];
 
-  const aiRes = await fetch(`${baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${aiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.6,
-      max_tokens: 700,
-      response_format: { type: "json_object" },
-      messages: [{ role: "system", content: system }, ...history],
-    }),
-  });
-  if (!aiRes.ok) {
-    return json({ error: "ai_provider_error", status: aiRes.status }, 502);
+  let aiRes: Response | null = null;
+  let lastStatus = 0;
+  for (const candidate of candidates) {
+    try {
+      aiRes = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${aiKey}`,
+        },
+        body: JSON.stringify({
+          model: candidate,
+          temperature: 0.6,
+          max_tokens: 700,
+          response_format: { type: "json_object" },
+          messages: [{ role: "system", content: system }, ...history],
+        }),
+      });
+    } catch {
+      aiRes = null;
+      lastStatus = 0;
+      continue; // network hiccup: try the next model
+    }
+    if (aiRes.ok) break;
+    lastStatus = aiRes.status;
+    await aiRes.body?.cancel().catch(() => {});
+    aiRes = null;
+    // Only a quota/model/provider failure can be fixed by another model.
+    // A bad key (401/403) or bad request (400) would fail identically.
+    if (![404, 429, 500, 502, 503].includes(lastStatus)) break;
+  }
+  if (!aiRes) {
+    return json({ error: "ai_provider_error", status: lastStatus }, 502);
   }
 
   const data = await aiRes.json().catch(() => null);

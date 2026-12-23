@@ -1,0 +1,85 @@
+// English Diploma — subscriptions/referrals Edge Function.
+// Actions: status | claim | register_device. Grants happen only in Postgres
+// RPCs (ed_claim_referral) via the service role; the client can never grant
+// itself days. SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY
+// are injected by Supabase automatically — never put them in git or the app.
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (b: unknown, s = 200) =>
+  new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  const url = Deno.env.get("SUPABASE_URL");
+  const anon = Deno.env.get("SUPABASE_ANON_KEY");
+  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !anon || !service) return json({ error: "not_configured" }, 501);
+  const auth = req.headers.get("Authorization") ?? "";
+  if (!auth.startsWith("Bearer ")) return json({ error: "unauthorized" }, 401);
+  const userRes = await fetch(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: auth } });
+  if (!userRes.ok) return json({ error: "unauthorized" }, 401);
+  const user = await userRes.json();
+  const uid: string = user.id;
+
+  const rest = async (path: string, init: RequestInit = {}) => {
+    const r = await fetch(`${url}/rest/v1/${path}`, {
+      ...init,
+      headers: {
+        apikey: service, Authorization: `Bearer ${service}`,
+        "Content-Type": "application/json", ...(init.headers ?? {}),
+      },
+    });
+    const t = await r.text();
+    let j: unknown = null; try { j = t ? JSON.parse(t) : null; } catch { /* keep null */ }
+    return { ok: r.ok, status: r.status, j };
+  };
+  const rpc = (name: string, args: Record<string, unknown>) =>
+    rest(`rpc/${name}`, { method: "POST", body: JSON.stringify(args) });
+
+  let body: Record<string, unknown> = {};
+  try { body = await req.json(); } catch { /* empty body = status */ }
+  const action = String(body.action ?? "status");
+  const deviceHash = typeof body.device_hash === "string" ? body.device_hash.slice(0, 128) : null;
+  const platform = typeof body.platform === "string" ? body.platform.slice(0, 20) : "web";
+
+  if (action === "register_device") {
+    const r = await rpc("ed_register_device", { p_user: uid, p_hash: deviceHash, p_platform: platform });
+    return json(r.j ?? { ok: false }, r.ok ? 200 : 502);
+  }
+  if (action === "claim") {
+    const code = String(body.code ?? "").trim().toUpperCase().slice(0, 32);
+    if (!code) return json({ ok: false, status: "rejected", reason: "code_not_found" });
+    const r = await rpc("ed_claim_referral", {
+      p_invitee: uid, p_code: code, p_device_hash: deviceHash, p_platform: platform,
+    });
+    return json(r.j ?? { ok: false, reason: "server_error" }, r.ok ? 200 : 502);
+  }
+  // status (default): ensure profile/code exists, then read own rows.
+  await rpc("ed_ensure_profile", { p_user: uid });
+  if (deviceHash) await rpc("ed_register_device", { p_user: uid, p_hash: deviceHash, p_platform: platform });
+  const [profile, sub, referrals, claims, usage] = await Promise.all([
+    rest(`profiles?user_id=eq.${uid}&select=referral_code,display_name,created_at`),
+    rest(`subscriptions?user_id=eq.${uid}&select=plan,status,current_period_end,source`),
+    rest(`referrals?inviter_id=eq.${uid}&select=status,reject_reason,created_at,rewarded_at&order=created_at.desc&limit=100`),
+    rest(`reward_claims?user_id=eq.${uid}&select=kind,days,created_at&order=created_at.desc&limit=100`),
+    rest(`ai_usage?user_id=eq.${uid}&day=eq.${new Date().toISOString().slice(0, 10)}&select=count`),
+  ]);
+  const first = (r: { j: unknown }) => Array.isArray(r.j) ? (r.j[0] ?? null) : null;
+  const s = first(sub) as { plan?: string; status?: string; current_period_end?: string } | null;
+  const isPro = !!s && s.plan === "pro" && s.status === "active" &&
+    !!s.current_period_end && new Date(s.current_period_end) > new Date();
+  return json({
+    ok: true,
+    profile: first(profile),
+    subscription: { ...(s ?? { plan: "free", status: "active", current_period_end: null }), is_pro: isPro },
+    referrals: Array.isArray(referrals.j) ? referrals.j : [],
+    claims: Array.isArray(claims.j) ? claims.j : [],
+    ai_used_today: (first(usage) as { count?: number } | null)?.count ?? 0,
+    ai_daily_limit: isPro ? 100 : 10,
+    pro_price_sar_monthly: 20,
+  });
+});
