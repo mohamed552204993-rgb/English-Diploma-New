@@ -29,7 +29,10 @@ Deno.serve(async (req: Request) => {
     const r = await fetch(`${url}/rest/v1/${path}`, {
       ...init,
       headers: {
-        apikey: service, Authorization: `Bearer ${service}`,
+        // New sb_secret_ keys are not JWTs: apikey header only. Legacy
+        // service_role JWTs go in both headers.
+        apikey: service,
+        ...(service.startsWith("sb_") ? {} : { Authorization: `Bearer ${service}` }),
         "Content-Type": "application/json", ...(init.headers ?? {}),
       },
     });
@@ -62,7 +65,7 @@ Deno.serve(async (req: Request) => {
   // (email, Google, pre-existing), then read own rows. Never swallow errors:
   // a missing profile must surface as a clear 502, not an empty ok response.
   const ensured = await rpc("ed_ensure_profile", { p_user: uid });
-  if (!ensured.ok) return json({ ok: false, error: "ensure_profile_failed", detail: ensured.j }, 502);
+  if (!ensured.ok) { console.error("ensure_profile_failed", ensured.status, JSON.stringify(ensured.j)); return json({ ok: false, error: "ensure_profile_failed", stage: "ensure_profile", detail: ensured.j }, 502); }
   if (deviceHash) await rpc("ed_register_device", { p_user: uid, p_hash: deviceHash, p_platform: platform });
   const [profile, sub, referrals, claims, usage] = await Promise.all([
     rest(`profiles?user_id=eq.${uid}&select=referral_code,display_name,created_at`),
@@ -71,8 +74,9 @@ Deno.serve(async (req: Request) => {
     rest(`reward_claims?user_id=eq.${uid}&select=kind,days,created_at&order=created_at.desc&limit=100`),
     rest(`ai_usage?user_id=eq.${uid}&day=eq.${new Date().toISOString().slice(0, 10)}&select=count`),
   ]);
-  const failed = [profile, sub, referrals, claims, usage].find((r) => !r.ok);
-  if (failed) return json({ ok: false, error: "status_read_failed", detail: failed.j }, 502);
+  const named = [["profiles",profile],["subscriptions",sub],["referrals",referrals],["reward_claims",claims],["ai_usage",usage]] as const;
+  const bad = named.find(([,r]) => !r.ok);
+  if (bad) { console.error("status_read_failed", bad[0], bad[1].status, JSON.stringify(bad[1].j)); return json({ ok: false, error: "status_read_failed", stage: bad[0], detail: bad[1].j }, 502); }
   const first = (r: { j: unknown }) => Array.isArray(r.j) ? (r.j[0] ?? null) : null;
   if (!first(profile)) return json({ ok: false, error: "profile_missing" }, 502);
   const s = first(sub) as { plan?: string; status?: string; current_period_end?: string } | null;
