@@ -45,8 +45,30 @@ Deno.serve(async (req: Request) => {
 
   let body: Record<string, unknown> = {};
   try { body = await req.json(); } catch { /* empty body = status */ }
-  const action = String(body.action ?? "status");
-  const deviceHash = typeof body.device_hash === "string" ? body.device_hash.slice(0, 128) : null;
+  // Action aliases: UI builds have used status/claim, other clients may use
+  // get_status/redeem/register-device etc. Accept every known spelling (in
+  // action/type/op/method) and NEVER return unknown_action: an unrecognised
+  // action with a code is a claim, otherwise it is a status read. This keeps
+  // old/new UI and function builds interoperable in both directions.
+  const rawAction = String(body.action ?? body.type ?? body.op ?? body.method ?? "status")
+    .trim().toLowerCase().replace(/[-\s]+/g, "_");
+  const ACTION_ALIASES: Record<string, string> = {
+    status: "status", get_status: "status", getstatus: "status", me: "status",
+    profile: "status", get_profile: "status", subscription: "status",
+    get_subscription: "status", check: "status", refresh: "status", "": "status",
+    claim: "claim", claim_code: "claim", claim_referral: "claim",
+    redeem: "claim", redeem_code: "claim", apply_code: "claim",
+    use_code: "claim", activate_code: "claim", referral: "claim",
+    register_device: "register_device", registerdevice: "register_device",
+    device: "register_device", register_install: "register_device",
+  };
+  const inviteCode = String(
+    body.code ?? body.referral_code ?? body.invite_code ?? body.ref ?? body.referralCode ?? "",
+  ).trim().toUpperCase().slice(0, 32);
+  const action = ACTION_ALIASES[rawAction] ?? (inviteCode ? "claim" : "status");
+  if (!ACTION_ALIASES[rawAction]) console.error("unknown_action_mapped", rawAction, "->", action);
+  const rawHash = body.device_hash ?? body.deviceHash ?? body.install_id ?? body.device_id;
+  const deviceHash = typeof rawHash === "string" ? rawHash.slice(0, 128) : null;
   const platform = typeof body.platform === "string" ? body.platform.slice(0, 20) : "web";
 
   if (action === "register_device") {
@@ -55,7 +77,7 @@ Deno.serve(async (req: Request) => {
     return json({ ok: true, stage: "register_device", ...(r.j && typeof r.j === "object" ? r.j : {}) });
   }
   if (action === "claim") {
-    const code = String(body.code ?? "").trim().toUpperCase().slice(0, 32);
+    const code = inviteCode;
     if (!code) return json({ ok: false, status: "rejected", reason: "code_not_found" });
     const r = await rpc("ed_claim_referral", {
       p_invitee: uid, p_code: code, p_device_hash: deviceHash, p_platform: platform,
