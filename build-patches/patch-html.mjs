@@ -252,6 +252,24 @@ const noEngine = "if(!('speechSynthesis' in window)){toast('الصوت غير م
 const noEngineRecovery = "if(!('speechSynthesis' in window)){onlineSpeakFallback(spoken);fallback(total/(14*(slow?.6:.9))*1000);return;}";
 if (html.includes(noEngine)) html = html.replace(noEngine, noEngineRecovery);
 html = html.replace('</head>', '<style id="toast-zfix">#toast{z-index:100001!important}</style></head>');
+// Paint the current background from the very first frame. The legacy wood
+// background style sits in <head>, while the current theme style is millions
+// of characters later in this single-file app, so browsers showed the old
+// brown background for seconds before parsing the new one. Injecting the
+// current colours right after <head> (respecting the saved theme) removes
+// that flash without changing the design.
+const earlyBackground = '<style id="early-background">'
+  + 'html,html body{background:#F7F8FC!important;background-image:none!important}'
+  + '@media (prefers-color-scheme:dark){html:not([data-theme="light"]),html:not([data-theme="light"]) body{background:#0B1120!important;background-image:none!important}}'
+  + 'html[data-theme="dark"],html[data-theme="dark"] body{background:#0B1120!important;background-image:none!important}'
+  + 'html[data-theme="light"],html[data-theme="light"] body{background:#F7F8FC!important;background-image:none!important}'
+  + '</style>'
+  + '<script id="early-theme">(function(){try{var s=JSON.parse(localStorage.getItem("dipl-en-v1")||"{}");'
+  + 'if(s&&(s.theme==="dark"||s.theme==="light"))document.documentElement.setAttribute("data-theme",s.theme);}catch(e){}})();</script>';
+if (!html.includes('id="early-background"')) {
+  if (!html.includes('<head>')) throw new Error('Could not find <head> for early background');
+  html = html.replace('<head>', '<head>' + earlyBackground);
+}
 const slowOld = "function speakSlow(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=S.accent==='UK'?'en-GB':'en-US';u.rate=.6;speechSynthesis.speak(u);}catch(x){toast('الصوت غير متاح');}}";
 // Slow button: reuse speak(t, true) so the embedded clip plays at slow
 // rate (device-verified silent when it went straight to native TTS).
