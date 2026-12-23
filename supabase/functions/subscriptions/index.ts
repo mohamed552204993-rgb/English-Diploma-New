@@ -51,7 +51,8 @@ Deno.serve(async (req: Request) => {
 
   if (action === "register_device") {
     const r = await rpc("ed_register_device", { p_user: uid, p_hash: deviceHash, p_platform: platform });
-    return json(r.j ?? { ok: false }, r.ok ? 200 : 502);
+    if (!r.ok) { console.error("register_device_failed", r.status, JSON.stringify(r.j)); return json({ ok: false, error: "register_device_failed", stage: "register_device", detail: r.j }, 502); }
+    return json(r.j ?? { ok: false, stage: "register_device" });
   }
   if (action === "claim") {
     const code = String(body.code ?? "").trim().toUpperCase().slice(0, 32);
@@ -59,17 +60,21 @@ Deno.serve(async (req: Request) => {
     const r = await rpc("ed_claim_referral", {
       p_invitee: uid, p_code: code, p_device_hash: deviceHash, p_platform: platform,
     });
-    return json(r.j ?? { ok: false, reason: "server_error" }, r.ok ? 200 : 502);
+    if (!r.ok) { console.error("claim_failed", r.status, JSON.stringify(r.j)); return json({ ok: false, error: "claim_failed", stage: "claim_referral", detail: r.j }, 502); }
+    return json(r.j ?? { ok: false, reason: "server_error", stage: "claim_referral" });
   }
   // status (default): ensure profile/code exists for ANY authenticated user
   // (email, Google, pre-existing), then read own rows. Never swallow errors:
   // a missing profile must surface as a clear 502, not an empty ok response.
   const ensured = await rpc("ed_ensure_profile", { p_user: uid });
   if (!ensured.ok) { console.error("ensure_profile_failed", ensured.status, JSON.stringify(ensured.j)); return json({ ok: false, error: "ensure_profile_failed", stage: "ensure_profile", detail: ensured.j }, 502); }
-  if (deviceHash) await rpc("ed_register_device", { p_user: uid, p_hash: deviceHash, p_platform: platform });
+  if (deviceHash) {
+    const dev = await rpc("ed_register_device", { p_user: uid, p_hash: deviceHash, p_platform: platform });
+    if (!dev.ok) { console.error("register_device_failed", dev.status, JSON.stringify(dev.j)); return json({ ok: false, error: "register_device_failed", stage: "register_device", detail: dev.j }, 502); }
+  }
   const [profile, sub, referrals, claims, usage] = await Promise.all([
-    rest(`profiles?user_id=eq.${uid}&select=referral_code,display_name,created_at`),
-    rest(`subscriptions?user_id=eq.${uid}&select=plan,status,current_period_end,source`),
+    rest(`profiles?user_id=eq.${uid}&select=user_id,referral_code,referred_by,created_at`),
+    rest(`subscriptions?user_id=eq.${uid}&select=user_id,plan,status,current_period_end,source,updated_at`),
     rest(`referrals?inviter_id=eq.${uid}&select=status,reject_reason,created_at,rewarded_at&order=created_at.desc&limit=100`),
     rest(`reward_claims?user_id=eq.${uid}&select=kind,days,created_at&order=created_at.desc&limit=100`),
     rest(`ai_usage?user_id=eq.${uid}&day=eq.${new Date().toISOString().slice(0, 10)}&select=count`),
@@ -78,7 +83,7 @@ Deno.serve(async (req: Request) => {
   const bad = named.find(([,r]) => !r.ok);
   if (bad) { console.error("status_read_failed", bad[0], bad[1].status, JSON.stringify(bad[1].j)); return json({ ok: false, error: "status_read_failed", stage: bad[0], detail: bad[1].j }, 502); }
   const first = (r: { j: unknown }) => Array.isArray(r.j) ? (r.j[0] ?? null) : null;
-  if (!first(profile)) return json({ ok: false, error: "profile_missing" }, 502);
+  if (!first(profile)) return json({ ok: false, error: "profile_missing", stage: "profiles" }, 502);
   const s = first(sub) as { plan?: string; status?: string; current_period_end?: string } | null;
   const isPro = !!s && s.plan === "pro" && s.status === "active" &&
     !!s.current_period_end && new Date(s.current_period_end) > new Date();
