@@ -52,7 +52,7 @@ Deno.serve(async (req: Request) => {
   if (action === "register_device") {
     const r = await rpc("ed_register_device", { p_user: uid, p_hash: deviceHash, p_platform: platform });
     if (!r.ok) { console.error("register_device_failed", r.status, JSON.stringify(r.j)); return json({ ok: false, error: "register_device_failed", stage: "register_device", detail: r.j }, 502); }
-    return json(r.j ?? { ok: false, stage: "register_device" });
+    return json({ ok: true, stage: "register_device", ...(r.j && typeof r.j === "object" ? r.j : {}) });
   }
   if (action === "claim") {
     const code = String(body.code ?? "").trim().toUpperCase().slice(0, 32);
@@ -61,7 +61,7 @@ Deno.serve(async (req: Request) => {
       p_invitee: uid, p_code: code, p_device_hash: deviceHash, p_platform: platform,
     });
     if (!r.ok) { console.error("claim_failed", r.status, JSON.stringify(r.j)); return json({ ok: false, error: "claim_failed", stage: "claim_referral", detail: r.j }, 502); }
-    return json(r.j ?? { ok: false, reason: "server_error", stage: "claim_referral" });
+    return json(r.j && typeof r.j === "object" ? { ok: (r.j as {status?:string}).status === "rewarded", ...r.j } : { ok: false, reason: "server_error", stage: "claim_referral" });
   }
   // status (default): ensure profile/code exists for ANY authenticated user
   // (email, Google, pre-existing), then read own rows. Never swallow errors:
@@ -87,10 +87,23 @@ Deno.serve(async (req: Request) => {
   const s = first(sub) as { plan?: string; status?: string; current_period_end?: string } | null;
   const isPro = !!s && s.plan === "pro" && s.status === "active" &&
     !!s.current_period_end && new Date(s.current_period_end) > new Date();
+  const prof = first(profile) as { referral_code?: string } | null;
+  const periodEnd = s?.current_period_end ?? null;
+  // Canonical shape (ok/profile/subscription) PLUS flat aliases
+  // (isPremium/referralCode/plan/expires_at) so older/newer UI builds
+  // reading either shape never reject a successful 200 as an error.
   return json({
     ok: true,
-    profile: first(profile),
-    subscription: { ...(s ?? { plan: "free", status: "active", current_period_end: null }), is_pro: isPro },
+    profile: prof,
+    referral_code: prof?.referral_code ?? null,
+    referralCode: prof?.referral_code ?? null,
+    invite_code: prof?.referral_code ?? null,
+    subscription: { ...(s ?? { plan: "free", status: "active", current_period_end: null }), is_pro: isPro, isPremium: isPro, expires_at: periodEnd },
+    plan: isPro ? "pro" : "free",
+    is_pro: isPro,
+    isPremium: isPro,
+    expires_at: periodEnd,
+    current_period_end: periodEnd,
     referrals: Array.isArray(referrals.j) ? referrals.j : [],
     claims: Array.isArray(claims.j) ? claims.j : [],
     ai_used_today: (first(usage) as { count?: number } | null)?.count ?? 0,
