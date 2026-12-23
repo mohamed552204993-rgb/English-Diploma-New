@@ -56,17 +56,19 @@ Deno.serve(async (req: Request) => {
     try {
       const r = await fetch(`${supabaseUrl}/rest/v1/rpc/ed_ai_consume`, {
         method: "POST",
-        headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`,
+        headers: { apikey: serviceKey,
+          ...(serviceKey.startsWith("sb_") ? {} : { Authorization: `Bearer ${serviceKey}` }),
           "Content-Type": "application/json" },
         body: JSON.stringify({ p_user: user.id }),
       });
-      if (r.ok) {
+      if (!r.ok) console.error("ed_ai_consume_failed", r.status, await r.text().catch(() => ""));
+      else {
         const q = await r.json().catch(() => null);
         if (q && q.allowed === false) {
           return json({ error: "ai_daily_limit", plan: q.plan, used: q.used, limit: q.limit }, 429);
         }
       }
-    } catch { /* fail open: quota check must never take the tutor down */ }
+    } catch (e) { console.error("ed_ai_consume_error", String(e)); /* fail open: quota check must never take the tutor down */ }
   }
 
   let payload: {
