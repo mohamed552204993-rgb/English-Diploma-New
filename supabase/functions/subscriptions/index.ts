@@ -87,18 +87,47 @@ Deno.serve(async (req: Request) => {
   const s = first(sub) as { plan?: string; status?: string; current_period_end?: string } | null;
   const isPro = !!s && s.plan === "pro" && s.status === "active" &&
     !!s.current_period_end && new Date(s.current_period_end) > new Date();
-  const prof = first(profile) as { referral_code?: string } | null;
+  const prof = first(profile) as Record<string, unknown> | null;
   const periodEnd = s?.current_period_end ?? null;
-  // Canonical shape (ok/profile/subscription) PLUS flat aliases
-  // (isPremium/referralCode/plan/expires_at) so older/newer UI builds
-  // reading either shape never reject a successful 200 as an error.
-  return json({
+  // Referral code: pre-existing profile rows can have referral_code NULL
+  // (the table predates this system) and ed_ensure_profile returns such a
+  // row unchanged, so the code must be backfilled here, not just read.
+  // Sources in order: profile row, ed_ensure_profile return value, then
+  // generate + PATCH via service role (retrying on unique conflicts).
+  const cleanCode = (v: unknown) => {
+    const c = typeof v === "string" ? v.trim().toUpperCase() : "";
+    return c || null;
+  };
+  let code = cleanCode(prof?.referral_code) ??
+    cleanCode((ensured.j as { referral_code?: unknown } | null)?.referral_code);
+  if (!code) {
+    for (let attempt = 0; attempt < 5 && !code; attempt++) {
+      const candidate = "ED" + crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase();
+      const patched = await rest(`profiles?user_id=eq.${uid}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ referral_code: candidate }),
+      });
+      if (patched.ok) {
+        code = cleanCode(first(patched)?.referral_code) ?? candidate;
+      } else if (patched.status !== 409) {
+        console.error("referral_code_backfill_failed", patched.status, JSON.stringify(patched.j));
+        return json({ ok: false, error: "referral_code_backfill_failed", stage: "profiles", detail: patched.j }, 502);
+      } // 409 = code collision: generate another candidate
+    }
+    if (!code) return json({ ok: false, error: "referral_code_backfill_failed", stage: "profiles" }, 502);
+  }
+  // Populate the code in EVERY location any UI build may read: top-level
+  // aliases, profile.*, and a nested status.* mirror of the whole payload.
+  const profileOut = { ...(prof ?? {}), referral_code: code, referralCode: code, invite_code: code };
+  const subscriptionOut = { ...(s ?? { plan: "free", status: "active", current_period_end: null }), is_pro: isPro, isPremium: isPro, expires_at: periodEnd };
+  const statusOut = {
     ok: true,
-    profile: prof,
-    referral_code: prof?.referral_code ?? null,
-    referralCode: prof?.referral_code ?? null,
-    invite_code: prof?.referral_code ?? null,
-    subscription: { ...(s ?? { plan: "free", status: "active", current_period_end: null }), is_pro: isPro, isPremium: isPro, expires_at: periodEnd },
+    profile: profileOut,
+    referral_code: code,
+    referralCode: code,
+    invite_code: code,
+    subscription: subscriptionOut,
     plan: isPro ? "pro" : "free",
     is_pro: isPro,
     isPremium: isPro,
@@ -109,5 +138,6 @@ Deno.serve(async (req: Request) => {
     ai_used_today: (first(usage) as { count?: number } | null)?.count ?? 0,
     ai_daily_limit: isPro ? 100 : 10,
     pro_price_sar_monthly: 20,
-  });
+  };
+  return json({ ...statusOut, status: statusOut });
 });
