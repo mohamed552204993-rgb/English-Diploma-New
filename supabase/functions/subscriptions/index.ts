@@ -72,14 +72,15 @@ Deno.serve(async (req: Request) => {
     const dev = await rpc("ed_register_device", { p_user: uid, p_hash: deviceHash, p_platform: platform });
     if (!dev.ok) { console.error("register_device_failed", dev.status, JSON.stringify(dev.j)); return json({ ok: false, error: "register_device_failed", stage: "register_device", detail: dev.j }, 502); }
   }
-  const [profile, sub, referrals, claims, usage] = await Promise.all([
+  const [profile, sub, referrals, claims, usage, myReferral] = await Promise.all([
     rest(`profiles?user_id=eq.${uid}&select=user_id,referral_code,referred_by,created_at`),
     rest(`subscriptions?user_id=eq.${uid}&select=user_id,plan,status,current_period_end,source,updated_at`),
     rest(`referrals?inviter_id=eq.${uid}&select=status,reject_reason,created_at,rewarded_at&order=created_at.desc&limit=100`),
     rest(`reward_claims?user_id=eq.${uid}&select=kind,days,created_at&order=created_at.desc&limit=100`),
     rest(`ai_usage?user_id=eq.${uid}&day=eq.${new Date().toISOString().slice(0, 10)}&select=count`),
+    rest(`referrals?invitee_id=eq.${uid}&select=status,reject_reason,created_at,rewarded_at&limit=1`),
   ]);
-  const named = [["profiles",profile],["subscriptions",sub],["referrals",referrals],["reward_claims",claims],["ai_usage",usage]] as const;
+  const named = [["profiles",profile],["subscriptions",sub],["referrals",referrals],["reward_claims",claims],["ai_usage",usage],["referrals_invitee",myReferral]] as const;
   const bad = named.find(([,r]) => !r.ok);
   if (bad) { console.error("status_read_failed", bad[0], bad[1].status, JSON.stringify(bad[1].j)); return json({ ok: false, error: "status_read_failed", stage: bad[0], detail: bad[1].j }, 502); }
   const first = (r: { j: unknown }) => Array.isArray(r.j) ? (r.j[0] ?? null) : null;
@@ -121,6 +122,14 @@ Deno.serve(async (req: Request) => {
   // aliases, profile.*, and a nested status.* mirror of the whole payload.
   const profileOut = { ...(prof ?? {}), referral_code: code, referralCode: code, invite_code: code };
   const subscriptionOut = { ...(s ?? { plan: "free", status: "active", current_period_end: null }), is_pro: isPro, isPremium: isPro, expires_at: periodEnd };
+  const mine = first(myReferral) as { status?: string; reject_reason?: string } | null;
+  const referredBy = (prof as { referred_by?: string } | null)?.referred_by ?? null;
+  const canClaim = !mine && !referredBy;
+  const referralClaim = mine
+    ? { status: mine.status ?? "pending", reason: mine.reject_reason ?? (mine.status === "rewarded" ? null : "already_claimed"), can_claim: false }
+    : referredBy
+      ? { status: "rewarded", reason: "already_claimed", can_claim: false }
+      : { status: "none", reason: null, can_claim: true };
   const statusOut = {
     ok: true,
     profile: profileOut,
@@ -134,6 +143,8 @@ Deno.serve(async (req: Request) => {
     expires_at: periodEnd,
     current_period_end: periodEnd,
     referrals: Array.isArray(referrals.j) ? referrals.j : [],
+    referral_claim: referralClaim,
+    can_claim_referral: canClaim,
     claims: Array.isArray(claims.j) ? claims.j : [],
     ai_used_today: (first(usage) as { count?: number } | null)?.count ?? 0,
     ai_daily_limit: isPro ? 100 : 10,
