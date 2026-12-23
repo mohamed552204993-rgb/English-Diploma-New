@@ -21,7 +21,7 @@ Deno.serve(async (req: Request) => {
   const auth = req.headers.get("Authorization") ?? "";
   if (!auth.startsWith("Bearer ")) return json({ error: "unauthorized" }, 401);
   const userRes = await fetch(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: auth } });
-  if (!userRes.ok) return json({ error: "unauthorized" }, 401);
+  if (!userRes.ok) return json({ ok: false, error: "unauthorized", detail: userRes.status }, 401);
   const user = await userRes.json();
   const uid: string = user.id;
 
@@ -58,8 +58,11 @@ Deno.serve(async (req: Request) => {
     });
     return json(r.j ?? { ok: false, reason: "server_error" }, r.ok ? 200 : 502);
   }
-  // status (default): ensure profile/code exists, then read own rows.
-  await rpc("ed_ensure_profile", { p_user: uid });
+  // status (default): ensure profile/code exists for ANY authenticated user
+  // (email, Google, pre-existing), then read own rows. Never swallow errors:
+  // a missing profile must surface as a clear 502, not an empty ok response.
+  const ensured = await rpc("ed_ensure_profile", { p_user: uid });
+  if (!ensured.ok) return json({ ok: false, error: "ensure_profile_failed", detail: ensured.j }, 502);
   if (deviceHash) await rpc("ed_register_device", { p_user: uid, p_hash: deviceHash, p_platform: platform });
   const [profile, sub, referrals, claims, usage] = await Promise.all([
     rest(`profiles?user_id=eq.${uid}&select=referral_code,display_name,created_at`),
@@ -68,7 +71,10 @@ Deno.serve(async (req: Request) => {
     rest(`reward_claims?user_id=eq.${uid}&select=kind,days,created_at&order=created_at.desc&limit=100`),
     rest(`ai_usage?user_id=eq.${uid}&day=eq.${new Date().toISOString().slice(0, 10)}&select=count`),
   ]);
+  const failed = [profile, sub, referrals, claims, usage].find((r) => !r.ok);
+  if (failed) return json({ ok: false, error: "status_read_failed", detail: failed.j }, 502);
   const first = (r: { j: unknown }) => Array.isArray(r.j) ? (r.j[0] ?? null) : null;
+  if (!first(profile)) return json({ ok: false, error: "profile_missing" }, 502);
   const s = first(sub) as { plan?: string; status?: string; current_period_end?: string } | null;
   const isPro = !!s && s.plan === "pro" && s.status === "active" &&
     !!s.current_period_end && new Date(s.current_period_end) > new Date();
