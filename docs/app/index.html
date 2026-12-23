@@ -14790,27 +14790,60 @@ async function callFn(body,retried){
  if(r.status===401&&!retried&&await refreshSess())return callFn(body,true);
  return {ok:r.ok,status:r.status,j:j};
 }
-var statusCache=null,statusAt=0;
+var statusCache=null,statusAt=0,lastStatusError='';
+function normStatus(j){if(!j||typeof j!=='object')return null;
+ /* Accept canonical {ok,profile,subscription} AND flat legacy
+    {isPremium,referralCode,plan,expires_at} shapes: a 200 must not
+    be treated as an error just because ok/profile are absent. */
+ var st2=(j.status&&typeof j.status==='object')?j.status:{};
+ var code=(j.profile&&j.profile.referral_code)||j.referral_code||j.referralCode||j.invite_code||(st2.profile&&st2.profile.referral_code)||st2.referral_code||st2.referralCode||st2.invite_code||'';
+ var sub=j.subscription||st2.subscription||{};
+ var rc=j.referral_claim||st2.referral_claim||null;
+ var pro=!!(sub.is_pro||sub.isPremium||j.is_pro||j.isPremium||st2.is_pro||st2.isPremium||sub.plan==='pro'||j.plan==='pro'||st2.plan==='pro');
+ if(!j.ok&&!j.profile&&!code&&j.isPremium===undefined&&j.is_pro===undefined)return null;
+ return {ok:true,profile:Object.assign({},st2.profile||{},j.profile||{},{referral_code:code}),
+  subscription:Object.assign({},sub,{is_pro:pro,current_period_end:sub.current_period_end||sub.expires_at||j.current_period_end||j.expires_at||null}),
+  referrals:j.referrals||st2.referrals||[],claims:j.claims||st2.claims||[],
+  ai_used_today:j.ai_used_today||st2.ai_used_today||0,ai_daily_limit:j.ai_daily_limit||st2.ai_daily_limit||(pro?100:10),
+  referral_claim:rc,can_claim_referral:(j.can_claim_referral!==undefined?j.can_claim_referral:(st2.can_claim_referral!==undefined?st2.can_claim_referral:(!rc||rc.can_claim!==false)))};}
 async function getStatus(force){
  if(!force&&statusCache&&Date.now()-statusAt<60000)return statusCache;
  var r=await callFn({action:'status'}).catch(function(){return null;});
- if(r&&r.ok&&r.j&&r.j.ok){statusCache=r.j;statusAt=Date.now();return r.j;}
+ var st=r&&r.ok?normStatus(r.j):null;
+ if(st){statusCache=st;statusAt=Date.now();lastStatusError='';return st;}
+ lastStatusError=(r&&r.j&&(r.j.stage||r.j.error))||(r?('http_'+r.status):'network');
  return null;
 }
-/* claim a pending invite once signed in (email must be confirmed server-side) */
+/* claim a pending invite once signed in (Google or email; server checks
+   email confirmation, self/repeat/device). ?ref= persists in localStorage
+   across OAuth redirect and onboarding until rewarded/rejected. */
+function reasonText(reason){
+ var map={code_not_found:'كود الدعوة غير صحيح. تأكد منه وحاول مرة أخرى.',
+ self_referral:'لا يمكنك استخدام كود دعوتك أنت.',
+ already_claimed:'سبق تفعيل دعوة على هذا الحساب، ولا يمكن تكرارها.',
+ device_already_rewarded:'سبق منح مكافأة الدعوة على هذا الجهاز لحساب آخر.',
+ email_not_confirmed:'أكّد بريدك الإلكتروني أولاً ثم حاول مرة أخرى.',
+ daily_referral_limit:'وصل صاحب الدعوة لحد الدعوات اليومي. حاول غداً.',
+ referrals_disabled:'الدعوات متوقفة مؤقتاً.'};
+ return map[reason]||'تعذّر تفعيل كود الدعوة الآن. حاول مرة أخرى.';}
 var claiming=false;
-async function tryClaim(){
- var code=ls(REF_KEY);if(!code||claiming||!sess()||ls(CLAIMED_KEY)===code)return;
+async function claimCode(code,manual){
+ code=String(code||'').trim().toUpperCase();if(!code||claiming||!sess())return null;
  claiming=true;
  try{
   var r=await callFn({action:'claim',code:code});
-  if(r&&r.j){
-   if(r.j.status==='rewarded'){ls(CLAIMED_KEY,code);ls(REF_KEY,null);statusCache=null;
-    toast2('🎉 حصلت على 7 أيام احترافية مجانية من دعوة صديقك');refreshCard();}
-   else if(r.j.status==='rejected'){ls(CLAIMED_KEY,code);ls(REF_KEY,null);}
-   /* pending (email not confirmed / daily cap): keep code, retry next login */
-  }
- }catch(e){}finally{claiming=false;}
+  var j=r&&r.j?r.j:null;
+  if(j&&j.status==='rewarded'){ls(CLAIMED_KEY,code);ls(REF_KEY,null);statusCache=null;
+   toast2('🎉 حصلت على 7 أيام احترافية مجانية من دعوة صديقك');refreshCard();}
+  else if(j&&j.status==='rejected'){
+   if(!manual||j.reason==='already_claimed'||j.reason==='device_already_rewarded'){ls(CLAIMED_KEY,code);ls(REF_KEY,null);statusCache=null;}
+  } else if(j&&j.status==='pending'){ls(REF_KEY,code);}
+  return j;
+ }catch(e){return null;}finally{claiming=false;}
+}
+async function tryClaim(){
+ var code=ls(REF_KEY);if(!code||!sess()||ls(CLAIMED_KEY)===code)return null;
+ return claimCode(code,false);
 }
 /* signup form: optional invite-code field, auto-filled from ?ref= */
 function injectSignupField(){
@@ -14828,7 +14861,7 @@ function fmtDate(d){if(!d)return '';try{return new Date(d).toLocaleDateString('a
 function inviteLink(code){return 'https://mohamed552204993-rgb.github.io/English-Diploma-New/app/?ref='+encodeURIComponent(code||'');}
 function cardHtml(st){
  if(!st&&sess())return '<div class="card" id="edSubCard"><b>الاشتراك والدعوات</b>'+
-  '<p style="margin:6px 0">تعذّر تحميل خطتك وكود دعوتك الآن. تحقق من الاتصال وحاول مرة أخرى.</p>'+
+  '<p style="margin:6px 0">تعذّر تحميل خطتك وكود دعوتك الآن. حاول مرة أخرى.'+(lastStatusError?' <small dir="ltr">('+esc(lastStatusError)+')</small>':'')+'</p>'+
   '<button type="button" class="dsbtn" id="edRetryBtn">إعادة المحاولة</button></div>';
  if(!st)return '<div class="card" id="edSubCard"><b>الاشتراك والدعوات</b>'+
   '<p style="margin:6px 0">سجّل الدخول لعرض خطتك وكود دعوتك. ادعُ صديقاً واكسب أسبوعاً مجانياً 🎁</p></div>';
@@ -14854,6 +14887,15 @@ function injectCard(){
  head.parentNode.insertBefore(div.firstChild,head.nextSibling);bindCard();
  if(sess())refreshCard();
 }
+function manualHtml(st){
+ var rc=st.referral_claim||null;
+ if(rc&&rc.status==='rewarded')return '<p style="margin-top:14px">✅ سبق تفعيل دعوة صديق على حسابك وحصلت على المكافأة.</p>';
+ if(st.can_claim_referral===false)return '<p style="margin-top:14px">❌ '+esc(reasonText(rc&&rc.reason))+'</p>';
+ return '<div style="margin-top:16px"><h3>عندك كود دعوة صديق؟</h3>'+
+ '<p>إذا سجّلت بـ Google أو البريد ولم تُفعّل الدعوة، أدخل كود صديقك هنا لتحصل أنت وهو على 7 أيام احترافية.</p>'+
+ '<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="edManualRef" type="text" dir="ltr" placeholder="EDXXXXXXXX" autocomplete="off" autocapitalize="characters" maxlength="32" value="'+esc(ls(REF_KEY)||'')+'" style="flex:1;min-width:160px;padding:10px;border-radius:10px">'+
+ '<button type="button" class="dsbtn" id="edManualClaim">تفعيل الكود</button></div>'+
+ '<p id="edManualMsg" style="margin:8px 0"></p></div>';}
 async function openInvites(){
  var old=document.getElementById('edInviteOv');if(old)old.remove();
  var ov=document.createElement('div');ov.id='edInviteOv';
@@ -14866,6 +14908,7 @@ async function openInvites(){
  ov.addEventListener('click',function(e){if(e.target===ov)ov.remove();});
  var body=ov.querySelector('#edInviteBody');
  if(!sess()){body.innerHTML='<p>سجّل الدخول أولاً ليظهر كود دعوتك.</p>';return;}
+ if(ls(REF_KEY))await tryClaim();
  var st=await getStatus(true);
  if(!st){body.innerHTML='<p>خدمة الدعوات غير مفعّلة بعد على الخادم. حاول لاحقاً.</p>';return;}
  var code=(st.profile&&st.profile.referral_code)||'',link=inviteLink(code);
@@ -14890,15 +14933,28 @@ async function openInvites(){
   '<br>دعوات ناجحة: '+ok+' · قيد الانتظار: '+pend+' · مرفوضة: '+rej+
   '<br>إجمالي الأيام المجانية المكتسبة: '+days+' يوماً'+
   '<br>المدرس الذكي اليوم: '+(st.ai_used_today||0)+' / '+(st.ai_daily_limit||10)+' رسالة</p>'+
+  manualHtml(st)+
   '<h3>سجل الدعوات</h3><ul>'+hist+'</ul>';
  function copy(txt,msg){try{navigator.clipboard.writeText(txt).then(function(){toast2(msg);});}catch(e){toast2(txt);}}
  body.querySelector('#edCopyCode').addEventListener('click',function(){copy(code,'تم نسخ الكود ✅');});
  body.querySelector('#edCopyLink').addEventListener('click',function(){copy(link,'تم نسخ الرابط ✅');});
+ var mb=body.querySelector('#edManualClaim');
+ if(mb)mb.addEventListener('click',async function(){
+  var inp=body.querySelector('#edManualRef'),msg=body.querySelector('#edManualMsg');
+  var code=(inp.value||'').trim().toUpperCase();
+  if(!code){msg.textContent='أدخل كود الدعوة أولاً.';return;}
+  mb.disabled=true;msg.textContent='جارٍ التفعيل…';
+  var j=await claimCode(code,true);
+  if(j&&j.status==='rewarded'){msg.textContent='🎉 تم التفعيل! حصلت أنت وصديقك على 7 أيام احترافية.';statusCache=null;setTimeout(openInvites,1200);}
+  else if(j){msg.textContent=(j.status==='pending'?'⏳ ':'❌ ')+reasonText(j.reason);mb.disabled=false;}
+  else{msg.textContent='❌ تعذّر الاتصال بالخدمة. حاول مرة أخرى.';mb.disabled=false;}
+ });
 }
 window.__edSubscriptions={openInvites:openInvites,getStatus:getStatus,tryClaim:tryClaim};
 function init(){injectSignupField();injectCard();tryClaim();
- var lastSess=!!sess();
- setInterval(function(){injectSignupField();injectCard();
+ var lastSess=!!sess(),ticks=0;
+ setInterval(function(){ticks++;injectSignupField();injectCard();
+  if(sess()&&ls(REF_KEY)&&ticks%10===0)tryClaim();
   var now=!!sess();if(now&&!lastSess){statusCache=null;tryClaim();refreshCard();}lastSess=now;},1500);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
