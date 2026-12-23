@@ -263,9 +263,23 @@ const earlyBackground = '<style id="early-background">'
   + '@media (prefers-color-scheme:dark){html:not([data-theme="light"]),html:not([data-theme="light"]) body{background:#0B1120!important;background-image:none!important}}'
   + 'html[data-theme="dark"],html[data-theme="dark"] body{background:#0B1120!important;background-image:none!important}'
   + 'html[data-theme="light"],html[data-theme="light"] body{background:#F7F8FC!important;background-image:none!important}'
+  // Never reveal the legacy home (green/cream cover) while the rest of this
+  // single file is still downloading/parsing: the old home renders from an
+  // early script, the current UI only replaces it millions of characters
+  // later, and the splash used to auto-hide after 4s regardless. Keep #app
+  // hidden and the splash pinned until the current UI signals readiness
+  // (window.__ds); the early script below reveals as a fallback if that
+  // signal never arrives, so the app can never stay blank.
+  + 'html:not(.ds-ready) #app{visibility:hidden!important}'
+  + '#dsSplash{position:fixed!important;inset:0!important;z-index:100000!important;background:#101B33!important;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#F1F5F9;animation:none!important}'
+  + '#dsSplash.out{opacity:0!important;pointer-events:none!important}'
   + '</style>'
   + '<script id="early-theme">(function(){try{var s=JSON.parse(localStorage.getItem("dipl-en-v1")||"{}");'
-  + 'if(s&&(s.theme==="dark"||s.theme==="light"))document.documentElement.setAttribute("data-theme",s.theme);}catch(e){}})();</script>';
+  + 'if(s&&(s.theme==="dark"||s.theme==="light"))document.documentElement.setAttribute("data-theme",s.theme);}catch(e){}'
+  + 'var t0=Date.now();var iv=setInterval(function(){'
+  + 'if(window.__ds){document.documentElement.classList.add("ds-ready");clearInterval(iv);}'
+  + 'else if(Date.now()-t0>15000){document.documentElement.classList.add("ds-ready");'
+  + 'var sp=document.getElementById("dsSplash");if(sp)sp.remove();clearInterval(iv);}},100);})();</script>';
 if (!html.includes('id="early-background"')) {
   if (!html.includes('<head>')) throw new Error('Could not find <head> for early background');
   html = html.replace('<head>', '<head>' + earlyBackground);
