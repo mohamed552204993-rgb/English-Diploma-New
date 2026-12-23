@@ -284,6 +284,34 @@ if (!html.includes('id="early-background"')) {
   if (!html.includes('<head>')) throw new Error('Could not find <head> for early background');
   html = html.replace('<head>', '<head>' + earlyBackground);
 }
+// Delete the legacy interface's cover/logo entirely (owner request): the
+// green/cream diploma cover JPEG in the old home template, the same cover
+// as og:image, the old home title/subtitle/continue card, and their CSS.
+// The current UI (splash/gate/nav logo PNG, new Home, Learn header) and the
+// curriculum level/unit list that the Learn tab still uses are untouched.
+{
+  const before = html.length;
+  html = html.replace(/<meta property="og:image" content="data:image\/[^"]*">/, '');
+  html = html.replace(/<meta property="og:image:(?:width|height)" content="[^"]*">/g, '');
+  html = html.replace(/<meta name="twitter:image" content="data:image\/[^"]*">/, '');
+  html = html.replace(/<img class="cover-img" src="data:image\/[^"]*" alt="غلاف دبلوم إنجليزي"[^>]*><h1>دبلوم إنجليزي<\/h1>\s*<p class="cover-sub">[^<]*<\/p>/, '');
+  html = html.replace(/\s*<div class="cont"><div class="t">[\s\S]*?<\/button><\/div>/, '');
+  html = html.replace(/\.cover-img,\.cover-sub,#page>\.cont\{display:none\}\n?/g, '');
+  html = html.replace(/\.cover-img\{[^}]*\}\n?/g, '');
+  html = html.replace(/\.cover-sub\{[^}]*\}\n?/g, '');
+  html = html.replace(/\.cont\{[^}]*\}\n?/g, '');
+  html = html.replace(/\.cont \.t\{[^}]*\}\n?/g, '');
+  html = html.replace(/\.cont small\{[^}]*\}\n?/g, '');
+  html = html.replace(/body\[data-view=index\] #page>h1\{display:none\}\n?/g, '');
+  html = html.replace(/page\.querySelectorAll\('\.cover-img,\.cover-sub,\.cont,\.dash'\)/g, "page.querySelectorAll('.dash')");
+  html = html.replace(/\["غلاف دبلوم إنجليزي","English Diploma cover"\],/g, '');
+  html = html.replace(/\["مستويات CEFR من A1 وما بعدها\. كل درس فيه مفردات تسمعها، وفكرة قصيرة، وتمارين تصحَّح فوراً\.","CEFR levels from A1 up\. Every lesson has vocabulary you can hear, a short idea, and exercises that are marked instantly\."\],\n?/g, '');
+  for (const marker of ['cover-img', 'cover-sub', 'غلاف دبلوم', 'og:image']) {
+    if (html.includes(marker)) throw new Error('Legacy cover marker still present after strip: ' + marker);
+  }
+  const removed = before - html.length;
+  if (removed > 0 && removed < 200000) throw new Error('Legacy cover strip removed suspiciously little: ' + removed);
+}
 const slowOld = "function speakSlow(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=S.accent==='UK'?'en-GB':'en-US';u.rate=.6;speechSynthesis.speak(u);}catch(x){toast('الصوت غير متاح');}}";
 // Slow button: reuse speak(t, true) so the embedded clip plays at slow
 // rate (device-verified silent when it went straight to native TTS).
