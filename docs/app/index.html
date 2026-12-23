@@ -14780,12 +14780,14 @@ if(!install){install='i'+Date.now().toString(36)+Math.random().toString(36).slic
 function hashStr(s){var h1=0xdeadbeef,h2=0x41c6ce57;for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677);}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return (h2>>>0).toString(16).padStart(8,'0')+(h1>>>0).toString(16).padStart(8,'0');}
 function deviceHash(){var fp=[install,navigator.platform||'',navigator.language||'',Intl.DateTimeFormat().resolvedOptions().timeZone||'',screen.width+'x'+screen.height].join('|');return 'd'+hashStr(fp)+hashStr(fp.split('').reverse().join(''));}
 function platform(){try{if(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform())return 'android';}catch(e){}return 'web';}
-async function callFn(body){
+async function refreshSess(){var c=cfg(),s=sess();if(!c.url||!s||!s.refresh_token)return false;try{var r=await fetch(c.url.replace(/\/$/,'')+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{'Content-Type':'application/json','apikey':c.key},body:JSON.stringify({refresh_token:s.refresh_token})});if(!r.ok)return false;var j=await r.json();if(!j.access_token)return false;ls('dipl-en-sess',JSON.stringify({access_token:j.access_token,refresh_token:j.refresh_token||s.refresh_token}));return true;}catch(e){return false;}}
+async function callFn(body,retried){
  var c=cfg(),s=sess();if(!c.url||!s)return null;
  var r=await fetch(c.url.replace(/\/$/,'')+'/functions/v1/subscriptions',{method:'POST',
   headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.access_token,'apikey':c.key},
   body:JSON.stringify(Object.assign({device_hash:deviceHash(),platform:platform()},body||{}))});
  var j=null;try{j=await r.json();}catch(e){}
+ if(r.status===401&&!retried&&await refreshSess())return callFn(body,true);
  return {ok:r.ok,status:r.status,j:j};
 }
 var statusCache=null,statusAt=0;
@@ -14825,6 +14827,9 @@ function injectSignupField(){
 function fmtDate(d){if(!d)return '';try{return new Date(d).toLocaleDateString('ar',{year:'numeric',month:'long',day:'numeric'});}catch(e){return d;}}
 function inviteLink(code){return 'https://mohamed552204993-rgb.github.io/English-Diploma-New/app/?ref='+encodeURIComponent(code||'');}
 function cardHtml(st){
+ if(!st&&sess())return '<div class="card" id="edSubCard"><b>الاشتراك والدعوات</b>'+
+  '<p style="margin:6px 0">تعذّر تحميل خطتك وكود دعوتك الآن. تحقق من الاتصال وحاول مرة أخرى.</p>'+
+  '<button type="button" class="dsbtn" id="edRetryBtn">إعادة المحاولة</button></div>';
  if(!st)return '<div class="card" id="edSubCard"><b>الاشتراك والدعوات</b>'+
   '<p style="margin:6px 0">سجّل الدخول لعرض خطتك وكود دعوتك. ادعُ صديقاً واكسب أسبوعاً مجانياً 🎁</p></div>';
  var sub=st.subscription||{},pro=!!sub.is_pro,code=(st.profile&&st.profile.referral_code)||'';
@@ -14839,7 +14844,7 @@ async function refreshCard(){
  var st=sess()?await getStatus(false):null;
  card.outerHTML=cardHtml(st);bindCard();
 }
-function bindCard(){var b=document.getElementById('edInviteBtn');if(b)b.addEventListener('click',openInvites);}
+function bindCard(){var b=document.getElementById('edInviteBtn');if(b)b.addEventListener('click',openInvites);var r=document.getElementById('edRetryBtn');if(r)r.addEventListener('click',function(){statusCache=null;refreshCard();});}
 function injectCard(){
  if(document.getElementById('edSubCard'))return;
  var page=document.querySelector('.dsPage');if(!page)return;
