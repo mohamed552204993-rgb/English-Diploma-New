@@ -14762,4 +14762,141 @@ window.__fndGames={G,KEYS,save,open,lastQ:null};
   try { plugin.getLaunchUrl().then(function (data) { handle(data && data.url); }).catch(function () {}); } catch (e) {}
 })();
 </script>
+<script id="english-diploma-subscriptions">
+(function(){
+'use strict';
+var REF_KEY='dipl-en-ref',INSTALL_KEY='dipl-en-install',CLAIMED_KEY='dipl-en-ref-claimed';
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){return null;}}
+function sess(){try{var j=JSON.parse(ls('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}
+function cfg(){return window.SUPABASE_CONFIG||{};}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function toast2(t){try{if(typeof toast==='function')toast(t);}catch(e){}}
+/* invite link ?ref=CODE -> remember until email is confirmed + first login */
+try{var q=new URLSearchParams(location.search),ref=(q.get('ref')||'').trim().toUpperCase();
+ if(ref){ls(REF_KEY,ref);ls(CLAIMED_KEY,null);}}catch(e){}
+/* stable install id (random, no IMEI/MAC/personal data) */
+var install=ls(INSTALL_KEY);
+if(!install){install='i'+Date.now().toString(36)+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2);ls(INSTALL_KEY,install);}
+function hashStr(s){var h1=0xdeadbeef,h2=0x41c6ce57;for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677);}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return (h2>>>0).toString(16).padStart(8,'0')+(h1>>>0).toString(16).padStart(8,'0');}
+function deviceHash(){var fp=[install,navigator.platform||'',navigator.language||'',Intl.DateTimeFormat().resolvedOptions().timeZone||'',screen.width+'x'+screen.height].join('|');return 'd'+hashStr(fp)+hashStr(fp.split('').reverse().join(''));}
+function platform(){try{if(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform())return 'android';}catch(e){}return 'web';}
+async function callFn(body){
+ var c=cfg(),s=sess();if(!c.url||!s)return null;
+ var r=await fetch(c.url.replace(/\/$/,'')+'/functions/v1/subscriptions',{method:'POST',
+  headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.access_token,'apikey':c.key},
+  body:JSON.stringify(Object.assign({device_hash:deviceHash(),platform:platform()},body||{}))});
+ var j=null;try{j=await r.json();}catch(e){}
+ return {ok:r.ok,status:r.status,j:j};
+}
+var statusCache=null,statusAt=0;
+async function getStatus(force){
+ if(!force&&statusCache&&Date.now()-statusAt<60000)return statusCache;
+ var r=await callFn({action:'status'}).catch(function(){return null;});
+ if(r&&r.ok&&r.j&&r.j.ok){statusCache=r.j;statusAt=Date.now();return r.j;}
+ return null;
+}
+/* claim a pending invite once signed in (email must be confirmed server-side) */
+var claiming=false;
+async function tryClaim(){
+ var code=ls(REF_KEY);if(!code||claiming||!sess()||ls(CLAIMED_KEY)===code)return;
+ claiming=true;
+ try{
+  var r=await callFn({action:'claim',code:code});
+  if(r&&r.j){
+   if(r.j.status==='rewarded'){ls(CLAIMED_KEY,code);ls(REF_KEY,null);statusCache=null;
+    toast2('🎉 حصلت على 7 أيام احترافية مجانية من دعوة صديقك');refreshCard();}
+   else if(r.j.status==='rejected'){ls(CLAIMED_KEY,code);ls(REF_KEY,null);}
+   /* pending (email not confirmed / daily cap): keep code, retry next login */
+  }
+ }catch(e){}finally{claiming=false;}
+}
+/* signup form: optional invite-code field, auto-filled from ?ref= */
+function injectSignupField(){
+ var p2=document.getElementById('suPass2');if(!p2||document.getElementById('suRef'))return;
+ var label=p2.closest('label');if(!label)return;
+ var wrap=document.createElement('label');wrap.className='gt-fld';
+ wrap.innerHTML='<span class="l">كود دعوة صديق (اختياري)</span><span class="gt-in">'+
+  '<input id="suRef" type="text" dir="ltr" placeholder="EDXXXXXXXX" autocomplete="off" autocapitalize="characters" maxlength="32"></span>';
+ label.parentNode.insertBefore(wrap,label.nextSibling);
+ var inp=wrap.querySelector('#suRef');inp.value=ls(REF_KEY)||'';
+ inp.addEventListener('input',function(){var v=inp.value.trim().toUpperCase();if(v){ls(REF_KEY,v);ls(CLAIMED_KEY,null);}else ls(REF_KEY,null);});
+}
+/* profile card + invites overlay */
+function fmtDate(d){if(!d)return '';try{return new Date(d).toLocaleDateString('ar',{year:'numeric',month:'long',day:'numeric'});}catch(e){return d;}}
+function inviteLink(code){return 'https://mohamed552204993-rgb.github.io/English-Diploma-New/app/?ref='+encodeURIComponent(code||'');}
+function cardHtml(st){
+ if(!st)return '<div class="card" id="edSubCard"><b>الاشتراك والدعوات</b>'+
+  '<p style="margin:6px 0">سجّل الدخول لعرض خطتك وكود دعوتك. ادعُ صديقاً واكسب أسبوعاً مجانياً 🎁</p></div>';
+ var sub=st.subscription||{},pro=!!sub.is_pro,code=(st.profile&&st.profile.referral_code)||'';
+ return '<div class="card" id="edSubCard"><b>'+(pro?'⭐ الخطة الاحترافية':'الخطة المجانية')+'</b>'+
+  (pro&&sub.current_period_end?'<p style="margin:6px 0">اشتراكك الاحترافي حتى '+esc(fmtDate(sub.current_period_end))+'</p>'
+   :'<p style="margin:6px 0">كل الدروس متاحة، والمدرس الذكي '+(st.ai_daily_limit||10)+' رسائل يومياً. الاحترافي 20 ريالاً شهرياً (الدفع قريباً).</p>')+
+  (code?'<p style="margin:6px 0">كود دعوتك: <b dir="ltr">'+esc(code)+'</b></p>':'')+
+  '<button type="button" class="dsbtn" id="edInviteBtn">🎁 ادعُ صديقاً واكسب أسبوعاً مجانياً</button></div>';
+}
+async function refreshCard(){
+ var card=document.getElementById('edSubCard');if(!card)return;
+ var st=sess()?await getStatus(false):null;
+ card.outerHTML=cardHtml(st);bindCard();
+}
+function bindCard(){var b=document.getElementById('edInviteBtn');if(b)b.addEventListener('click',openInvites);}
+function injectCard(){
+ if(document.getElementById('edSubCard'))return;
+ var page=document.querySelector('.dsPage');if(!page)return;
+ if(!page.querySelector('[data-act^="theme:"]'))return; /* profile page only */
+ var head=page.querySelector('.dsh');if(!head)return;
+ var div=document.createElement('div');div.innerHTML=cardHtml(statusCache);
+ head.parentNode.insertBefore(div.firstChild,head.nextSibling);bindCard();
+ if(sess())refreshCard();
+}
+async function openInvites(){
+ var old=document.getElementById('edInviteOv');if(old)old.remove();
+ var ov=document.createElement('div');ov.id='edInviteOv';
+ ov.setAttribute('style','position:fixed;inset:0;z-index:100002;background:rgba(0,0,0,.55);overflow:auto;padding:16px');
+ ov.innerHTML='<div class="card" style="max-width:560px;margin:24px auto;background:var(--paper,#fff);color:var(--ink,#111);border-radius:16px;padding:18px">'+
+  '<h2 style="margin-top:0">ادعُ صديقاً واكسب أسبوعاً مجانياً 🎁</h2><div id="edInviteBody">جارٍ التحميل…</div>'+
+  '<button type="button" class="dsbtn" id="edInviteClose" style="margin-top:14px">إغلاق</button></div>';
+ document.body.appendChild(ov);
+ ov.querySelector('#edInviteClose').addEventListener('click',function(){ov.remove();});
+ ov.addEventListener('click',function(e){if(e.target===ov)ov.remove();});
+ var body=ov.querySelector('#edInviteBody');
+ if(!sess()){body.innerHTML='<p>سجّل الدخول أولاً ليظهر كود دعوتك.</p>';return;}
+ var st=await getStatus(true);
+ if(!st){body.innerHTML='<p>خدمة الدعوات غير مفعّلة بعد على الخادم. حاول لاحقاً.</p>';return;}
+ var code=(st.profile&&st.profile.referral_code)||'',link=inviteLink(code);
+ var refs=st.referrals||[],ok=refs.filter(function(r){return r.status==='rewarded';}).length;
+ var pend=refs.filter(function(r){return r.status==='pending';}).length;
+ var rej=refs.filter(function(r){return r.status==='rejected';}).length;
+ var days=(st.claims||[]).reduce(function(a,c){return a+(c.days||0);},0);
+ var sub=st.subscription||{};
+ var hist=refs.length?refs.map(function(r){
+   var t=r.status==='rewarded'?'✅ ناجحة':r.status==='rejected'?'❌ مرفوضة':'⏳ قيد الانتظار';
+   return '<li>'+t+' — '+esc(fmtDate(r.created_at))+'</li>';}).join(''):'<li>لا دعوات بعد</li>';
+ body.innerHTML=
+  '<p>كل صديق يسجّل بكودك ويؤكد بريده يحصل على <b>7 أيام احترافية</b>، وتحصل أنت على <b>7 أيام</b> إضافية تتراكم فوق اشتراكك.</p>'+
+  '<p>كود دعوتك: <b dir="ltr" style="font-size:20px">'+esc(code)+'</b></p>'+
+  '<p dir="ltr" style="word-break:break-all">'+esc(link)+'</p>'+
+  '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
+  '<button type="button" class="dsbtn" id="edCopyCode">نسخ الكود</button>'+
+  '<button type="button" class="dsbtn" id="edCopyLink">نسخ الرابط</button>'+
+  '<a class="dsbtn" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent('تعلّم الإنجليزية مجاناً مع تطبيق دبلوم الإنجليزي 📚 سجّل من رابطي واحصل على أسبوع احترافي مجاني: '+link)+'">مشاركة واتساب</a></div>'+
+  '<p style="margin-top:14px">خطتك: <b>'+(sub.is_pro?'احترافية ⭐':'مجانية')+'</b>'+
+  (sub.current_period_end?' — تنتهي '+esc(fmtDate(sub.current_period_end)):'')+
+  '<br>دعوات ناجحة: '+ok+' · قيد الانتظار: '+pend+' · مرفوضة: '+rej+
+  '<br>إجمالي الأيام المجانية المكتسبة: '+days+' يوماً'+
+  '<br>المدرس الذكي اليوم: '+(st.ai_used_today||0)+' / '+(st.ai_daily_limit||10)+' رسالة</p>'+
+  '<h3>سجل الدعوات</h3><ul>'+hist+'</ul>';
+ function copy(txt,msg){try{navigator.clipboard.writeText(txt).then(function(){toast2(msg);});}catch(e){toast2(txt);}}
+ body.querySelector('#edCopyCode').addEventListener('click',function(){copy(code,'تم نسخ الكود ✅');});
+ body.querySelector('#edCopyLink').addEventListener('click',function(){copy(link,'تم نسخ الرابط ✅');});
+}
+window.__edSubscriptions={openInvites:openInvites,getStatus:getStatus,tryClaim:tryClaim};
+function init(){injectSignupField();injectCard();tryClaim();
+ var lastSess=!!sess();
+ setInterval(function(){injectSignupField();injectCard();
+  var now=!!sess();if(now&&!lastSess){statusCache=null;tryClaim();refreshCard();}lastSess=now;},1500);
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+})();
+</script>
 </body></html>
