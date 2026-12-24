@@ -93,7 +93,7 @@ begin
   return public.ed_wallet_json(auth.uid());
 end $$;
 
--- one answered question: -1 energy, streak, every 5 correct in a row = 1..5 gems
+-- one answered question: -1 energy, streak, every 5 correct in a row = +1..5 energy (cap 100)
 create or replace function public.ed_answer(p_event_key text, p_correct boolean)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare w public.ed_wallet; award int := 0;
@@ -114,15 +114,15 @@ begin
   else w.answer_streak := 0; end if;
   if w.answer_streak >= 5 then
     award := 1 + floor(random() * 5)::int;
-    w.gems := w.gems + award; w.answer_streak := 0;
+    w.energy := least(100, w.energy + award); w.answer_streak := 0;
   end if;
   insert into public.ed_wallet_events(user_id, event_key, kind, energy_delta, gems_delta, meta)
-  values (auth.uid(), p_event_key, 'answer', -1, award,
+  values (auth.uid(), p_event_key, 'answer', -1 + award, 0,
           jsonb_build_object('correct', coalesce(p_correct, false)));
   update public.ed_wallet set energy = w.energy, gems = w.gems,
     answer_streak = w.answer_streak, updated_at = now() where user_id = auth.uid();
   return public.ed_wallet_json(auth.uid(),
-    jsonb_build_object('award_gems', award, 'correct', coalesce(p_correct, false)));
+    jsonb_build_object('award_energy', award, 'correct', coalesce(p_correct, false)));
 end $$;
 
 create or replace function public.ed_grant_chest(p_source_key text, p_type text)
