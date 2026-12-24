@@ -1247,15 +1247,15 @@ function edStripFunction(name, stub) {
   throw new Error('Old-interface function not terminated: ' + name);
 }
 edStripFunction('renderIndex',
-  "function renderIndex(page){try{window.__edRedesign.renderHome();}catch(e){if(page)page.innerHTML='';}}");
+  "function renderIndex(page){try{window.__edRedesign.renderHome();}catch(e){if(page&&!page.querySelector('[data-edr-home]'))page.innerHTML='<div data-edr-home-pending=\"1\"></div>';}}");
 edStripFunction('renderUnit',
   "function renderUnit(page){var lv=(typeof R!=='undefined'&&((R.unit&&R.unit.level)||R.level))||'A1';" +
-  "try{window.__edRedesign.showMap(lv);}catch(e){if(page)page.innerHTML='';}}");
+  "try{window.__edRedesign.showMap(lv);}catch(e){if(page&&!page.querySelector('[data-edr-map]'))page.innerHTML='<div data-edr-home-pending=\"1\"></div>';}}");
 edStripFunction('pageHome',
   "function pageHome(){try{setTimeout(function(){window.__edRedesign.renderHome();},0);}catch(e){}" +
   "return '<div data-edr-home-pending=\"1\"></div>';}");
 edStripFunction('renderMap',
-  "function renderMap(page){try{window.__edRedesign.renderHome();}catch(e){if(page)page.innerHTML='';}}");
+  "function renderMap(page){try{window.__edRedesign.renderHome();}catch(e){if(page&&!page.querySelector('[data-edr-home]'))page.innerHTML='<div data-edr-home-pending=\"1\"></div>';}}");
 edStripFunction('home',
   "function home(){try{setTimeout(function(){window.__edRedesign.renderHome();},0);}catch(e){}" +
   "var d=document.createElement('div');d.setAttribute('data-edr-home-pending','1');return d;}");
@@ -1300,6 +1300,20 @@ html = html.split('مرتبة حسب المستوى والوحدة والدرس'
 html = html.split('>العودة للفهرس</button>').join('>خريطة الدروس</button>');
 html = html.split("T('خريطة المنهج','Curriculum map')").join("T('خريطة المستويات','Level map')");
 html = html.replace(/\.hm-[a-z-]+[^{}\n]*\{[^}]*\}/g, '');
+
+/* Early redesign queue: legacy/ds-shell scripts can call
+   window.__edRedesign.renderHome() on first load before the redesign
+   module (end of body) has defined it. Queue the request instead of
+   throwing / blanking the page; the module flushes it on load. */
+if (!html.includes('id="english-diploma-redesign-early"')) {
+  const edRedesignEarly = '<script id="english-diploma-redesign-early">(function(){' +
+    'if(window.__edRedesign)return;var q=[];' +
+    'window.__edRedesign={__pending:q,' +
+    'renderHome:function(){q.push(["home"]);},' +
+    'showMap:function(lv){q.push(["map",lv||"A1"]);}};' +
+    '})();</' + 'script>';
+  html = html.replace('</head>', edRedesignEarly + '\n</head>');
+}
 
 /* ===== Redesign: simple Home + level map + lesson map (presentation only) =====
    Preserves all content, data, login, Supabase, energy, XP, stars,
@@ -1441,9 +1455,22 @@ function showMap(lv){
   });
   window.scrollTo(0,0);applyNav();
 }
+function tabLabels(){
+  return {home:t('الرئيسية','Home'),learn:t('الدروس','Lessons'),practice:t('التدريب','Practice'),
+          progress:t('تقدّمي','My progress'),profile:t('الملف الشخصي','Profile')};
+}
+function syncHeaderTitle(){
+  var ttl=document.querySelector('#dsTop .ttl');if(!ttl)return;
+  var view='';try{view=R.view;}catch(e){}
+  var id=mode==='home'?'home':mode==='map'?'learn':
+    (view==='lesson'||view==='exam')?'learn':document.body.getAttribute('data-tab');
+  var label=tabLabels()[id];
+  if(label&&ttl.textContent!==label)ttl.textContent=label;
+}
 function applyNav(){
+  syncHeaderTitle();
   var nav=document.getElementById('dsNav');if(!nav)return;
-  var labels={home:t('الرئيسية','Home'),learn:t('الدروس','Lessons'),practice:t('التدريب','Practice'),profile:t('الملف الشخصي','Profile')};
+  var labels=tabLabels();
   nav.querySelectorAll('[data-tab]').forEach(function(b){
     var id=b.getAttribute('data-tab');
     if(id==='progress'){b.remove();return;}
@@ -1565,16 +1592,25 @@ css.textContent=
 document.head.appendChild(css);
 function boot(){
   enforce();
-  var page=document.getElementById('page'),nav=document.getElementById('dsNav');
+  var page=document.getElementById('page'),nav=document.getElementById('dsNav'),top=document.getElementById('dsTop');
   if(window.MutationObserver){
     if(page)new MutationObserver(function(){setTimeout(enforce,0);}).observe(page,{childList:true});
     if(nav)new MutationObserver(function(){applyNav();}).observe(nav,{childList:true});
+    if(top)new MutationObserver(function(){syncHeaderTitle();}).observe(top,{childList:true,subtree:true});
   }
   setInterval(enforce,1500);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+var __edPending=(window.__edRedesign&&window.__edRedesign.__pending)||[];
 window.__edRedesign={renderHome:renderHome,showMap:showMap,levelState:levelState,lessonState:lessonState,
   counts:function(){var o={};LEVELS.forEach(function(l){o[l]=lessonsOf(l).length;});return o;}};
+if(__edPending.length){
+  var __edLast=__edPending[__edPending.length-1];
+  try{
+    if(__edLast[0]==='map')showMap(__edLast[1]||curLevel());
+    else renderHome();
+  }catch(e){}
+}
 })();
 </script>`;
 const edRedesignPattern = /<script id="english-diploma-redesign">[\s\S]*?<\/script>/;
