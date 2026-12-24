@@ -47,7 +47,31 @@ Deno.serve(async (req: Request) => {
   if (!userRes.ok) return json({ error: "unauthorized" }, 401);
   const user = await userRes.json().catch(() => null);
 
-  // Per-plan daily limit, enforced server-side (free 10/day, pro 100/day;
+  // Pro-only (Mohammed 2026-12-24): free plan is A1-C2 lessons only, so the
+  // AI tutor requires an active pro subscription (100/day). Checked
+  // server-side against the live subscriptions table; a free user gets
+  // 403 pro_required even if they bypass the app UI.
+  const svc = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (svc && user?.id) {
+    try {
+      const r = await fetch(
+        `${supabaseUrl}/rest/v1/subscriptions?user_id=eq.${user.id}&select=plan,status,current_period_end,expires_at`,
+        { headers: { apikey: svc,
+          ...(svc.startsWith("sb_") ? {} : { Authorization: `Bearer ${svc}` }) } },
+      );
+      if (r.ok) {
+        const rows = await r.json().catch(() => []);
+        const row = Array.isArray(rows) ? rows[0] : null;
+        const exp = row?.current_period_end ?? row?.expires_at ?? null;
+        const isPro = !!row && row.plan === "pro" &&
+          (!row.status || row.status === "active") &&
+          (!exp || Date.parse(exp) > Date.now());
+        if (!isPro) return json({ error: "pro_required", plan: row?.plan ?? "free" }, 403);
+      } else console.error("pro_check_failed", r.status);
+    } catch (e) { console.error("pro_check_error", String(e)); }
+  }
+
+  // Per-plan daily limit, enforced server-side (pro 100/day;
   // configurable in app_settings). If the subscriptions migration has not
   // been applied yet the RPC is missing: fail open so the tutor keeps
   // working exactly as before instead of breaking for every student.
