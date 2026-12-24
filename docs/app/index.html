@@ -15146,6 +15146,7 @@ function planCard(title,price,per,feats,current,pro){
 function plansHtml(pro,known){
  var free=planCard('الخطة المجانية','0 ريال','للأبد',[
   'دروس المستويات من A1 إلى C2 فقط',
+  'طاقة 100: كل إجابة تخصم 1، وتتجدد 10 كل ساعة، و5 صحيحة متتالية ترجع 1–5 طاقة',
   'حفظ تقدمك ومزامنته بين أجهزتك عند تسجيل الدخول',
   'كود دعوة خاص بك: كل صديق يسجل بكودك تكسب أنت وهو 7 أيام احترافية مجاناً',
   'الدعم الفني وحسابك متاحان دائماً'
@@ -15328,7 +15329,7 @@ async function refresh(){
 /* ---- HUD ---- */
 var css=document.createElement('style');css.id='ed-energy-css';
 css.textContent=
-'#edHud{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);inset-inline-end:10px;z-index:60;display:none;gap:6px}'+
+'#edHud{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);inset-inline-end:10px;z-index:60;display:flex;gap:6px}'+
 '#edHud button{display:flex;align-items:center;gap:4px;border:1px solid var(--line,#ddd);background:var(--paper,#fff);color:var(--ink,#123);border-radius:999px;padding:5px 11px;font:700 .85rem/1 inherit;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.08)}'+
 '#edHud .en{color:#b8860b}#edHud .gm{color:#0e7490}'+
 '#edOv{position:fixed;inset:0;z-index:100002;background:rgba(8,15,35,.55);display:flex;align-items:flex-end;justify-content:center}'+
@@ -15356,11 +15357,11 @@ hud.innerHTML='<button type="button" id="edHudBtn" aria-label="Energy and gems">
 document.body.appendChild(hud);document.addEventListener('ed-pro-changed',function(){renderHud();});
 function fmtNext(s){if(!s)return '';var m=Math.floor(s/60),ss=s%60;
  return t('النقطة التالية بعد ','Next point in ')+m+':'+String(ss).padStart(2,'0');}
-function renderHud(){var hudEl=document.getElementById('edHud');var pro=isPro();if(hudEl)hudEl.style.display=pro?'flex':'none';var e=document.getElementById('edEnergy');if(e)e.textContent=pro?'∞':(state?state.energy:100);if(!state)return;
+function renderHud(){var hudEl=document.getElementById('edHud');var pro=isPro();if(hudEl)hudEl.style.display='flex';var e=document.getElementById('edEnergy');if(e)e.textContent=pro?'∞':(state?state.energy:100);if(!state)return;
  var g=document.getElementById('edGems');
  if(g)g.textContent=state.gems;
  var b=document.getElementById('edHudBtn');
- if(b)b.title=t('الطاقة ','Energy ')+state.energy+'/100 · '+
+ if(b)b.title=t('الطاقة ','Energy ')+(pro?'∞':state.energy+'/100')+' · '+
    t('الجواهر ','Gems ')+state.gems+(state.next?' · '+fmtNext(state.next):'');
 }
 setInterval(function(){if(!state)return;
@@ -15376,11 +15377,10 @@ var PACKS=[[20,10],[50,20],[100,35]];
 function chestName(ty){return ty==='legendary'?t('أسطوري','Legendary'):ty==='rare'?t('نادر','Rare'):t('عادي','Normal');}
 function chestIcon(ty){return ty==='legendary'?'👑':ty==='rare'?'🎁':'📦';}
 async function openSheet(){
- if(!isPro())return;
  await refresh();
  var ov=document.createElement('div');ov.id='edOv';
  var packs=PACKS.map(function(p){
-  var dis=(state.energy+p[0]>100||state.gems<p[1])?' disabled':'';
+  var dis=(isPro()||state.energy+p[0]>100||state.gems<p[1])?' disabled':'';
   return '<button type="button" class="pack" data-pack="'+p[0]+'"'+dis+'>⚡<b>+'+p[0]+'</b>'+
    t('طاقة','energy')+'<br>💎 '+p[1]+'</button>';}).join('');
  var chests=state.chests.length?state.chests.map(function(c){
@@ -15390,10 +15390,10 @@ async function openSheet(){
   :'<p class="sub">'+t('لا صناديق بعد — أكمل درساً أو تحدياً لتكسب صندوقاً.','No chests yet — finish a lesson or challenge to earn one.')+'</p>';
  ov.innerHTML='<div class="card" role="dialog" aria-modal="true">'+
   '<h2>⚡ '+t('الطاقة والجواهر','Energy & Gems')+'</h2>'+
-  '<div class="sub">'+t('طاقتك ','Your energy ')+'<b>'+state.energy+'/100</b> · 💎 <b>'+state.gems+'</b>'+
+  '<div class="sub">'+t('طاقتك ','Your energy ')+'<b>'+(isPro()?'∞':state.energy+'/100')+'</b> · 💎 <b>'+state.gems+'</b>'+
   (state.next?' · '+fmtNext(state.next):'')+
-  '<br>'+t('كل سؤال يخصم نقطة طاقة، وتتجدد 10 نقاط كل ساعة. 5 إجابات صحيحة متتالية = 1–5 جواهر.',
-           'Each question costs 1 energy; +10 every hour. 5 correct in a row = 1–5 gems.')+'</div>'+
+  '<br>'+t('كل سؤال يخصم نقطة طاقة، وتتجدد 10 نقاط كل ساعة. 5 إجابات صحيحة متتالية = ترجع لك 1–5 طاقة عشوائياً.',
+           'Each question costs 1 energy; +10 every hour. 5 correct in a row = +1–5 energy at random.')+'</div>'+
   '<h3>🛒 '+t('متجر الطاقة','Energy shop')+'</h3><div class="packs">'+packs+'</div>'+
   '<h3>🎁 '+t('صناديق المكافآت','Reward chests')+' ('+state.chests.length+')</h3>'+
   '<div class="chests">'+chests+'</div>'+
@@ -15441,7 +15441,6 @@ async function openChest(id){
  state=fromLocal();renderHud();return award;
 }
 async function grantChest(sourceKey,type){
- if(!isPro())return;
  if(sess()){var j=await rpc('ed_grant_chest',{p_source_key:sourceKey,p_type:type});
   if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();
    if(j.granted)celebrate(chestIcon(type),t('كسبت صندوقاً ','You earned a ')+chestName(type)+t('!',' chest!'));
@@ -15453,28 +15452,30 @@ async function grantChest(sourceKey,type){
  celebrate(chestIcon(type),t('كسبت صندوقاً ','You earned a ')+chestName(type)+t('!',' chest!'));
 }
 async function answer(correct,eventKey){
- if(!isPro())return{ok:true,free:true};
- var pw=regen(localLoad());
- if(pw.events.indexOf(eventKey)>=0)return{duplicate:true};
- pw.events.push(eventKey);pw.streak=correct?pw.streak+1:0;var paward=0;
- if(pw.streak>=5){paward=1+Math.floor(Math.random()*5);pw.gems+=paward;pw.streak=0;}
- localSave(pw);if(state){state.gems=pw.gems;state.streak=pw.streak;}renderHud();
- if(paward)celebrate('\ud83d\udc8e','+'+paward+' '+t('\u062c\u0648\u0627\u0647\u0631! 5 \u0635\u062d\u064a\u062d\u0629 \u0645\u062a\u062a\u0627\u0644\u064a\u0629 \ud83d\udd25','gems! 5 in a row \ud83d\udd25'));
- return{ok:true,award_gems:paward,unlimited:true};
+ if(isPro()){
+  var pw=regen(localLoad());
+  if(pw.events.indexOf(eventKey)>=0)return{duplicate:true,unlimited:true};
+  pw.events.push(eventKey);pw.streak=correct?pw.streak+1:0;var paward=0;
+  if(pw.streak>=5){paward=1+Math.floor(Math.random()*5);pw.gems+=paward;pw.streak=0;}
+  localSave(pw);if(state){state.gems=pw.gems;state.streak=pw.streak;}renderHud();
+  if(paward)celebrate('💎','+'+paward+' '+t('جواهر! 5 صحيحة متتالية 🔥','gems! 5 in a row 🔥'));
+  return{ok:true,award_gems:paward,unlimited:true};
+ }
  if(sess()){var j=await rpc('ed_answer',{p_event_key:eventKey,p_correct:!!correct});
   if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();
-   if(j.award_gems)celebrate('💎','+'+j.award_gems+' '+t('جواهر! 5 صحيحة متتالية 🔥','gems! 5 in a row 🔥'));
+   var saw=j.award_energy!=null?j.award_energy:0;
+   if(saw)celebrate('⚡','+'+saw+' '+t('طاقة! 5 صحيحة متتالية 🔥','energy! 5 in a row 🔥'));
    return j;}
-  /* server unreachable: fall through to local so learning never breaks */ }
+  /* server unreachable or RPC absent: local wallet keeps free rules */ }
  var w=regen(localLoad());
  if(w.events.indexOf(eventKey)>=0){state=fromLocal();renderHud();return{duplicate:true};}
  if(w.energy<=0){state=fromLocal();renderHud();return{ok:false,error:'no_energy'};}
  w.energy--;w.events.push(eventKey);
  w.streak=correct?w.streak+1:0;var award=0;
- if(w.streak>=5){award=1+Math.floor(Math.random()*5);w.gems+=award;w.streak=0;}
+ if(w.streak>=5){award=1+Math.floor(Math.random()*5);w.energy=Math.min(100,w.energy+award);w.streak=0;}
  localSave(w);state=fromLocal();renderHud();
- if(award)celebrate('💎','+'+award+' '+t('جواهر! 5 صحيحة متتالية 🔥','gems! 5 in a row 🔥'));
- return{ok:true,award_gems:award};
+ if(award)celebrate('⚡','+'+award+' '+t('طاقة! 5 صحيحة متتالية 🔥','energy! 5 in a row 🔥'));
+ return{ok:true,award_energy:award};
 }
 /* ---- hook every question attempt (renderEx is the single question renderer) ---- */
 function hookQuestions(){
@@ -15482,11 +15483,11 @@ function hookQuestions(){
  var orig=renderEx;
  var wrapped=function(ex,host,prev,cb){
   if(prev)return orig(ex,host,prev,cb); /* already answered: no charge */
-  if(false&&state&&state.energy<=0){ /* free lessons never blocked; pro unlimited */
+  if(!isPro()&&state&&state.energy<=0){ /* free/guest: zero energy blocks questions */
    host.innerHTML='<div style="text-align:center;padding:22px 10px">'+
     '<div style="font-size:2.6rem">⚡</div><h3>'+t('نفدت طاقتك','Out of energy')+'</h3>'+
     '<p>'+t('تتجدد الطاقة 10 نقاط كل ساعة','Energy refills +10 every hour')+
-    (state.next?' · '+fmtNext(state.next):'')+'</p>'+
+    (state.next?' · <span id="edBlockNext">'+fmtNext(state.next)+'</span>':'')+'</p>'+
     '<button type="button" class="btn" id="edShopBtn">🛒 '+t('اشترِ طاقة بالجواهر','Buy energy with gems')+'</button></div>';
    var b=host.querySelector('#edShopBtn');if(b)b.onclick=openSheet;
    return;
