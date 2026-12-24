@@ -5557,26 +5557,55 @@ function speak(t){
   fallback();
 }
 function edPlayOnlineChunk(text,lang,rate,token){
-  return new Promise(resolve=>{
-    const proxyUrl=edTtsUrl(text,lang,rate), directUrl=edTtsDirectUrl(text,lang);
+  return new Promise(async resolve=>{
+    const url=edTtsUrl(text,lang,rate); const directUrl=edTtsDirectUrl(text,lang);
+    let src=url,objectUrl=null;
+    // Fetch first so HTTP failures are detectable. Google TTS rejects
+    // requests carrying this site's Referer, so suppress it explicitly.
+    try{
+      const ctl=(typeof AbortController!=='undefined')?new AbortController():null;
+      const timer=ctl?setTimeout(()=>{try{ctl.abort();}catch(e){}},9000):0;
+      const res=await fetch(url,{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'force-cache',signal:ctl?ctl.signal:undefined});
+      if(timer)clearTimeout(timer);
+      if(!res.ok)throw new Error('tts '+res.status);
+      const blob=await res.blob();
+      if(!blob||blob.size<100)throw new Error('tts empty');
+      objectUrl=URL.createObjectURL(blob);
+      src=objectUrl;
+    }catch(e){
+      // Proxy failed: try direct Google TTS fetch (no Referer), then media.
+      try{
+        const res2=await fetch(directUrl,{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'force-cache'});
+        if(!res2.ok)throw new Error('tts '+res2.status);
+        const blob2=await res2.blob();
+        if(!blob2||blob2.size<100)throw new Error('tts empty');
+        objectUrl=URL.createObjectURL(blob2); src=objectUrl;
+      }catch(e2){ src=directUrl; }
+    }
+    if(token!==window.__edAudioToken){if(objectUrl)URL.revokeObjectURL(objectUrl);resolve(false);return;}
     const audio=new Audio();
-    let settled=false,triedDirect=false;
-    const done=ok=>{if(settled)return;settled=true;clearTimeout(limit);resolve(!!ok);};
+    let settled=false;
+    const done=ok=>{
+      if(settled)return;
+      settled=true;
+      clearTimeout(limit);
+      if(objectUrl)setTimeout(()=>{try{URL.revokeObjectURL(objectUrl);}catch(e){}},1000);
+      resolve(!!ok);
+    };
     const limit=setTimeout(()=>done(false),Math.max(15000,text.length*220/Math.max(rate||.85,.4)));
     audio.__edStop=()=>done(false);
-    try{audio.setAttribute('referrerpolicy','no-referrer');audio.referrerPolicy='no-referrer';}catch(e){}
-    audio.preload='auto';audio.playbackRate=rate||.85;
+    try{audio.setAttribute('referrerpolicy','no-referrer');}catch(e){}
+    try{audio.referrerPolicy='no-referrer';}catch(e){}
+    audio.preload='auto';
+    audio.playbackRate=rate||.85;
+    audio.onerror=()=>done(false);
     audio.onended=()=>done(true);
-    audio.onerror=()=>{
-      if(!triedDirect&&token===window.__edAudioToken){triedDirect=true;audio.src=directUrl;const q=audio.play();if(q&&q.catch)q.catch(()=>done(false));return;}
-      done(false);
-    };
     CUR=audio;
-    // Start media synchronously in the tap handler. Fetching a Blob first
-    // loses transient user activation on Safari/Android WebView, so play()
-    // was rejected even though the TTS function returned HTTP 200.
-    audio.src=proxyUrl;
-    try{const q=audio.play();if(q&&q.catch)q.catch(()=>audio.onerror());}catch(e){audio.onerror();}
+    audio.src=src;
+    try{
+      const p=audio.play();
+      if(p&&typeof p.catch==='function')p.catch(()=>done(false));
+    }catch(e){done(false);}
   });
 }
 async function onlineSpeakFallback(t, rate, opts) {
@@ -15487,6 +15516,144 @@ function hookRewards(){
 refresh().then(function(){hookQuestions();hookRewards();});
 document.addEventListener('visibilitychange',function(){if(!document.hidden)refresh();});
 window.edWalletRefresh=refresh;
+})();
+</script>
+<script id="english-diploma-support">
+(function(){'use strict';
+function ls(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function sess(){try{var j=JSON.parse(ls('dipl-en-sess')||'null');return j&&j.access_token?j:null}catch(e){return null}}
+function cfg(){return window.SUPABASE_CONFIG||{}}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function dev(){return (navigator.platform||'')+' '+(navigator.language||'')+' '+screen.width+'x'+screen.height}
+async function call(body){
+ var c=cfg(),s=sess();if(!c.url)return null;
+ var h={'Content-Type':'application/json','apikey':c.key};
+ if(s)h.Authorization='Bearer '+s.access_token;
+ try{var r=await fetch(c.url.replace(/\/$/,'')+'/functions/v1/support',{method:'POST',headers:h,body:JSON.stringify(body)});
+  var j=null;try{j=await r.json()}catch(e){}
+  return{ok:r.ok,status:r.status,j:j};}catch(e){return null}
+}
+/* grouped error logging (throttled, never blocks the app) */
+var sentErr={},errCount=0;
+function logErr(kind,msg){
+ try{
+  var k=kind+'|'+String(msg).slice(0,120);
+  if(sentErr[k]||errCount>=5)return;sentErr[k]=1;errCount++;
+  call({action:'log_error',kind:kind,message:String(msg).slice(0,500),page:location.pathname,device:dev()});
+ }catch(e){}
+}
+window.addEventListener('error',function(e){logErr('js_error',(e&&e.message)||'error')});
+window.addEventListener('unhandledrejection',function(e){logErr('promise_error',String(e&&e.reason&&e.reason.message||e&&e.reason||'rejection'))});
+window.edLogError=logErr;
+function ov(html){
+ var old=document.getElementById('edSupOv');if(old)old.remove();
+ var o=document.createElement('div');o.id='edSupOv';
+ o.setAttribute('style','position:fixed;inset:0;z-index:100003;background:rgba(0,0,0,.55);overflow:auto;padding:16px');
+ o.innerHTML='<div class="card" style="max-width:600px;margin:24px auto;background:var(--paper,#fff);color:var(--ink,#111);border-radius:16px;padding:18px">'+html+
+ '<button type="button" class="dsbtn" id="edSupClose" style="margin-top:14px">إغلاق</button></div>';
+ document.body.appendChild(o);
+ o.querySelector('#edSupClose').onclick=function(){o.remove()};
+ o.addEventListener('click',function(e){if(e.target===o)o.remove()});
+ return o;
+}
+var stAr={new:'🆕 جديد',in_progress:'⏳ قيد المعالجة',resolved:'✅ تم الحل',closed:'مغلق'};
+async function openSupport(){
+ if(!sess()){ov('<h2 style="margin-top:0">الدعم الفني</h2><p>سجّل الدخول أولاً حتى نقدر نتابع بلاغك ونرد عليك.</p>');return}
+ var o=ov('<h2 style="margin-top:0">🛟 الدعم الفني</h2>'+
+ '<p>عندك مشكلة؟ اكتبها هنا وبيوصل بلاغك للإدارة برقم مرجع تقدر تتابعه.</p>'+
+ '<label>نوع المشكلة<br><select id="edSupCat" style="width:100%;padding:10px;border-radius:10px;margin:4px 0 10px">'+
+ '<option value="login">تسجيل الدخول</option><option value="audio">الصوت</option><option value="mic">الميكروفون</option>'+
+ '<option value="progress">حفظ التقدم</option><option value="subscription">الاشتراك والدعوات</option>'+
+ '<option value="certificate">الشهادات</option><option value="other">أخرى</option></select></label>'+
+ '<label>العنوان<br><input id="edSupTitle" maxlength="140" style="width:100%;padding:10px;border-radius:10px;margin:4px 0 10px" placeholder="مثال: الصوت لا يعمل في درس الاستماع"></label>'+
+ '<label>اشرح المشكلة<br><textarea id="edSupBody" rows="4" maxlength="4000" style="width:100%;padding:10px;border-radius:10px;margin:4px 0 10px" placeholder="ايش صار بالضبط؟ ومتى؟"></textarea></label>'+
+ '<button type="button" class="dsbtn" id="edSupSend">إرسال البلاغ</button><p id="edSupMsg"></p>'+
+ '<h3>بلاغاتي</h3><div id="edSupMine">جارٍ التحميل…</div>');
+ o.querySelector('#edSupSend').onclick=async function(){
+  var btn=this,msg=o.querySelector('#edSupMsg');
+  var title=o.querySelector('#edSupTitle').value.trim(),body=o.querySelector('#edSupBody').value.trim();
+  if(title.length<3||body.length<5){msg.textContent='اكتب عنواناً وشرحاً أوضح شوي.';return}
+  btn.disabled=true;msg.textContent='جارٍ الإرسال…';
+  var r=await call({action:'create_ticket',category:o.querySelector('#edSupCat').value,title:title,body:body,device:dev(),platform:(window.Capacitor?'android':'web')});
+  if(r&&r.ok&&r.j&&r.j.ok){msg.innerHTML='✅ وصل بلاغك. رقم المرجع: <b dir="ltr">'+esc(r.j.ticket.ref)+'</b>';loadMine(o)}
+  else{msg.textContent='❌ تعذّر الإرسال الآن. حاول مرة أخرى.';btn.disabled=false}
+ };
+ loadMine(o);
+}
+async function loadMine(o){
+ var host=o.querySelector('#edSupMine');if(!host)return;
+ var r=await call({action:'my_tickets'});
+ if(!r||!r.ok||!r.j){host.textContent='تعذّر تحميل بلاغاتك الآن.';return}
+ var ts=r.j.tickets||[];
+ host.innerHTML=ts.length?ts.map(function(t){
+  return '<div style="border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;margin:8px 0">'+
+  '<b>'+esc(t.title)+'</b> — '+(stAr[t.status]||esc(t.status))+
+  '<br><small dir="ltr">'+esc(t.ref)+'</small> · <small>'+esc(String(t.created_at).slice(0,10))+'</small>'+
+  (t.admin_reply?'<br>رد الإدارة: '+esc(t.admin_reply):'')+'</div>'}).join('')
+  :'<p>ما عندك بلاغات بعد.</p>';
+}
+async function openAdmin(){
+ var o=ov('<h2 style="margin-top:0">🛠️ لوحة الإدارة</h2><div id="edAdmBody">جارٍ التحميل…</div>');
+ var body=o.querySelector('#edAdmBody');
+ var r=await call({action:'admin_stats'});
+ if(!r||!r.ok||!r.j||!r.j.ok){body.textContent='تعذّر تحميل اللوحة (تأكد أنك داخل بحساب الإدارة).';return}
+ var s=r.j.stats;
+ function box(t,v){return '<div style="border:1.5px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;text-align:center"><b style="font-size:20px">'+esc(v==null?'—':v)+'</b><br><small>'+t+'</small></div>'}
+ body.innerHTML='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px">'+
+  box('الطلاب',s.users)+box('احترافي نشط',s.pro_active)+box('بلاغات جديدة',s.tickets_new)+
+  box('أخطاء جديدة',s.errors_new)+box('دعوات ناجحة',s.referrals_ok)+box('دعوات مرفوضة',s.referrals_rejected)+
+  box('إيميلات بالانتظار',s.email_pending)+box('إيميلات أُرسلت',s.email_sent)+'</div>'+
+  '<h3>البلاغات</h3><div id="edAdmTickets">…</div><h3>الأخطاء المتكررة</h3><div id="edAdmErrors">…</div>';
+ var rt=await call({action:'admin_tickets'});
+ var th=body.querySelector('#edAdmTickets');
+ if(rt&&rt.j&&rt.j.tickets){
+  th.innerHTML=rt.j.tickets.length?rt.j.tickets.map(function(t){
+   return '<div style="border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;margin:8px 0">'+
+   '<b>'+esc(t.title)+'</b> — '+(stAr[t.status]||esc(t.status))+'<br><small dir="ltr">'+esc(t.ref)+'</small> · '+esc(t.user_email||'')+
+   '<p style="margin:6px 0">'+esc(t.body)+'</p>'+
+   '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
+   '<button type="button" class="dsbtn" data-tk="'+esc(t.ref)+'" data-st="in_progress">قيد المعالجة</button>'+
+   '<button type="button" class="dsbtn" data-tk="'+esc(t.ref)+'" data-st="resolved">تم الحل</button></div></div>'}).join('')
+   :'<p>لا بلاغات.</p>';
+  th.querySelectorAll('[data-tk]').forEach(function(b){b.onclick=async function(){
+   b.disabled=true;await call({action:'admin_update_ticket',ref:b.getAttribute('data-tk'),status:b.getAttribute('data-st')});openAdmin();}});
+ }
+ var re=await call({action:'admin_errors'});
+ var eh=body.querySelector('#edAdmErrors');
+ if(re&&re.j&&re.j.errors){
+  eh.innerHTML=re.j.errors.length?re.j.errors.map(function(e){
+   return '<div style="border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;margin:8px 0">'+
+   '<b dir="ltr">'+esc(e.kind)+'</b> ×'+esc(e.occurrences)+' — '+(stAr[e.status]||esc(e.status))+
+   '<br><small dir="ltr">'+esc(e.message)+'</small><br>'+
+   '<button type="button" class="dsbtn" data-er="'+esc(e.fingerprint)+'">تم الحل</button></div>'}).join('')
+   :'<p>لا أخطاء مسجلة.</p>';
+  eh.querySelectorAll('[data-er]').forEach(function(b){b.onclick=async function(){
+   b.disabled=true;await call({action:'admin_update_error',fingerprint:b.getAttribute('data-er'),status:'resolved'});openAdmin();}});
+ }
+}
+var adminChecked=false,isAdmin=false;
+function inject(){
+ var page=document.querySelector('.dsPage');if(!page)return;
+ if(!page.querySelector('[data-act^="theme:"]'))return;
+ if(document.getElementById('edSupCard'))return;
+ var head=page.querySelector('.dsh');if(!head)return;
+ var d=document.createElement('div');
+ d.innerHTML='<div class="card" id="edSupCard"><b>🛟 الدعم الفني</b>'+
+ '<p style="margin:6px 0">واجهتك مشكلة؟ بلّغنا من هنا وتابع حالة بلاغك برقم مرجع.</p>'+
+ '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="dsbtn" id="edSupBtn">فتح الدعم الفني</button>'+
+ '<span id="edAdmSlot"></span></div></div>';
+ head.parentNode.insertBefore(d.firstChild,head.nextSibling);
+ document.getElementById('edSupBtn').onclick=openSupport;
+ if(sess()&&!adminChecked){adminChecked=true;
+  call({action:'whoami'}).then(function(r){
+   isAdmin=!!(r&&r.j&&r.j.is_admin);
+   var slot=document.getElementById('edAdmSlot');
+   if(isAdmin&&slot){slot.innerHTML='<button type="button" class="dsbtn" id="edAdmBtn">🛠️ لوحة الإدارة</button>';
+    document.getElementById('edAdmBtn').onclick=openAdmin;}
+  });}
+}
+setInterval(inject,1500);inject();
+window.__edSupport={openSupport:openSupport,openAdmin:openAdmin};
 })();
 </script>
 </body></html>
