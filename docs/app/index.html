@@ -15094,6 +15094,8 @@ function reasonText(reason){
  device_already_rewarded:'سبق منح مكافأة الدعوة على هذا الجهاز لحساب آخر.',
  email_not_confirmed:'أكّد بريدك الإلكتروني أولاً ثم حاول مرة أخرى.',
  daily_referral_limit:'وصل صاحب الدعوة لحد الدعوات اليومي. حاول غداً.',
+ already_rewarded:'سبق تفعيل دعوة على هذا الحساب، ولا يمكن تكرارها.',
+ invitee_already_rewarded:'سبق تفعيل دعوة على هذا الحساب، ولا يمكن تكرارها.',
  referrals_disabled:'الدعوات متوقفة مؤقتاً.'};
  return map[reason]||'تعذّر تفعيل كود الدعوة الآن. حاول مرة أخرى.';}
 var claiming=false;
@@ -15198,6 +15200,8 @@ function injectCard(){
 }
 function manualHtml(st){
  var rc=st.referral_claim||null;
+ var sub0=st.subscription||{};
+ if(sub0.is_pro&&sub0.source==='referral')return '<p style="margin-top:14px">✅ أنت احترافي بالفعل من دعوة صديق، وسبق تفعيل مكافأة الدعوة على حسابك فلا تتكرر.</p>';
  if(rc&&rc.status==='rewarded')return '<p style="margin-top:14px">✅ سبق تفعيل دعوة صديق على حسابك وحصلت على المكافأة.</p>';
  if(st.can_claim_referral===false)return '<p style="margin-top:14px">❌ '+esc(reasonText(rc&&rc.reason))+'</p>';
  return '<div style="margin-top:16px"><h3>عندك كود دعوة صديق؟</h3>'+
@@ -15255,7 +15259,7 @@ async function openInvites(){
   mb.disabled=true;msg.textContent='جارٍ التفعيل…';
   var j=await claimCode(code,true);
   if(j&&j.status==='rewarded'){msg.textContent='🎉 تم التفعيل! حصلت أنت وصديقك على 7 أيام احترافية.';statusCache=null;setTimeout(openInvites,1200);}
-  else if(j){msg.textContent=(j.status==='pending'?'⏳ ':'❌ ')+reasonText(j.reason);mb.disabled=false;}
+  else if(j){var rs=j.reason;if(!rs){var st2=await getStatus(true);if(st2&&((st2.subscription&&st2.subscription.is_pro&&st2.subscription.source==='referral')||st2.can_claim_referral===false))rs='already_claimed';}msg.textContent=(j.status==='pending'?'⏳ ':'❌ ')+reasonText(rs);if(rs==='already_claimed'){statusCache=null;setTimeout(openInvites,1200);}else mb.disabled=false;}
   else{msg.textContent='❌ تعذّر الاتصال بالخدمة. حاول مرة أخرى.';mb.disabled=false;}
  });
 }
