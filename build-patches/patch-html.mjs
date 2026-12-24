@@ -639,10 +639,10 @@ async function certRpc(fn,body,retried){
 async function certIssueDb(lv,name,score){
   /* Live DB alignment (verified 2026-12-24): project has
      issue_certificate(p_level_order int) / verify_certificate(p_code),
-     while migration 20261224 adds ed_issue_certificate/ed_verify_certificate.
+     while migration 20261224 adds ed_issue_certificate(p_student_name,p_level,p_course)/ed_verify(p_code).
      Try ed_* first, fall back to the live names so an eligible local
      certificate is registered in DB on opening the certificates page. */
-  var row=certNormRow(await certRpc('ed_issue_certificate',{p_level:lv,p_name:name,p_score:score}),lv,name,score);
+  var row=certNormRow(await certRpc('ed_issue_certificate',{p_student_name:name,p_level:lv,p_course:'English Diploma'}),lv,name,score);
   if(row)return row;
   var order={A1:1,A2:2,B1:3,B2:4,C1:5,C2:6,DIPLOMA:7}[lv];
   if(!order)return null;
