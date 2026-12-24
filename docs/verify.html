@@ -34,8 +34,8 @@ function go(no){
       score:(c.score!=null?c.score:null),status:c.status||(row.ok?'valid':''),
       issued_at:c.issued_at||c.issue_date||c.created_at||''};
   }
-  /* ed_* from migration 20261224; live DB also has verify_certificate(p_code) */
-  rpc('ed_verify_certificate',{p_no:no}).then(function(j){
+  /* Live DB: ed_verify(p_code); fallback verify_certificate(p_code) */
+  rpc('ed_verify',{p_code:no}).then(function(j){
     var c=norm(j);
     if(c)return c;
     return rpc('verify_certificate',{p_code:no}).then(norm);
