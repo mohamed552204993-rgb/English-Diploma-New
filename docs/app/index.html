@@ -78,7 +78,7 @@ p{margin:0 0 12px}
 .bar1 i{display:block;height:100%;background:var(--accent);border-radius:4px}
 .unit{margin-top:22px}
 .uhead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px}
-.unum{font-size:13px;font-weight:600;color:var(--accent);letter-spacing:.02em}
+
 .uar{color:var(--muted);font-size:15px;font-weight:400}
 .lessons{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .lrow{width:100%;display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:var(--paper);cursor:pointer;text-align:start;min-height:56px}
@@ -201,21 +201,21 @@ textarea{width:100%;min-height:180px;resize:vertical;border:1.5px solid var(--li
 
 /* phase 1: unit cards and unit page */
 .lvhead{margin:20px 0 2px;font-size:20px}.lvhead small{display:block;font-size:13px;color:var(--muted);font-weight:400;margin-top:2px}
-.ucard{margin-top:12px}
-.ucbtn{width:100%;text-align:start;border:1.5px solid var(--line);background:var(--paper);border-radius:14px;padding:14px;cursor:pointer;display:flex;flex-direction:column;gap:8px;min-height:64px;color:inherit;font:inherit}
-.ucbtn:hover:not(:disabled){background:var(--paper-2);border-color:var(--accent)}
-.ucbtn:disabled{cursor:default}
-.ucard.passed .ucbtn{border-color:var(--good)}
-.ucard .uhead{margin:0}
-.udesc{margin:0;color:var(--muted);font-size:14.5px;line-height:1.65}
+
+
+
+
+
+
+
 .ustat{color:var(--muted);font-size:13px}
-.utitle{margin:4px 0 6px}.utitle .en{display:block;font-size:28px}.utitle small{display:block;font-size:17px;color:var(--muted);font-weight:400;margin-top:2px}
-.udesc2{line-height:1.8;margin:6px 0 4px}
-.ubox{border:1px solid var(--line);background:var(--paper-2);border-radius:12px;padding:12px 14px;margin:12px 0}
-.ubox h3{margin:0 0 6px;font-size:15px}.ubox ul{margin:0;padding-inline-start:20px;line-height:1.9}
+
+
+
+
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chip{background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:14px}
-.uprog{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0 8px;text-align:center}
-.uprog div{border:1px solid var(--line);border-radius:12px;padding:10px 6px;background:var(--paper)}.uprog b{display:block;font-size:22px}.uprog span{font-size:12.5px;color:var(--muted)}
+
+
 .lsh{margin:16px 0 8px}
 .lnk{border:0;background:none;color:var(--accent);cursor:pointer;font:inherit;padding:0;text-decoration:underline}
 
@@ -5767,50 +5767,21 @@ function render(){
   if(R.view==='index')renderIndex(page);else if(R.view==='unit')renderUnit(page);else renderLesson(page);
   updateBar();
 }
-function renderIndex(page){
-  const cur=nextLesson();
-  const lv=CURR.find(l=>l.level===R.level);
-  $('#lvlTag').textContent='';
-  const started=doneCount()>0||S.last;
-  page.innerHTML=`
-    <div class="lvls">${CURR.map(l=>`<button class="lv" data-level="${l.level}" aria-pressed="${l.level===R.level}"><b>${l.level}</b><span>${l.name} · ${l.name}</span><div class="bar1"><i style="width:${Math.round(100*doneCount(l.level)/totalCount(l.level))}%"></i></div></button>`).join('')}</div>
-    <h2 class="lvhead">${lv.level} · ${lv.name}<small></small></h2>
-    ${lv.units.map(u=>{const st=unitStats(u);return `<section class="unit ucard${st.passed?' passed':''}"><button class="ucbtn" data-unit="${u.no}" aria-label="افتح الوحدة ${u.idx}"><div class="uhead"><span class="unum">الوحدة ${u.idx}</span><h3><span class="en">${u.en}</span> <span class="uar">${u.ar}</span></h3></div><p class="udesc">${u.desc}</p><div class="bar1"><i style="width:${st.pct}%"></i></div></button></section>`;}).join('')}`;
-}
+function renderIndex(page){try{window.__edRedesign.renderHome();}catch(e){if(page)page.innerHTML='';}}
 function openLesson(id,p=0){
   const L=byId[id];
   if(!lessonOpen(L)){toast('هذا الدرس مقفل. اجتز الدرس السابق أولاً (60% على الأقل).');return;}
   R.run={lid:id,p,exs:lessonExercises(L),ans:{}};
   R.view='lesson';S.last=id;save();render();window.scrollTo(0,0);
 }
-function goIndex(){R.view='index';render();window.scrollTo(0,0);}
+function goIndex(){try{window.__edRedesign.showMap((typeof R!=='undefined'&&R.level)||'A1');}catch(e){R.view='index';render();}window.scrollTo(0,0);}
 
 /* ---------- units: stats, page, migration (phase 1) ---------- */
 const unitByNo=no=>{for(const lv of CURR)for(const u of lv.units)if(u.no===no)return u;return null;};
 function unitStats(u){const total=u.lessons.length,done=u.lessons.filter(l=>S.done[l.id]!=null).length;
   return {total,done,left:total-done,pct:Math.round(100*done/total),passed:!!(S.exams&&S.exams['u'+u.no])};}
-function goUnit(u){R.view='unit';R.unit=u;R.level=u.level;render();window.scrollTo(0,0);}
-function renderUnit(page){
-  const u=R.unit,st=unitStats(u),cur=nextLesson(),open=unitOpen(u);
-  $('#lvlTag').textContent=`${u.level} · الوحدة ${u.idx}`;
-  const full=st.left===0&&st.passed;
-  page.innerHTML=`<div class="crumb"><button class="lnk" data-act="index">المستوى ${u.level}</button> › الوحدة ${u.idx} من ${CURR.find(l=>l.level===u.level).units.length}</div>
-  <h1 class="utitle"><span class="en">${u.en}</span><small>${u.ar}</small></h1>
-  <p class="udesc2">${u.desc}</p>
-  <div class="ubox"><h3>أهداف التعلم</h3><ul>${u.goals.map(g=>`<li>${g}</li>`).join('')}</ul></div>
-  <div class="ubox"><h3>المهارات التي ستكتسبها</h3><div class="chips">${u.skills.map(k=>`<span class="chip">${k}</span>`).join('')}</div></div>
-  <div class="uprog"><div><b>${st.done}</b><span>دروس مكتملة</span></div><div><b>${st.left}</b><span>دروس متبقية</span></div><div><b>${st.pct}%</b><span>نسبة الإنجاز</span></div></div>
-  <div class="bar1"><i style="width:${st.pct}%"></i></div>
-  <p class="note ustatus">${full?'✓ الوحدة مكتملة: أنهيت الدروس واجتزت الاختبار.':st.left===0?'أنهيت كل الدروس. اجتز اختبار الوحدة لتكتمل.':'تكتمل الوحدة بإنهاء كل دروسها واجتياز اختبارها، وليس بفتحها فقط.'}</p>
-  <h3 class="lsh">الدروس</h3>
-  <ul class="lessons">${u.lessons.map(L=>{const d=S.done[L.id];return `<li><button class="lrow${d!=null?' done':''}${L.id===cur.id?' cur':''}" ${lessonOpen(L)?`data-open="${L.id}"`:'disabled'}><span class="lno">${d!=null?'✓':L.idx}</span><span class="ltxt"><span class="en">${L.en}</span><small>${L.ar}</small></span>${d!=null?starsHtml(starsOf(d)):(L.id===cur.id?'<span class="go">◀ درسك الحالي</span>':lessonOpen(L)?'<span class="go">ابدأ</span>':'<span class="go">🔒 مقفل</span>')}</button></li>`;}).join('')}</ul>
-  <div class="ubtns" id="uex"></div>`;
-  const ex=$('#uex',page);
-  ex.append(h('button',{class:st.left===0&&!st.passed?'pri':'',disabled:!open||st.left!==0||st.passed,onclick:()=>startExam('u',u.no,false)},st.passed?'✓ اجتزت اختبار الوحدة':'اختبار الوحدة'));
-  if(!st.passed)ex.append(h('button',{disabled:!open,onclick:()=>startExam('u',u.no,true)},'اختبار التخطي'));
-  ex.append(h('button',{'data-act':'index'},'العودة إلى المستوى'));
-  if(!open)ex.append(h('span',{class:'note'},'🔒 اجتز اختبار الوحدة السابقة'));
-}
+function goUnit(u){try{window.__edRedesign.showMap((u&&u.level)||R.level||'A1');}catch(e){R.view='unit';R.unit=u;render();}window.scrollTo(0,0);}
+function renderUnit(page){var lv=(typeof R!=='undefined'&&((R.unit&&R.unit.level)||R.level))||'A1';try{window.__edRedesign.showMap(lv);}catch(e){if(page)page.innerHTML='';}}
 /* exam passes saved under the old 75-unit numbering are carried over to the new units */
 function migrateUnits(){
   if(S.ucv===2)return;
@@ -5823,8 +5794,8 @@ function migrateUnits(){
 
 function renderLesson(page){
   const run=R.run,L=byId[run.lid],pages=pageList(run),cur=pages[run.p];
-  $('#lvlTag').textContent=`${L.level} · الوحدة ${L.unit.idx} · الدرس ${L.idx}`;
-  page.innerHTML=`<div class="crumb">${L.level} · الوحدة ${L.unit.idx} · ${L.ar}</div><div class="seg">${pages.map((_,i)=>`<i class="${i<run.p?'d':i===run.p?'n':''}"></i>`).join('')}</div><div id="pg"></div>`;
+  $('#lvlTag').textContent=`${L.level} · الدرس ${L.idx}`;
+  page.innerHTML=`<div class="crumb">${L.level} · ${L.ar}</div><div class="seg">${pages.map((_,i)=>`<i class="${i<run.p?'d':i===run.p?'n':''}"></i>`).join('')}</div><div id="pg"></div>`;
   const pg=$('#pg',page);
   if(cur==='vocab'){
     pg.innerHTML=`<h2>${L.steps?'بطاقات الكلمات':'المفردات'}</h2><p class="note">اضغط على البطاقة لتسمع الكلمة وتظهر جملة مثال.</p><div class="vgrid">${L.vocab.map((v,i)=>`<div class="vcard"><button class="vmain" data-vm="${i}"><span class="en w">${v.en}</span><span class="a">${v.ar}</span>${IC.spk}</button><button class="vex en" data-vx="${i}" hidden>${v.ex}</button></div>`).join('')}</div>`;
@@ -5834,12 +5805,12 @@ function renderLesson(page){
   }else if(cur==='sum'){
     const n=run.exs.length;let ok=0;run.exs.forEach((_,i)=>{if(run.ans[i]&&run.ans[i].ok)ok++;});
     const unans=run.exs.map((_,i)=>i).filter(i=>!run.ans[i]&&run.exs[i].t!=='speak');
-    if(unans.length){pg.innerHTML=`<div class="sum"><h2>الدرس لم يكتمل بعد</h2><p>بقي ${unans.length} من التمارين دون إجابة. لا يُحتسب الدرس مكتملاً بمجرد فتحه؛ أجب عن كل التمارين أولاً.</p><div class="row" style="justify-content:center"><button class="btn" id="goun">اذهب إلى أول تمرين لم تجب عنه</button><button class="btn ghost" data-unit="${L.unit.no}">صفحة الوحدة</button></div></div>`;
+    if(unans.length){pg.innerHTML=`<div class="sum"><h2>الدرس لم يكتمل بعد</h2><p>بقي ${unans.length} من التمارين دون إجابة. لا يُحتسب الدرس مكتملاً بمجرد فتحه؛ أجب عن كل التمارين أولاً.</p><div class="row" style="justify-content:center"><button class="btn" id="goun">اذهب إلى أول تمرين لم تجب عنه</button><button class="btn ghost" data-unit="${L.unit.no}">خريطة الدروس</button></div></div>`;
       $('#goun',pg).onclick=()=>{run.p=pageList(run).indexOf(unans[0]);render();window.scrollTo(0,0);};return;}
     const ratio=ok/n;const first=S.done[L.id]==null;
     S.done[L.id]=Math.max(S.done[L.id]||0,ratio);if(first){today().lessons++;addXP(10+starsOf(ratio)*5);}save();
     const st=starsOf(ratio);const nxt=LESSONS[LESSONS.indexOf(L)+1];
-    pg.innerHTML=`<div class="sum"><h2>نتيجة الدرس</h2><div class="big">${ok} / ${n}</div>${starsHtml(st)}<p>${st===3?'ممتاز! أتقنت هذا الدرس.':st===2?'جيد جداً. راجع الأسئلة التي أخطأت فيها.':'بداية جيدة. أعد الدرس لتثبّت الكلمات.'}</p>${ratio<LESSON_PASS?'<p class="note">يلزم 60% على الأقل لفتح الدرس التالي. أعد هذا الدرس.</p>':''}<div class="row" style="justify-content:center">${nxt&&lessonOpen(nxt)?`<button class="btn" data-open="${nxt.id}">الدرس التالي</button>`:''}<button class="btn ghost" data-open="${L.id}">أعد الدرس</button><button class="btn ghost" data-unit="${L.unit.no}">صفحة الوحدة</button><button class="btn ghost" data-act="index">الفهرس</button></div></div>`;
+    pg.innerHTML=`<div class="sum"><h2>نتيجة الدرس</h2><div class="big">${ok} / ${n}</div>${starsHtml(st)}<p>${st===3?'ممتاز! أتقنت هذا الدرس.':st===2?'جيد جداً. راجع الأسئلة التي أخطأت فيها.':'بداية جيدة. أعد الدرس لتثبّت الكلمات.'}</p>${ratio<LESSON_PASS?'<p class="note">يلزم 60% على الأقل لفتح الدرس التالي. أعد هذا الدرس.</p>':''}<div class="row" style="justify-content:center">${nxt&&lessonOpen(nxt)?`<button class="btn" data-open="${nxt.id}">الدرس التالي</button>`:''}<button class="btn ghost" data-open="${L.id}">أعد الدرس</button><button class="btn ghost" data-unit="${L.unit.no}">خريطة الدروس</button><button class="btn ghost" data-act="index">خريطة الدروس</button></div></div>`;
   }else{
     const ex=run.exs[cur];
     pg.append(h('div',{class:'exhead'},`تمرين ${cur+1} من ${run.exs.length} · ${exStage(ex)}`));
@@ -6089,7 +6060,7 @@ function pool(lessons){const q=[];lessons.forEach(L=>{
   return shuffle(q);}
 function startExam(kind,id,skip){
   let lessons,n,key,title;
-  if(kind==='u'){const u=LESSONS.find(l=>String(l.unitNo)===String(id)).unit;lessons=u.lessons;key='u'+u.no;n=skip?14:10;title=`${skip?'اختبار تخطي':'اختبار'} الوحدة ${u.idx} · ${u.ar}`;}
+  if(kind==='u'){const u=LESSONS.find(l=>String(l.unitNo)===String(id)).unit;lessons=u.lessons;key='u'+u.no;n=skip?14:10;title=`${skip?'اختبار تخطي':'اختبار'} ${u.ar}`;}
   else{lessons=LESSONS.filter(l=>l.level===id);key='L'+id;n=skip?30:20;title=`${skip?'اختبار تخطي':'الاختبار الشامل'} للمستوى ${id}`;}
   R.exam={kind,id,skip,key,title,qs:pool(lessons).slice(0,n),i:0,ok:0,bad:{},thr:skip||kind==='L'?PASS_SKIP:PASS_UNIT,done:false,lessons};
   R.view='exam';render();window.scrollTo(0,0);}
@@ -6112,8 +6083,8 @@ function examResult(page,X){if(X.kind==='r')return reviewResult(page,X);if(X.kin
     save();}
   const weak=Object.keys(X.bad).map(id=>byId[id]);
   page.innerHTML=`<div class="sum"><h2>${pass?'نجحت! 🎉':'لم تنجح هذه المرة'}</h2><div class="big">${X.ok} / ${X.qs.length}</div><p>النسبة ${Math.round(r*100)}% · المطلوب ${Math.round(X.thr*100)}%.</p>
-  ${pass?`<p>${X.kind==='u'?'فُتحت الوحدة التالية.':'فُتح المستوى التالي.'} (+${X.kind==='L'?100:40} XP)</p>`:(weak.length?`<p>نقاط الضعف، راجع هذه الدروس:</p><ul class="weak">${weak.map(l=>`<li><button class="lrow" data-open="${l.id}"><span class="ltxt"><span class="en">${l.en}</span> · ${l.ar}</span></button></li>`).join('')}</ul>`:'')}
-  <div class="ubtns"><button class="pri" id="xback">العودة للفهرس</button>${pass?'':'<button id="xretry">إعادة الاختبار</button>'}</div></div>`;
+  ${pass?`<p>${X.kind==='u'?'فُتحت دروس جديدة.':'فُتح المستوى التالي.'} (+${X.kind==='L'?100:40} XP)</p>`:(weak.length?`<p>نقاط الضعف، راجع هذه الدروس:</p><ul class="weak">${weak.map(l=>`<li><button class="lrow" data-open="${l.id}"><span class="ltxt"><span class="en">${l.en}</span> · ${l.ar}</span></button></li>`).join('')}</ul>`:'')}
+  <div class="ubtns"><button class="pri" id="xback">خريطة الدروس</button>${pass?'':'<button id="xretry">إعادة الاختبار</button>'}</div></div>`;
   $('#xback').onclick=()=>{const k=X.kind==='u'&&LESSONS.find(l=>String(l.unitNo)===String(X.id));R.exam=null;if(k)goUnit(k.unit);else goIndex();};
   const rt=$('#xretry');if(rt)rt.onclick=()=>startExam(X.kind,X.id,X.skip);}
 /* render wrapper: exam view + index decoration */
@@ -6122,20 +6093,7 @@ render=function(){
   migrateUnits();
   if(R.view==='exam'&&R.exam){renderExam($('#page'));updateBar();return;}
   _render();if(R.view==='index')decorate();};
-function decorate(){
-  const lv=CURR.find(l=>l.level===R.level),page=$('#page');
-  const k=dayKey(new Date()),dx=(S.days[k]&&S.days[k].xp)||0,pct=Math.min(100,Math.round(dx/S.goal*100));
-  const dash=h('div',{class:'dash',html:`<span>⚡ ${S.xp} XP</span><span>🔥 ${streak()} يوم</span><span>🎯 اليوم ${dx} / ${S.goal} XP</span><button id="bk">نسخة احتياطية</button><button id="rs">استعادة</button><div class="goal"><i style="width:${pct}%"></i></div>`});
-  const first=$('.lvls',page);if(first)first.after(dash);
-  $('#bk').onclick=exportBackup;$('#rs').onclick=importBackup;
-  const secs=$$('.unit',page);
-  lv.units.forEach((u,i)=>{const sec=secs[i];if(!sec)return;
-    if(!unitOpen(u)){sec.classList.add('locked');const b=$('.ucbtn',sec);if(b){b.removeAttribute('data-unit');b.disabled=true;}sec.append(h('span',{class:'note'},'🔒 اجتز اختبار الوحدة السابقة'));}});
-  const lp=!!S.exams['L'+lv.level],all=lv.units.every(u=>S.exams['u'+u.no]);
-  page.append(h('div',{class:'ubtns'},
-    h('button',{class:all&&!lp?'pri':'',disabled:!all||lp,onclick:()=>startExam('L',lv.level,false)},lp?`✓ اجتزت المستوى ${lv.level}`:`الاختبار الشامل للمستوى ${lv.level}`),
-    lp?null:h('button',{onclick:()=>startExam('L',lv.level,true)},`تخطي المستوى ${lv.level}`),
-    levelOpen(lv.level)?null:h('span',{class:'note'},'🔒 اجتز اختبار المستوى السابق')));}
+function decorate(){}
 /* backup */
 function exportBackup(){const b=new Blob([JSON.stringify({app:'dipl-en',v:1,state:S})],{type:'application/json'});
   const a=h('a',{href:URL.createObjectURL(b),download:'dipl-en-backup-'+dayKey(new Date())+'.json'});document.body.append(a);a.click();a.remove();toast('تم تنزيل النسخة الاحتياطية');}
@@ -6176,7 +6134,7 @@ function startReview(){const keys=dueKeys();if(!keys.length){toast('لا توج�
   R.exam={kind:'r',id:'r',title:'مراجعة أخطائي',qs,i:0,ok:0,bad:{},thr:0,done:false,lessons:[]};R.view='exam';render();window.scrollTo(0,0);}
 function reviewResult(page,X){
   if(!X.done){X.done=true;const k=dayKey(new Date());if(S.lastReview!==k){S.lastReview=k;addXP(15);}save();}
-  page.innerHTML=`<div class="sum"><h2>أحسنت! أنهيت المراجعة</h2><div class="big">${X.ok} / ${X.qs.length}</div><p>الأسئلة التي أخطأت فيها ستعود إليك لاحقاً حسب مستوى إتقانك لها. المتبقي في «أخطائي»: ${Object.keys(S.wrong).length}</p><div class="ubtns"><button class="pri" id="xback">العودة للفهرس</button></div></div>`;
+  page.innerHTML=`<div class="sum"><h2>أحسنت! أنهيت المراجعة</h2><div class="big">${X.ok} / ${X.qs.length}</div><p>الأسئلة التي أخطأت فيها ستعود إليك لاحقاً حسب مستوى إتقانك لها. المتبقي في «أخطائي»: ${Object.keys(S.wrong).length}</p><div class="ubtns"><button class="pri" id="xback">خريطة الدروس</button></div></div>`;
   $('#xback').onclick=()=>{R.exam=null;goIndex();};}
 const _dec=decorate;decorate=function(){_dec();const g=$('.dash .goal');if(!g)return;const n=dueKeys().length;
   g.before(h('button',{id:'rv',disabled:!n,onclick:startReview},n?`مراجعة أخطائي (${n})`:'لا مراجعة مستحقة'));};
@@ -7961,7 +7919,7 @@ function levelData(lv){
 const pct=(a,b)=>b?Math.round(100*a/b):0;
 function whereAmI(){
   const L=nextLesson();
-  return L?{L,txt:`${L.level} › الوحدة ${L.unit.idx} › ${L.ar||L.en}`}:null;
+  return L?{L,txt:`${L.level} › ${L.ar||L.en}`}:null;
 }
 const go=v=>{R.view=v;render();window.scrollTo(0,0);};
 
@@ -7969,15 +7927,15 @@ const go=v=>{R.view=v;render();window.scrollTo(0,0);};
 function sections(){
   const due=(()=>{try{return window.__nb?window.__nb.due().length:0;}catch(e){return 0;}})();
   return [
-   {ic:'🏠',t:'الرئيسية',d:'الدروس والوحدات',go:()=>goIndex()},
-   {ic:'🗺️',t:'المنهج A1–C2',d:'الخريطة والأهداف',go:()=>go('map')},
+   {ic:'🏠',t:'الرئيسية',d:'خريطة الدروس',go:()=>goIndex()},
+   {ic:'🗺️',t:'خريطة المستويات A1–C2',d:'المستويات والدروس',go:()=>go('map')},
    {ic:'🔊',t:'النطق',d:'مختبر النطق: IPA، النبر، التنغيم…',go:()=>{R.pt=null;R.pq=null;go('pron');}},
    {ic:'🎧',t:'الاستماع',d:'حوارات ونصوص مسموعة',go:()=>{R.view='listening';render();window.scrollTo(0,0);}},
    {ic:'🗣️',t:'المحادثة',d:'محادثة افتراضية وتدريب بالميكروفون',go:()=>go('talk')},
    {ic:'📖',t:'القراءة',d:'قطع مدرّجة وأسئلة فهم',go:()=>go('reading')},
    {ic:'✍️',t:'الكتابة',d:'ترتيب وكتابة حرة',go:()=>go('writing')},
    {ic:'📘',t:'القواعد',d:'شرح وتمارين',go:()=>go('grammar')},
-   {ic:'📚',t:'المفردات',d:'بنك الكلمات حسب المستوى والوحدة'+(due?` · ${due} مستحقة`:''),go:()=>{R.pt=null;if(window.__vb)window.__vb.open();go('vocab');}},
+   {ic:'📚',t:'المفردات',d:'بنك الكلمات حسب المستوى والدرس'+(due?` · ${due} مستحقة`:''),go:()=>{R.pt=null;if(window.__vb)window.__vb.open();go('vocab');}},
    {ic:'💼',t:'التخصصات',d:'10 مسارات: أعمال، مالية، مبيعات، أكاديمي، تقنية، سفر، صحة، قانوني، إعلام، ضيافة',go:()=>{R.sp=null;R.ss=null;go('spec');}},
    {ic:'📝',t:'الاختبارات',d:'تحديد المستوى واختبارات المستويات',go:()=>go('tests')},
    {ic:'📈',t:'تقدمي',d:'الإحصاءات والمذاكرة',go:()=>openSheet('progress')},
@@ -8023,46 +7981,7 @@ function renderHub(page){
   page.append(h('p',{class:'note',style:'margin-top:12px'},'البطاقات المتقطعة أقسام لم تُبنَ بعد، وستُضاف في المراحل التالية.'));
 }
 
-function renderMap(page){
-  $('#lvlTag').textContent='خريطة المنهج';
-  head(page,'خريطة المنهج A1–C2',true,'الخريطة');
-  whereBox(page);
-  page.append(h('p',{class:'note'},'الأهداف أدناه هي ما يُراد أن يحققه الطالب في كل مستوى. الأرقام تعرض ما هو متاح فعلاً في التطبيق وما أنجزته (النجاح ≥ '+PASS+'%). هذا ليس اختبار CEFR رسمياً.'));
-  const cur=whereAmI();
-  CURR.forEach(lv=>{
-    const d=levelData(lv.level);
-    const det=h('details',{class:'lvbox',...((cur&&cur.L.level===lv.level)?{open:true}:{})});
-    det.append(h('summary',{},
-      h('span',{class:'lvbadge'},lv.level),
-      h('span',{style:'flex:1'},h('b',{},lv.name),h('div',{class:'note'},`${d.units} وحدة`+(d.levelPassed?' · ✓ اجتزت اختبار المستوى':''))),
-      h('span',{class:'note'},pct(d.lessons.done,d.lessons.total)+'%')));
-    const body=h('div',{class:'lvbody'});
-    body.append(h('div',{class:'bar1'},h('i',{style:`width:${pct(d.lessons.done,d.lessons.total)}%`})));
-    body.append(h('h4',{},'أهداف المستوى'),h('ul',{},...OUT[lv.level].map(t=>h('li',{},t))));
-    body.append(h('h4',{},'المتاح في التطبيق'));
-    const mx=h('div',{class:'mx'});
-    const cell=(n,v)=>mx.append(h('div',{},h('span',{},n),h('b',{},v)));
-    cell('الدروس',`${d.lessons.done}/${d.lessons.total}`);
-    cell('الوحدات المجتازة',`${d.uPassed}/${d.units}`);
-    cell('المفردات (دروس)',String(d.vocab));
-    cell('القراءة',`${d.read.done}/${d.read.total}`);
-    cell('الاستماع',`${d.listen.done}/${d.listen.total}`);
-    cell('القواعد',`${d.gram.done}/${d.gram.total}`);
-    cell('الكتابة',`${d.write.done}/${d.write.total}`);
-    body.append(mx);
-    body.append(h('h4',{},'الوحدات'));
-    const ul=h('div',{class:'ul'});
-    lv.units.forEach(u=>{
-      const us=unitStats(u);
-      ul.append(h('button',{type:'button',onclick:()=>goUnit(u)},
-        h('span',{},h('span',{class:'en',dir:'ltr'},u.en),h('br'),h('small',{},u.ar)),
-        h('small',{},(us.passed?'✓ ':'')+us.done+'/'+us.total)));
-    });
-    body.append(ul);
-    det.append(body);
-    page.append(det);
-  });
-}
+function renderMap(page){try{window.__edRedesign.renderHome();}catch(e){if(page)page.innerHTML='';}}
 
 function renderTests(page){
   $('#lvlTag').textContent='الاختبارات';
@@ -9373,7 +9292,7 @@ function bankView(page){
   const words=levelWords(st.lv),ms=words.filter(mastered).length;
   let due=0;try{due=window.__nb?window.__nb.due().length:0;}catch(e){}
   page.append(h('h1',{},'بنك المفردات'));
-  page.append(h('div',{class:'warn',html:'<b>ما الذي يحتويه البنك؟</b><br>• '+WORDS.length+' كلمة وعبارة من دروس التطبيق، مرتبة حسب المستوى والوحدة والدرس.<br>• النطق بالأمريكية، ويُولَّد آلياً من قاموس CMU؛ والنوع والمرادفات والأضداد تُولَّد آلياً من WordNet وقد تكون تقريبية، فراجعها.<br>• الكولوكيشن والأفعال المركبة ومفردات المجالات المهنية والأكاديمية لم تُضف بعد.'}));
+  page.append(h('div',{class:'warn',html:'<b>ما الذي يحتويه البنك؟</b><br>• '+WORDS.length+' كلمة وعبارة من دروس التطبيق، مرتبة حسب المستوى والدرس.<br>• النطق بالأمريكية، ويُولَّد آلياً من قاموس CMU؛ والنوع والمرادفات والأضداد تُولَّد آلياً من WordNet وقد تكون تقريبية، فراجعها.<br>• الكولوكيشن والأفعال المركبة ومفردات المجالات المهنية والأكاديمية لم تُضف بعد.'}));
   const tabs=h('div',{class:'vb-tabs',role:'tablist'});
   LV.forEach(lv=>{const n=levelWords(lv).length,m=levelWords(lv).filter(mastered).length;
     tabs.append(h('button',{type:'button',class:'vb-tab'+(lv===st.lv?' on':''),'aria-selected':String(lv===st.lv),onclick:()=>{st.lv=lv;st.unit=null;st.q='';render();window.scrollTo(0,0);}},lv,h('small',{},` ${m}/${n}`)));});
@@ -9383,15 +9302,15 @@ function bankView(page){
 
   const units=unitsOf(st.lv);
   if(st.unit==null){
-    page.append(h('h3',{},'الوحدات'));
+    page.append(h('h3',{},'مجموعات الدروس'));
     units.forEach((u,ui)=>{const m=u.words.filter(mastered).length;
       page.append(h('button',{type:'button',class:'vb-unit',onclick:()=>{st.unit=ui;st.q='';render();window.scrollTo(0,0);}},
         h('b',{},u.name),h('small',{},` ${u.topics.length} دروس · ${u.words.length} كلمة · ${m} متقنة`)));});
     page.append(h('h3',{},'تدريب على المستوى كله'));
   }else{
     const u=units[st.unit];
-    page.append(h('button',{type:'button',class:'lnk',onclick:()=>{st.unit=null;render();}},'← كل وحدات '+st.lv),h('h2',{},u.name));
-    page.append(h('h3',{},'تدريب على هذه الوحدة'));
+    page.append(h('button',{type:'button',class:'lnk',onclick:()=>{st.unit=null;render();}},'← كل مجموعات '+st.lv),h('h2',{},u.name));
+    page.append(h('h3',{},'تدريب على هذه المجموعة'));
   }
   const modes=h('div',{class:'vb-modes'});
   MODES.forEach(m=>modes.append(h('button',{type:'button',class:'btn',onclick:()=>startQuiz(m.id)},m.t)));
@@ -10377,48 +10296,48 @@ window.__p2={mergeState:mergeState,canon:canon,syncNow:syncNow,isDirty:isDirty,s
 .langpill[hidden]{display:none}
 #gate .langpill{position:absolute;top:calc(10px + env(safe-area-inset-top,0px));inset-inline-end:12px;z-index:5}
 .p20 .hm{margin:0 0 6px}
-.hm-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 14px}
-.hm-hi small{display:block;color:var(--muted);font-size:14px}
-.hm-hi h1{margin:2px 0 0;font-size:24px;line-height:1.25}
-.hm-acts{display:flex;gap:8px;flex:none}
-.hm-ic{min-width:44px;min-height:44px;border-radius:14px;border:1px solid var(--line);background:var(--paper-2);color:var(--ink);font:600 14px/1 var(--ff-ar);cursor:pointer;padding:0 10px}
-.hm-ic:active{transform:scale(.96)}
-.hm-cont{border-radius:20px;padding:18px;margin:0 0 14px;color:#fff;background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 55%,#0b1d33));box-shadow:0 8px 22px color-mix(in srgb,var(--accent) 35%,transparent)}
-.hm-cont small{opacity:.85;font-size:13px}
-.hm-cont h2{margin:4px 0 2px;font-size:26px;line-height:1.2;color:#fff}
-.hm-cont p{margin:0 0 12px;opacity:.9;font-size:14px}
-.hm-prog{height:8px;border-radius:99px;background:rgba(255,255,255,.28);overflow:hidden}
-.hm-prog i{display:block;height:100%;border-radius:99px;background:#fff}
-.hm-prog.sm{height:6px;margin-top:6px;background:var(--line)}
-.hm-prog.sm i{background:var(--accent)}
-.hm-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;flex-wrap:wrap}
-.hm-row span{font-size:13px;opacity:.9}
-.hm-go{min-height:46px;padding:0 20px;border-radius:14px;border:0;background:#fff;color:#12263f;font:700 15px/1 var(--ff-ar);cursor:pointer}
-.hm-go:active{transform:scale(.97)}
-.hm-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 16px}
-.hm-t{border:1px solid var(--line);background:var(--paper-2);border-radius:16px;padding:10px 8px;text-align:center;display:flex;flex-direction:column;gap:2px}
-.hm-t b{font-size:17px}.hm-t span{font-size:12px;color:var(--muted)}
-.hm-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:18px 0 8px}
-.hm-hd h2{margin:0;font-size:18px}
-.hm-badge{font-size:12px;border-radius:99px;padding:3px 10px;background:color-mix(in srgb,var(--accent) 16%,var(--paper));border:1px solid var(--accent);color:var(--accent)}
-.hm-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.hm-card{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:start;min-height:96px;padding:12px;border-radius:18px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer;box-shadow:0 1px 0 var(--line),0 6px 14px rgba(0,0,0,.05);font-family:var(--ff-ar)}
-.hm-card:active{transform:scale(.98)}
-.hm-card .ic{font-size:24px;line-height:1;margin-bottom:2px}
-.hm-card .t{font-weight:700;font-size:15px}
-.hm-card .d{font-size:12px;color:var(--muted);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-@media(min-width:560px){.hm-grid{grid-template-columns:repeat(3,1fr)}}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+@media(min-width:560px){}
 /* level chips: one scrolling row */
 .p20 .lvls{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
 .p20 .lvls .lv{flex:0 0 auto;min-width:112px;scroll-snap-align:start;border-radius:16px}
 /* unit cards */
-.p20 .ucard{border-radius:18px;box-shadow:0 1px 0 var(--line),0 6px 14px rgba(0,0,0,.05);overflow:hidden}
-.p20 .ucard .bar1{height:8px;border-radius:99px}
-.p20 .ucard.passed{border-color:var(--good,var(--accent))}
-.p20 .ucard.locked{opacity:.6}
-.p20 .ucbtn{border-radius:18px}
+.p20 
+.p20 
+.p20 
+.p20 
+.p20 
 /* Arabic paragraphs keep their own direction inside an English (LTR) UI */
-html.l-en #page p,html.l-en #page li,html.l-en #page h1,html.l-en #page h2,html.l-en #page h3,html.l-en #page h4,html.l-en #page .note,html.l-en #page .q,html.l-en #page .why,html.l-en #page .udesc,html.l-en #page small{unicode-bidi:plaintext}
+html.l-en #page p,html.l-en #page li,html.l-en #page h1,html.l-en #page h2,html.l-en #page h3,html.l-en #page h4,html.l-en #page .note,html.l-en #page .q,html.l-en #page .why,html.l-en #page 
 html.l-en #page .en{unicode-bidi:isolate}
 /* LTR mirroring of physical rules */
 html[dir=ltr] .tchip{left:auto;right:max(12px,env(safe-area-inset-right,0px))}
@@ -10428,7 +10347,7 @@ html[dir=ltr] .langpill{inset-inline-end:12px}
 .seg{display:inline-flex;border:1.5px solid var(--line);border-radius:12px;overflow:hidden}
 .seg button{min-height:44px;padding:0 16px;border:0;background:var(--paper);color:var(--ink);font:600 14px/1 var(--ff-ar);cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--accent);color:#fff}
-@media(prefers-reduced-motion:reduce){.hm-card:active,.hm-go:active,.hm-ic:active{transform:none}}
+@media(prefers-reduced-motion:reduce){}
 </style>
 <script id="p20">
 /* ===== Phase 3: bilingual UI (ar/en, RTL/LTR) + home redesign ===== */
@@ -10443,23 +10362,23 @@ var DICT_PAIRS=[
 ["لم تنهِ أي درس بعد. ابدأ من الفهرس.","You haven't finished any lesson yet. Start from the contents."],
 ["اكتب هنا كلمات جديدة أو أخطاء تريد مراجعتها. تُحفظ تلقائياً في هذا المتصفح.","Write new words or mistakes to review here. Saved automatically on this device."],
 ["اختبار سريع من ٦ أسئلة، مأخوذة من الدروس التي أنهيتها. إذا لم تنهِ أي درس بعد فستكون من الدروس الأولى.","A quick 6-question quiz from the lessons you've finished (or the first lessons if you haven't finished any)."],
-["ابدأ الاختبار","Start quiz"],["اختبار جديد","New quiz"],["سؤال","Question"],["السؤال","Question"],["خروج","Exit"],["نجحت! 🎉","You passed! 🎉"],["لم تنجح هذه المرة","Not this time"],["نقاط الضعف، راجع هذه الدروس:","Weak spots, review these lessons:"],["العودة للفهرس","Back to contents"],["إعادة الاختبار","Retake quiz"],
+["ابدأ الاختبار","Start quiz"],["اختبار جديد","New quiz"],["سؤال","Question"],["السؤال","Question"],["خروج","Exit"],["نجحت! 🎉","You passed! 🎉"],["لم تنجح هذه المرة","Not this time"],["نقاط الضعف، راجع هذه الدروس:","Weak spots, review these lessons:"],["إعادة الاختبار","Retake quiz"],
 ["نسخة احتياطية","Backup"],["استعادة","Restore"],["تم تنزيل النسخة الاحتياطية","Backup downloaded"],["سيتم استبدال تقدمك الحالي بالنسخة المستوردة. متابعة؟","Your current progress will be replaced by the imported backup. Continue?"],["تمت استعادة التقدم","Progress restored"],["ملف غير صالح","Invalid file"],["تمت استعادة تقدمك من نسخة المتصفح","Your progress was restored from this browser"],
 /* lessons / units chrome */
 ["من","of"],["درساً","lessons"],["دبلوم إنجليزي","English Diploma"],
-["تابع من حيث وقفت","Continue where you left off"],["ابدأ من هنا","Start here"],["أكمل الدرس","Continue lesson"],["ابدأ الدرس الأول","Start the first lesson"],
+["ابدأ من هنا","Start here"],["أكمل الدرس","Continue lesson"],["ابدأ الدرس الأول","Start the first lesson"],
 ["هذا الدرس مقفل. اجتز الدرس السابق أولاً (60% على الأقل).","This lesson is locked. Pass the previous lesson first (at least 60%)."],
 ["أهداف التعلم","Learning goals"],["المهارات التي ستكتسبها","Skills you will gain"],["دروس مكتملة","Lessons done"],["دروس متبقية","Lessons left"],["نسبة الإنجاز","Completion"],
-["✓ الوحدة مكتملة: أنهيت الدروس واجتزت الاختبار.","✓ Unit complete: lessons finished and test passed."],["أنهيت كل الدروس. اجتز اختبار الوحدة لتكتمل.","All lessons done. Pass the unit test to complete it."],["تكتمل الوحدة بإنهاء كل دروسها واجتياز اختبارها، وليس بفتحها فقط.","A unit is complete when all its lessons are done and its test is passed, not just opened."],
-["الدروس","Lessons"],["✓ اجتزت اختبار الوحدة","✓ Unit test passed"],["اختبار الوحدة","Unit test"],["اختبار التخطي","Skip test"],["العودة إلى المستوى","Back to level"],["🔒 اجتز اختبار الوحدة السابقة","🔒 Pass the previous unit test"],
-["اضغط على البطاقة لتسمع الكلمة وتظهر جملة مثال.","Tap a card to hear the word and see an example."],["الفكرة","The idea"],["ليش؟","Why?"],["الدرس لم يكتمل بعد","Lesson not finished yet"],["اذهب إلى أول تمرين لم تجب عنه","Go to the first unanswered exercise"],["صفحة الوحدة","Unit page"],["نتيجة الدرس","Lesson result"],["الدرس التالي","Next lesson"],["أعد الدرس","Redo lesson"],["تمرين","Exercise"],["استماع","Listening"],["رتّب الجملة","Order the sentence"],["اكتب","Write"],["اكتشف الخطأ","Spot the mistake"],["معاني الكلمات","Word meanings"],["اختر الصحيح","Choose the correct one"],["الجزء","Part"],["جرّب بنفسك","Try it yourself"],["✔ صحيح!","✔ Correct!"],["✘ ليس تماماً.","✘ Not quite."],["اسمع الجملة ثم اكتبها بالإنجليزية","Listen, then type the sentence in English"],["تحقق","Check"],["مقبولة مع خطأ إملائي بسيط.","Accepted with a small spelling mistake."],["اكتب بالإنجليزية:","Type in English:"],
+
+["الدروس","Lessons"],["اختبار التخطي","Skip test"],["العودة إلى المستوى","Back to level"],
+["اضغط على البطاقة لتسمع الكلمة وتظهر جملة مثال.","Tap a card to hear the word and see an example."],["الفكرة","The idea"],["ليش؟","Why?"],["الدرس لم يكتمل بعد","Lesson not finished yet"],["اذهب إلى أول تمرين لم تجب عنه","Go to the first unanswered exercise"],["نتيجة الدرس","Lesson result"],["الدرس التالي","Next lesson"],["أعد الدرس","Redo lesson"],["تمرين","Exercise"],["استماع","Listening"],["رتّب الجملة","Order the sentence"],["اكتب","Write"],["اكتشف الخطأ","Spot the mistake"],["معاني الكلمات","Word meanings"],["اختر الصحيح","Choose the correct one"],["الجزء","Part"],["جرّب بنفسك","Try it yourself"],["✔ صحيح!","✔ Correct!"],["✘ ليس تماماً.","✘ Not quite."],["اسمع الجملة ثم اكتبها بالإنجليزية","Listen, then type the sentence in English"],["تحقق","Check"],["مقبولة مع خطأ إملائي بسيط.","Accepted with a small spelling mistake."],["اكتب بالإنجليزية:","Type in English:"],
 ["🎯 اليوم","🎯 Today"],["يوم","day"],["✓ اجتزت المستوى","✓ Level passed"],["الاختبار الشامل للمستوى","Level exam"],["تخطي المستوى","Skip level"],["🔒 اجتز اختبار المستوى السابق","🔒 Pass the previous level exam"],["للمستوى","Level"],
 /* level names */
 ["المبتدئ","Beginner"],["ما قبل المتوسط","Elementary"],["المتوسط","Intermediate"],["فوق المتوسط","Upper-intermediate"],["المتقدم","Advanced"],["إتقان اللغة","Mastery"],
 /* sections hub */
-["الرئيسية","Home"],["الدروس والوحدات","Lessons and units"],["المنهج A1–C2","Curriculum A1–C2"],["الخريطة والأهداف","Map and goals"],["النطق","Pronunciation"],["مختبر النطق: IPA، النبر، التنغيم…","Pronunciation lab: IPA, stress, intonation…"],["الاستماع","Listening"],["حوارات ونصوص مسموعة","Dialogues and audio texts"],["المحادثة","Conversation"],["محادثة افتراضية وتدريب بالميكروفون","Virtual chat and mic practice"],["القراءة","Reading"],["قطع مدرّجة وأسئلة فهم","Graded passages and comprehension"],["الكتابة","Writing"],["ترتيب وكتابة حرة","Ordering and free writing"],["القواعد","Grammar"],["شرح وتمارين","Explanations and exercises"],["المفردات","Vocabulary"],["بنك الكلمات حسب المستوى والوحدة","Word bank by level and unit"],["مستحقة","due"],["التخصصات","Specializations"],["10 مسارات: أعمال، مالية، مبيعات، أكاديمي، تقنية، سفر، صحة، قانوني، إعلام، ضيافة","10 tracks: business, finance, sales, academic, tech, travel, health, legal, media, hospitality"],["الاختبارات","Tests"],["تحديد المستوى واختبارات المستويات","Placement and level tests"],["الإحصاءات والمذاكرة","Stats and study"],["تقرير المهارات","Skills report"],["القراءة والاستماع والكتابة والمحادثة والقواعد","Reading, listening, writing, speaking and grammar"],["المراجعة اليومية","Daily review"],["مهام اليوم والمراجعة","Today's tasks and review"],["الإعدادات","Settings"],["المظهر والنسخ الاحتياطي","Appearance and backup"],["الأقسام","Sections"],
+["الرئيسية","Home"],["المنهج A1–C2","Curriculum A1–C2"],["الخريطة والأهداف","Map and goals"],["النطق","Pronunciation"],["مختبر النطق: IPA، النبر، التنغيم…","Pronunciation lab: IPA, stress, intonation…"],["الاستماع","Listening"],["حوارات ونصوص مسموعة","Dialogues and audio texts"],["المحادثة","Conversation"],["محادثة افتراضية وتدريب بالميكروفون","Virtual chat and mic practice"],["القراءة","Reading"],["قطع مدرّجة وأسئلة فهم","Graded passages and comprehension"],["الكتابة","Writing"],["ترتيب وكتابة حرة","Ordering and free writing"],["القواعد","Grammar"],["شرح وتمارين","Explanations and exercises"],["المفردات","Vocabulary"],["مستحقة","due"],["التخصصات","Specializations"],["10 مسارات: أعمال، مالية، مبيعات، أكاديمي، تقنية، سفر، صحة، قانوني، إعلام، ضيافة","10 tracks: business, finance, sales, academic, tech, travel, health, legal, media, hospitality"],["الاختبارات","Tests"],["تحديد المستوى واختبارات المستويات","Placement and level tests"],["الإحصاءات والمذاكرة","Stats and study"],["تقرير المهارات","Skills report"],["القراءة والاستماع والكتابة والمحادثة والقواعد","Reading, listening, writing, speaking and grammar"],["المراجعة اليومية","Daily review"],["مهام اليوم والمراجعة","Today's tasks and review"],["الإعدادات","Settings"],["المظهر والنسخ الاحتياطي","Appearance and backup"],["الأقسام","Sections"],
 ["أنت الآن في:","You are now at:"],["تابع الدرس","Continue lesson"],["ابدأ الدرس","Start lesson"],["لا توجد دروس.","No lessons."],["قريباً ·","Coming soon ·"],["البطاقات المتقطعة أقسام لم تُبنَ بعد، وستُضاف في المراحل التالية.","Dashed cards are sections not built yet; they will be added in later phases."],
-["خريطة المنهج","Curriculum map"],["خريطة المنهج A1–C2","Curriculum map A1–C2"],["الخريطة","Map"],["أهداف المستوى","Level goals"],["المتاح في التطبيق","Available in the app"],["الوحدات المجتازة","Units passed"],["المفردات (دروس)","Vocabulary (lessons)"],["الوحدات","Units"],["· ✓ اجتزت اختبار المستوى","· ✓ level exam passed"],
+["الخريطة","Map"],["أهداف المستوى","Level goals"],["المتاح في التطبيق","Available in the app"],["الوحدات المجتازة","Units passed"],["المفردات (دروس)","Vocabulary (lessons)"],["الوحدات","Units"],["· ✓ اجتزت اختبار المستوى","· ✓ level exam passed"],
 ["اختبار تحديد المستوى","Placement test"],["اختبارات المستويات","Level tests"],["✓ اجتزت الشامل","✓ Exam passed"],["الشامل: لم يُجتز","Exam: not passed"],
 ["اختبار تحديد المستوى متنوع: استماع وتمييز كلمات، مفردات ومعانٍ، قواعد وترتيب جمل، قراءة وفهم، وكتابة وترجمة وإملاء. تتغير الأسئلة في كل محاولة وتُوزّع بحسب المستوى.","The placement test is varied: listening, vocabulary, grammar and sentence order, reading, and writing/dictation. Questions change every attempt and are spread across levels."],
 ["تعذّر تحميل مختبر النطق.","Could not load the pronunciation lab."],["تعذّر تحميل التخصصات.","Could not load the specializations."],["تعذّر تحميل بنك المفردات.","Could not load the vocabulary bank."],["تعذّر عرض هذه الصفحة:","This page could not be displayed:"],
@@ -10492,15 +10411,15 @@ var PAT=[
  [/^(\d+) من (\d+) دروس$/,'$1 of $2 lessons'],
  [/^🔥 أيام التزامك بالتحدي: (\d+) · مكتمل اليوم: (\d+) من (\d+)$/,'🔥 Daily-challenge streak: $1 · done today: $2 of $3'],
  [/^(\d+) من (\d+)$/,'$1 of $2'],
- [/^الجزء (\d+) من (\d+)$/,'Part $1 of $2'],[/^المستوى (A1|A2|B1|B2|C1|C2)$/,'Level $1'],[/^› الوحدة (\d+) من (\d+)$/,'› Unit $1 of $2'],[/^من (\d+)$/,'of $1'],
+ [/^الجزء (\d+) من (\d+)$/,'Part $1 of $2'],[/^المستوى (A1|A2|B1|B2|C1|C2)$/,'Level $1'],[/^من (\d+)$/,'of $1'],
  [/^(\d+) وحدة$/,'$1 units'],
  [/^(\d+) درساً$/,'$1 lessons'],
  [/^(\d+) وحدة · (\d+) درساً$/,'$1 units · $2 lessons'],
  [/^(\d+) من (\d+) درساً · (\d+) وحدة(.*)$/,'$1 of $2 lessons · $3 units$4'],
  [/^(\d+) من (\d+) دروس · (\d+)%(.*)$/,'$1 of $2 lessons · $3%$4'],
- [/^الوحدة (\d+)$/,'Unit $1'],[/^الدرس (\d+)$/,'Lesson $1'],[/^· الوحدة (\d+)$/,'· Unit $1'],
- [/^(A1|A2|B1|B2|C1|C2) › الوحدة (\d+) › (.+)$/,'$1 › Unit $2 › $3'],
- [/^(A1|A2|B1|B2|C1|C2) · الوحدة (\d+) · الدرس (\d+) · (.+)$/,'$1 · Unit $2 · Lesson $3 · $4'],
+ [/^الدرس (\d+)$/,'Lesson $1'],
+ 
+ 
  [/^(🔥 )?(\d+) يوم$/,'$1$2 days'],
  [/^(🎯 )?اليوم (\d+) \/ (\d+) XP$/,'$1Today $2 / $3 XP'],
  [/^(\d+) مستحقة$/,'$1 due'],[/^· (\d+) مستحقة$/,'· $1 due'],
@@ -10509,7 +10428,7 @@ var PAT=[
  [/^تركيز (\d\d:\d\d)$/,'Focus $1'],[/^استراحة (\d\d:\d\d)$/,'Break $1'],
  [/^(A1|A2|B1|B2|C1|C2) · (.+)$/,function(m,a,b){return a+' · '+deep(b)}],
  [/^الاختبار الشامل للمستوى (A1|A2|B1|B2|C1|C2)$/,'Level exam $1'],[/^تخطي المستوى (A1|A2|B1|B2|C1|C2)$/,'Skip level $1'],[/^✓ اجتزت المستوى (A1|A2|B1|B2|C1|C2)$/,'✓ Level $1 passed'],
- [/^افتح الوحدة (\d+)$/,'Open unit $1'],[/^(\d+) سؤال$/,'$1 questions'],[/^سؤال (\d+) من (\d+)$/,'Question $1 of $2'],
+ [/^(\d+) سؤال$/,'$1 questions'],[/^سؤال (\d+) من (\d+)$/,'Question $1 of $2'],
  [/^الأقسام › (.+)$/,function(m,a){return 'Sections › '+(D[a]||a)}],
  [/^تخطي (.+)$/,function(m,a){return D[a]?'Skip '+D[a]:m}]
 ];
@@ -10629,51 +10548,7 @@ function settingsRow(page){
 /* ---------- home ---------- */
 function greet(){var hr=new Date().getHours();
   return hr>=5&&hr<12?I('صباح الخير','Good morning'):hr>=12&&hr<18?I('طاب يومك','Good afternoon'):I('مساء الخير','Good evening');}
-function home(page){
-  if(!page||page.querySelector('.hm'))return;
-  page.querySelectorAll('.dash').forEach(function(n){n.remove()});
-  page.classList.remove('p12');
-  var cur=nextLesson(),started=doneCount()>0||S.last;
-  var k=dayKey(new Date()),dx=(S.days[k]&&S.days[k].xp)||0,goal=S.goal||30,gp=Math.min(100,Math.round(dx/goal*100));
-  var tot=totalCount(),dn=doneCount(),tp=tot?Math.round(100*dn/tot):0;
-  var due=0;try{due=window.__nb?window.__nb.due().length:0}catch(e){}
-  var st=streak();
-  var root=h('div',{class:'hm'});
-  root.append(h('header',{class:'hm-top'},
-    h('div',{class:'hm-hi'},h('small',{},greet()),h('h1',{},I('دبلوم اللغة الإنجليزية','English Diploma'))),
-    h('div',{class:'hm-acts'},
-      h('button',{type:'button',class:'hm-ic hm-lang',onclick:toggle,'aria-label':I('English','العربية')},LANG==='ar'?'EN':'عربي'),
-      h('button',{type:'button',class:'hm-ic','aria-label':I('الإعدادات','Settings'),onclick:function(){var p=window.__hub;if(p)p.go('settings')}},'⚙️'))));
-  if(cur){
-    var go=h('button',{type:'button',class:'hm-go',onclick:function(){openLesson(cur.id)}},started?I('أكمل الدرس','Continue lesson'):I('ابدأ الدرس الأول','Start the first lesson'));
-    root.append(h('section',{class:'hm-cont'},
-      h('small',{},started?I('تابع من حيث وقفت','Continue where you left off'):I('ابدأ من هنا','Start here')),
-      h('h2',{},h('span',{class:'en',dir:'ltr'},cur.en||'')),
-      h('p',{},cur.level+' · '+I('الوحدة ','Unit ')+cur.unit.idx+' · '+I('الدرس ','Lesson ')+cur.idx),
-      h('div',{class:'hm-prog',role:'progressbar','aria-valuenow':String(tp),'aria-valuemin':'0','aria-valuemax':'100'},h('i',{style:'width:'+tp+'%'})),
-      h('div',{class:'hm-row'},go)));
-  }
-  root.append(h('section',{class:'hm-stats'},
-    h('div',{class:'hm-t'},h('b',{},'⚡ '+(S.xp||0)),h('span',{},'XP')),
-    h('div',{class:'hm-t'},h('b',{},'🔥 '+st),h('span',{},I('أيام متتالية','day streak'))),
-    h('div',{class:'hm-t'},h('b',{},'🎯 '+dx+'/'+goal),h('span',{},I('هدف اليوم','Daily goal')),h('div',{class:'hm-prog sm'},h('i',{style:'width:'+gp+'%'})))));
-  var P=window.__hub;
-  if(P&&P.sections){
-    var items=P.sections().filter(function(s,i,a){return i>0&&i<a.length-1});
-    root.append(h('div',{class:'hm-hd'},h('h2',{},I('الأقسام','Sections')),due?h('span',{class:'hm-badge'},due+I(' كلمة مستحقة',' words due')):null));
-    var g=h('div',{class:'hm-grid'});
-    items.forEach(function(s){
-      var b=h('button',{type:'button',class:'hm-card',onclick:s.go},
-        h('span',{class:'ic','aria-hidden':'true'},s.ic),h('span',{class:'t'},s.t),h('span',{class:'d'},s.d));
-      g.append(b);
-    });
-    root.append(g);
-  }
-  root.append(h('div',{class:'hm-hd'},h('h2',{},I('المستويات والوحدات','Levels and units'))));
-  var first=page.firstElementChild;
-  page.insertBefore(root,first);
-  page.classList.add('p20');
-}
+function home(){try{setTimeout(function(){window.__edRedesign.renderHome();},0);}catch(e){}var d=document.createElement('div');d.setAttribute('data-edr-home-pending','1');return d;}
 /* ---------- start ---------- */
 applyDir();
 mo.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:ATTR});
@@ -11616,10 +11491,10 @@ html[dir=rtl] .flip{transform:scaleX(-1)}
 .lv[aria-pressed="true"]{border-color:var(--accent)!important;background:var(--accent-soft)!important}
 .lv b{font-family:var(--ff-ar)!important;font-weight:750!important;font-size:1.125rem}
 .bar1{height:8px;background:var(--paper-3)} .bar1 i{background:var(--progress)}
-.unit .uhead .unum{color:var(--accent-ink)}
-.ucbtn{background:var(--paper)!important;border:1px solid var(--line)!important;border-radius:var(--r-lg)!important;box-shadow:var(--sh-1);transition:transform var(--t-fast) var(--ease),border-color var(--t-fast)}
-.ucbtn:hover:not(:disabled){border-color:var(--accent)!important;background:var(--paper)!important} .ucbtn:active:not(:disabled){transform:scale(.985)}
-.ucard.passed .ucbtn{border-color:var(--success)!important}
+.unit .uhead 
+
+ 
+
 .lrow{border:1px solid var(--line);background:var(--paper);border-radius:var(--r-md);transition:border-color var(--t-fast)}
 .lrow:hover{background:var(--paper-2)}
 .lrow.done .lno{background:var(--good-bg);border-color:var(--success);color:var(--good)}
@@ -11633,7 +11508,7 @@ html[dir=rtl] .flip{transform:scaleX(-1)}
 @keyframes pop{50%{transform:scale(1.025)}} @keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 .fb{border-radius:var(--r-md)} .fb.ok{background:var(--good-bg);border-color:var(--success)} .fb.bad{background:var(--bad-bg);border-color:var(--bad)}
 .seg i.d{background:var(--accent)} .seg i.n{background:var(--gold)}
-.vcard,.ubox,.stat,.dash,.qc{border-radius:var(--r-md)}
+.vcard,
 .spk{border-radius:50%} .spk.big{background:var(--accent);color:var(--on-accent)}
 .wchip{border-radius:var(--r-sm)} .slots{border-radius:var(--r-md)}
 textarea,.tin{border-radius:var(--r-md);background:var(--paper);border-color:var(--line-strong)}
@@ -11900,7 +11775,7 @@ function section(titleAr){
 }
 function leave(){if(own){own=null;document.body.removeAttribute('data-own');}}
 function openLessonSafe(id){leave();try{openLesson(id);}catch(e){goLearn();}}
-function goLearn(){leave();try{goIndex();}catch(e){}paint();}
+function goLearn(){leave();try{var n=nextLesson();window.__edRedesign.showMap(n?n.level:'A1');}catch(e){}paint();}
 function showOwn(id){
   own=id;document.body.setAttribute('data-own','1');
   try{closeSheetQuiet();}catch(e){}
@@ -11997,56 +11872,7 @@ function badgeSummary(){
 }
 
 /* ---------- pages ---------- */
-function pageHome(){
-  var d=dataNow(),w=who(),nm=firstName(w),wk=weekData();
-  var h='<div class="dsPage">';
-  h+='<div class="dsh"><span class="av" aria-hidden="true">'+esc((nm||'E').charAt(0).toUpperCase())+'</span>'+
-     '<div><small>'+greet()+'</small><h1>'+(nm?esc(nm):T('أهلاً بك','Welcome'))+'</h1></div>'+
-     '<span class="lvl badge gold" title="CEFR">'+esc(d.lv)+'</span></div>';
-  if(d.cur){
-    var p=d.lvTotal?Math.round(100*d.lvDone/d.lvTotal):0;
-    h+='<section class="hero" aria-label="'+T('أكمل التعلّم','Continue learning')+'">'+
-       '<small>'+(d.started?T('تابع من حيث وقفت','Continue where you left off'):T('ابدأ من هنا','Start here'))+'</small>'+
-       '<h2><span class="en" dir="ltr">'+esc(d.cur.en||'')+'</span></h2>'+
-       '<p>'+esc(d.cur.level)+' · '+T('الوحدة ','Unit ')+esc(d.cur.unit.idx)+' · '+T('الدرس ','Lesson ')+esc(d.cur.idx)+'</p>'+
-       '<div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+p+'" aria-label="'+T('تقدّم المستوى','Level progress')+'"><i style="width:'+p+'%"></i></div>'+
-       '<div class="row2"><button type="button" class="dsbtn on-dark" data-act="continue">'+ic('play')+(d.started?T('أكمل الدرس','Continue lesson'):T('ابدأ الدرس الأول','Start the first lesson'))+'</button>'+
-       '<span class="pct">'+fr(d.lvDone,d.lvTotal)+' · '+esc(d.lv)+'</span></div></section>';
-  }
-  var gp=d.goal?d.dx/d.goal:0;
-  h+='<div class="tiles">'+
-     '<div class="tile">'+ring(gp,76,8,'<b style="font-size:1.0625rem">'+nf(d.dx)+'</b><span>/ '+nf(d.goal)+'</span>')+'<span>'+T('هدف اليوم (XP)','Daily goal (XP)')+'</span></div>'+
-     '<div class="tile flame">'+ic('flame')+'<b>'+nf(d.streak)+'</b><span>'+T('أيام متتالية','Day streak')+'</span></div>'+
-     '<div class="tile xp">'+ic('zap')+'<b>'+nf(d.xp)+'</b><span>'+T('نقاط الخبرة','Experience')+'</span></div></div>';
-
-  h+=secHead(T('تدرّب سريعاً','Quick practice'));
-  var qp=[['reading','القراءة','Reading','book-open-text'],['listening','الاستماع','Listening','headphones'],['talk','المحادثة','Speaking','mic'],
-          ['writing','الكتابة','Writing','pen-line'],['x:pron','النطق','Pronunciation','audio-lines'],['vocab','المفردات','Vocabulary','languages']];
-  h+='<div class="qp">'+qp.map(function(q){return '<button type="button" data-act="'+(q[0].indexOf(':')>0?q[0]:'s:'+q[0])+'"><span class="ico">'+ic(q[3])+'</span>'+T(q[1],q[2])+'</button>';}).join('')+'</div>';
-
-  h+=secHead(T('مقترح لك','Recommended'));
-  var rec=[],pf=safe(function(){return S.profile;},null)||{},gl=pf.goals||[],sk=pf.skills||[];
-  if(d.due>0)rec.push(item({act:'x:flash',ic:'layers',t:T('راجع الكلمات المستحقة','Review due words'),d:T('بطاقات حان وقت مراجعتها','Cards ready for review'),badge:nf(d.due)}));
-  rec.push(item({act:'s:daily',ic:'calendar-check',t:T('تحدّي اليوم','Daily challenge'),d:T('مهام قصيرة تحافظ بها على السلسلة','Short tasks to keep your streak going'),tone:'gold'}));
-  if(!d.exams)rec.push(item({act:'s:tests',ic:'clipboard-check',t:T('اختبار تحديد المستوى','Placement test'),d:pf.level==='unsure'?T('اخترتَ "لا أعرف مستواي" — ابدأ بهذا الاختبار','You chose "not sure" — start with this test'):(pf.level&&pf.level!=='A1'?T('اخترتَ '+pf.level+' — اجتزه لتبدأ من الدرس المناسب','You chose '+pf.level+' — pass it to start from the right lesson'):T('اعرف مستواك الحالي بدقة','Find your current level')),tone:'good'}));
-  if(gl.indexOf('business')>=0||gl.indexOf('career')>=0)rec.push(item({act:'s:spec',ic:'briefcase',t:T('مسار اللغة المهنية','Professional English track'),d:T('بناءً على هدفك في العمل','Based on your career goal')}));
-  if(gl.indexOf('exam')>=0)rec.push(item({act:'s:tests',ic:'clipboard-check',t:T('تدرّب للاختبارات','Exam practice'),d:T('بناءً على هدفك: التحضير للاختبارات','Based on your goal: exam preparation')}));
-  var SKM={reading:['s:reading','book-open-text','القراءة','Reading'],listening:['s:listening','headphones','الاستماع','Listening'],speaking:['s:talk','mic','المحادثة','Speaking'],writing:['s:writing','pen-line','الكتابة','Writing'],grammar:['s:grammar','spell-check','القواعد','Grammar'],vocab:['s:vocab','languages','المفردات','Vocabulary']};
-  if(sk[0]&&SKM[sk[0]])rec.push(item({act:SKM[sk[0]][0],ic:SKM[sk[0]][1],t:T(SKM[sk[0]][2],SKM[sk[0]][3]),d:T('مهارة اخترتها للتحسين','A skill you chose to improve')}));
-  rec.push(item({act:'x:tutor',ic:'sparkles',t:T('مدرّس الذكاء الاصطناعي','AI tutor'),d:T('تحدّث بالإنجليزية واحصل على تصحيح فوري','Chat in English and get instant corrections')}));
-  rec.push(item({act:'s:grammar',ic:'spell-check',t:T('القواعد','Grammar'),d:T('شرح وتمارين','Explanations and exercises')}));
-  rec=rec.slice(0,4).join('');
-  h+='<div class="list">'+rec+'</div>';
-
-  var maxXp=Math.max.apply(null,wk.map(function(x){return x.xp;}).concat([1]));
-  var act=wk.filter(function(x){return x.active;}).length;
-  h+=secHead(T('هذا الأسبوع','This week'),T('التقدّم','Progress'),'tab:progress');
-  h+='<div class="card"><b>'+T('أيام النشاط: ','Active days: ')+fr(act,7)+'</b>'+
-     '<div class="week" role="img" aria-label="'+T('نشاط آخر 7 أيام','Activity over the last 7 days')+'">'+
-     wk.map(function(x){var hh=x.xp?Math.max(14,Math.round(100*x.xp/maxXp)):(x.active?24:6);
-       return '<div class="d'+(x.active?' on':'')+(x.today?' today':'')+'"><i style="height:'+hh+'%"></i><span>'+esc(x.label)+'</span></div>';}).join('')+'</div></div>';
-  return h+'</div>';
-}
+function pageHome(){try{setTimeout(function(){window.__edRedesign.renderHome();},0);}catch(e){}return '<div data-edr-home-pending="1"></div>';}
 
 function pagePractice(){
   var d=dataNow();
@@ -12254,7 +12080,7 @@ function learnHead(){
   var page=$('#page');if(!page||own||safe(function(){return R.view;},'')!=='index'||$('#dsLearnHead'))return;
   var el=document.createElement('div');el.id='dsLearnHead';
   el.innerHTML='<h1>'+T('منهج A1–C2','Curriculum A1–C2')+'</h1><p>'+T('اختر مستواك وتابع وحداتك ودروسك.','Pick your level and continue through your units and lessons.')+'</p>'+
-    '<div class="chiprow">'+[['map','map',T('خريطة المنهج','Curriculum map')],['grammar','spell-check',T('القواعد','Grammar')],['vocab','languages',T('المفردات','Vocabulary')],['spec','briefcase',T('المسارات المتخصصة','Specialized tracks')]]
+    '<div class="chiprow">'+[['map','map',T('خريطة المستويات','Level map')],['grammar','spell-check',T('القواعد','Grammar')],['vocab','languages',T('المفردات','Vocabulary')],['spec','briefcase',T('المسارات المتخصصة','Specialized tracks')]]
       .map(function(c){return '<button type="button" data-ls="'+c[0]+'">'+ic(c[1])+c[2]+'</button>';}).join('')+'</div>';
   el.addEventListener('click',function(e){var b=e.target.closest('[data-ls]');if(!b)return;if(!section(SECTION[b.dataset.ls]))return;paint();});
   page.insertBefore(el,page.firstChild);
@@ -16067,10 +15893,10 @@ document.addEventListener('click',function(e){
     setTimeout(function(){applyNav();injectProgressLink();},80);
     return;
   }
-  var idx=e.target.closest?e.target.closest('[data-act="index"]'):null;
-  if(idx&&returnLevel){
+  var idx=e.target.closest?e.target.closest('[data-act="index"],[data-unit]'):null;
+  if(idx){
     e.preventDefault();e.stopPropagation();
-    var lv=returnLevel;returnLevel=null;showMap(lv);
+    var lv=lessonLevel();returnLevel=null;showMap(lv);
   }
 },true);
 var css=document.createElement('style');css.id='ed-redesign-css';
