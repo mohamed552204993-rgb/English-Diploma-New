@@ -15918,7 +15918,8 @@ css.textContent=
 'body.edr-home #dsTop,body.edr-home #edHud,body.edr-home .fnd-banner,[data-edr-home] .fnd-banner,'+
 'body.edr-map #dsTop,body.edr-map #edHud,body.edr-map .fnd-banner,[data-edr-map] .fnd-banner{display:none!important}'+
 '#dsNav .nb[aria-current="page"]{color:#0f766e!important}'+
-'.edr-page{background:#fff;color:#0f172a;border-radius:24px;padding:18px 16px 28px;box-shadow:0 8px 30px rgba(15,118,110,.08)}'+
+'.edr-page{width:100%;max-width:760px;margin-inline:auto;box-sizing:border-box;background:#fff;color:#0f172a;border-radius:24px;padding:18px 16px 28px;box-shadow:0 8px 30px rgba(15,118,110,.08)}'+
+'body.edr-home #page,body.edr-map #page{width:100%;min-width:0}'+
 '.edr-brand{display:flex;align-items:center;gap:10px}.edr-brand img{border-radius:12px}'+
 '.edr-brand b{display:block;font-size:1.05rem}.edr-brand small{color:#0f766e;font-weight:700}'+
 '.edr-xp{margin-inline-start:auto;background:#ecfdf5;color:#047857;border-radius:999px;padding:6px 12px;font-weight:800}'+
@@ -15930,7 +15931,7 @@ css.textContent=
 '.edr-stars{color:#cbd5e1;font-size:1.15rem;letter-spacing:2px}.edr-stars .on{color:#f59e0b}'+
 '.edr-prow{display:flex;justify-content:space-between;margin-top:12px;color:#334155}'+
 '.edr-pbar{height:10px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:8px 0 16px}.edr-pbar i{display:block;height:100%;background:linear-gradient(90deg,#10b981,#14b8a6);border-radius:999px;transition:width .5s}'+
-'.edr-map{position:relative;max-width:430px;margin:0 auto}.edr-line{position:absolute;inset:0;width:100%;height:100%}'+
+'.edr-map{position:relative;width:100%;max-width:430px;margin:0 auto}.edr-line{position:absolute;inset:0;width:100%;height:100%}'+
 '.edr-node{position:absolute;transform:translate(-50%,-50%);width:76px;height:76px;border-radius:50%;border:3px solid #99f6e4;background:#fff;color:#0f766e;font:800 1.25rem inherit;cursor:pointer;box-shadow:0 6px 18px rgba(20,184,166,.18);z-index:2}'+
 '.edr-node.done,.edr-node.current{background:linear-gradient(145deg,#10b981,#14b8a6);color:#fff;border-color:#5eead4}'+
 '.edr-node.current{box-shadow:0 0 0 8px rgba(20,184,166,.18),0 0 26px rgba(20,184,166,.65);animation:edrPulse 1.8s ease-in-out infinite}'+
@@ -15938,12 +15939,14 @@ css.textContent=
 '@keyframes edrPulse{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.06)}}'+
 '.edr-badge{position:absolute;inset-inline-end:-4px;bottom:-4px;width:26px;height:26px;border-radius:50%;background:#fff;color:#059669;display:flex;align-items:center;justify-content:center;font-size:.85rem;box-shadow:0 2px 8px rgba(0,0,0,.18)}'+
 '.edr-badge.lock{font-size:.7rem}'+
-'.edr-label{position:absolute;transform:translateY(-50%);max-width:34%;z-index:1}.edr-label b{display:block;font-size:.95rem}.edr-label small{display:block;color:#64748b}'+
+'.edr-label{position:absolute;transform:translateY(-50%);max-width:34%;line-height:1.35;overflow-wrap:break-word;z-index:1}.edr-label b{display:block;font-size:.95rem;overflow-wrap:break-word}.edr-label small{display:block;color:#64748b;overflow-wrap:break-word}'+
 '.edr-maphead{display:flex;align-items:center;gap:12px}.edr-maphead h1{margin:0;font-size:1.4rem}.edr-maphead small{color:#64748b}'+
 '.edr-maphead .edr-stars{margin-inline-start:auto}'+
 '.edr-back{width:44px;height:44px;border-radius:14px;border:1px solid #ccfbf1;background:#ecfdf5;color:#0f766e;font-size:1.6rem;cursor:pointer}'+
 '.edr-lesson-back{display:inline-flex;align-items:center;margin-inline-end:10px;padding:7px 12px;border:1px solid #99f6e4;border-radius:999px;background:#ecfdf5;color:#0f766e;font:800 .85rem inherit;cursor:pointer}'+'.edr-exam{display:block;width:100%;max-width:430px;margin:8px auto 0;padding:14px;border:0;border-radius:16px;background:linear-gradient(90deg,#10b981,#14b8a6);color:#fff;font:800 1rem inherit;cursor:pointer}'+
-'@media(max-width:380px){.edr-node{width:66px;height:66px}.edr-label{max-width:30%}.edr-label b{font-size:.85rem}}';
+'@media(max-width:380px){.edr-node{width:66px;height:66px}.edr-label{max-width:30%}.edr-label b{font-size:.85rem}}'+
+'@media(min-width:640px){.edr-page{padding:24px 28px 34px}.edr-map{max-width:640px}.edr-label{width:min(38%,240px);max-width:240px}.edr-exam{max-width:640px}}'+
+'@media(min-width:900px){body.edr-home #dsMain,body.edr-map #dsMain{width:100%;max-width:960px;margin-inline:auto}}';
 document.head.appendChild(css);
 function boot(){
   enforce();
