@@ -1204,6 +1204,103 @@ pkg2.dependencies = pkg2.dependencies || {};
 pkg2.dependencies['@capacitor/local-notifications'] = '^7.0.0';
 fs.writeFileSync('package.json', JSON.stringify(pkg2, null, 2) + '\n', 'utf8');
 
+
+/* ===== Delete old interface permanently (not hide) =====
+   The old unit index, unit page, old dashboard home and curriculum map
+   function bodies are removed from the generated app at build time, so
+   they cannot appear on any route (lesson completion, back/next, exam
+   exit, Lessons tab, logo). Their names remain only as tiny reroute
+   stubs to the new home / lesson map, because many existing callers
+   (exams, reading, placement, profile) still call them. Lesson/unit
+   data stays internal: it drives order, locking and progress. */
+function edStripFunction(name, stub) {
+  const marker = 'function ' + name + '(';
+  const start = html.indexOf(marker);
+  if (start < 0) throw new Error('Old-interface function not found: ' + name);
+  let i = html.indexOf('{', start), depth = 0, state = null;
+  const tpl = [];
+  for (; i < html.length; i++) {
+    const c = html[i], n = html[i + 1] || '';
+    if (state === 'line') { if (c === '\n') state = null; }
+    else if (state === 'block') { if (c === '*' && n === '/') { state = null; i++; } }
+    else if (state === "'" || state === '"') {
+      if (c === '\\') i++; else if (c === state) state = null;
+    } else if (state === '`') {
+      if (c === '\\') i++;
+      else if (c === '`') state = null;
+      else if (c === '$' && n === '{') { tpl.push(depth); depth++; state = null; i++; }
+    } else {
+      if (c === '/' && n === '/') { state = 'line'; i++; }
+      else if (c === '/' && n === '*') { state = 'block'; i++; }
+      else if (c === "'" || c === '"' || c === '`') state = c;
+      else if (c === '{') depth++;
+      else if (c === '}') {
+        depth--;
+        if (tpl.length && depth === tpl[tpl.length - 1]) { tpl.pop(); state = '`'; }
+        else if (depth === 0) {
+          html = html.slice(0, start) + stub + html.slice(i + 1);
+          return;
+        }
+      }
+    }
+  }
+  throw new Error('Old-interface function not terminated: ' + name);
+}
+edStripFunction('renderIndex',
+  "function renderIndex(page){try{window.__edRedesign.renderHome();}catch(e){if(page)page.innerHTML='';}}");
+edStripFunction('renderUnit',
+  "function renderUnit(page){var lv=(typeof R!=='undefined'&&((R.unit&&R.unit.level)||R.level))||'A1';" +
+  "try{window.__edRedesign.showMap(lv);}catch(e){if(page)page.innerHTML='';}}");
+edStripFunction('pageHome',
+  "function pageHome(){try{setTimeout(function(){window.__edRedesign.renderHome();},0);}catch(e){}" +
+  "return '<div data-edr-home-pending=\"1\"></div>';}");
+edStripFunction('renderMap',
+  "function renderMap(page){try{window.__edRedesign.renderHome();}catch(e){if(page)page.innerHTML='';}}");
+edStripFunction('home',
+  "function home(){try{setTimeout(function(){window.__edRedesign.renderHome();},0);}catch(e){}" +
+  "var d=document.createElement('div');d.setAttribute('data-edr-home-pending','1');return d;}");
+edStripFunction('decorate', 'function decorate(){}');
+edStripFunction('goIndex',
+  "function goIndex(){try{window.__edRedesign.showMap((typeof R!=='undefined'&&R.level)||'A1');}" +
+  "catch(e){R.view='index';render();}window.scrollTo(0,0);}");
+edStripFunction('goUnit',
+  "function goUnit(u){try{window.__edRedesign.showMap((u&&u.level)||R.level||'A1');}" +
+  "catch(e){R.view='unit';R.unit=u;render();}window.scrollTo(0,0);}");
+edStripFunction('goLearn',
+  "function goLearn(){leave();try{var n=nextLesson();" +
+  "window.__edRedesign.showMap(n?n.level:'A1');}catch(e){}paint();}");
+/* Old-interface labels on surviving routes -> new lesson map wording. */
+for (const [from, to] of [
+  ['>صفحة الوحدة</button>', '>خريطة الدروس</button>'],
+  ['>الفهرس</button>', '>خريطة الدروس</button>'],
+  ["'العودة للفهرس'", "'خريطة الدروس'"],
+  ['${L.level} · الوحدة ${L.unit.idx} · الدرس ${L.idx}', '${L.level} · الدرس ${L.idx}'],
+  ['${L.level} · الوحدة ${L.unit.idx} · ${L.ar}', '${L.level} · ${L.ar}'],
+  ["txt:`${L.level} › الوحدة ${L.unit.idx} › ${L.ar||L.en}`", "txt:`${L.level} › ${L.ar||L.en}`"],
+  ["d:'الدروس والوحدات'", "d:'خريطة الدروس'"],
+  ["t:'المنهج A1–C2',d:'الخريطة والأهداف'", "t:'خريطة المستويات A1–C2',d:'المستويات والدروس'"],
+  ["'🔒 اجتز اختبار الوحدة السابقة'", "'🔒 أكمل الدروس السابقة أولاً'"],
+  ["'فُتحت الوحدة التالية.'", "'فُتحت دروس جديدة.'"],
+  ["page.append(h('h3',{},'الوحدات'));", "page.append(h('h3',{},'مجموعات الدروس'));"],
+  ["'← كل وحدات '+st.lv", "'← كل مجموعات '+st.lv"],
+  ["page.append(h('h3',{},'تدريب على هذه الوحدة'));", "page.append(h('h3',{},'تدريب على هذه المجموعة'));"],
+  ["'بنك الكلمات حسب المستوى والوحدة'", "'بنك الكلمات حسب المستوى والدرس'"],
+]) html = html.split(from).join(to);
+
+
+/* Dead translation entries + unit-page CSS of the deleted interface. */
+html = html.replace(/\["[^"]*(?:صفحة الوحدة|افتح الوحدة|الوحدة مكتملة|اختبار الوحدة|تكتمل الوحدة|بنك الكلمات حسب المستوى والوحدة|الدروس والوحدات|خريطة المنهج|تابع من حيث وقفت|العودة للفهرس)[^"]*","[^"]*"\],?/g, '');
+html = html.replace(/\[\/\^[^/]*(?:الوحدة|افتح الوحدة)[^/]*\$\/,'[^']*'\],?/g, '');
+html = html.replace(/\.(?:ucard|unum|utitle|udesc2?|ubox|uprog|ustatus|ucbtn)[^{}\n]*\{[^}]*\}/g, '');
+html = html.split("title=`${skip?'اختبار تخطي':'اختبار'} الوحدة ${u.idx} · ${u.ar}`")
+  .join("title=`${skip?'اختبار تخطي':'اختبار'} ${u.ar}`");
+html = html.split('مرتبة حسب المستوى والوحدة والدرس').join('مرتبة حسب المستوى والدرس');
+
+
+html = html.split('>العودة للفهرس</button>').join('>خريطة الدروس</button>');
+html = html.split("T('خريطة المنهج','Curriculum map')").join("T('خريطة المستويات','Level map')");
+html = html.replace(/\.hm-[a-z-]+[^{}\n]*\{[^}]*\}/g, '');
+
 /* ===== Redesign: simple Home + level map + lesson map (presentation only) =====
    Preserves all content, data, login, Supabase, energy, XP, stars,
    subscriptions, AI tutor, audio and microphone. Units stay in the data
@@ -1428,10 +1525,10 @@ document.addEventListener('click',function(e){
     setTimeout(function(){applyNav();injectProgressLink();},80);
     return;
   }
-  var idx=e.target.closest?e.target.closest('[data-act="index"]'):null;
-  if(idx&&returnLevel){
+  var idx=e.target.closest?e.target.closest('[data-act="index"],[data-unit]'):null;
+  if(idx){
     e.preventDefault();e.stopPropagation();
-    var lv=returnLevel;returnLevel=null;showMap(lv);
+    var lv=lessonLevel();returnLevel=null;showMap(lv);
   }
 },true);
 var css=document.createElement('style');css.id='ed-redesign-css';
