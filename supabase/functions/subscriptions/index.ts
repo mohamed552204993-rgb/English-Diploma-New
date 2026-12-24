@@ -124,6 +124,21 @@ Deno.serve(async (req: Request) => {
 
   if (action === "claim") {
     if (!inviteCode) return json({ ok: false, status: "rejected", reason: "code_not_found" });
+    // Specific reason instead of a generic failure when this account already
+    // received its welcome week (auto-claimed from the invite link, claimed
+    // manually before, or is Pro from a referral).
+    const [mineR, profR, subR] = await Promise.all([
+      rest(`referrals?invitee_id=eq.${uid}&select=status,reject_reason&limit=1`),
+      rest(`profiles?user_id=eq.${uid}&select=referred_by`),
+      rest(`subscriptions?user_id=eq.${uid}&select=plan,status,current_period_end,source`),
+    ]);
+    const mine0 = firstRow(mineR), prof0 = firstRow(profR), sub0 = firstRow(subR);
+    const proFromReferral = sub0?.plan === "pro" && sub0?.status === "active" &&
+      sub0?.source === "referral" && typeof sub0?.current_period_end === "string" &&
+      new Date(sub0.current_period_end) > new Date();
+    if (mine0?.status === "rewarded" || prof0?.referred_by || proFromReferral) {
+      return json({ ok: false, status: "rejected", reason: "already_claimed" });
+    }
     const r = await rpc("ed_claim_referral", {
       p_invitee: uid, p_code: inviteCode, p_device_hash: deviceHash, p_platform: platform,
     });
@@ -202,7 +217,8 @@ Deno.serve(async (req: Request) => {
 
   const mine = firstRow(myReferral);
   const referredBy = typeof prof.referred_by === "string" ? prof.referred_by : null;
-  const canClaim = !mine && !referredBy;
+  const proFromReferral = isPro && s?.source === "referral";
+  const canClaim = !mine && !referredBy && !proFromReferral;
   const referralClaim = mine
     ? {
       status: String(mine.status ?? "pending"),
@@ -210,7 +226,7 @@ Deno.serve(async (req: Request) => {
         (mine.status === "rewarded" ? null : "already_claimed"),
       can_claim: false,
     }
-    : referredBy
+    : referredBy || proFromReferral
     ? { status: "rewarded", reason: "already_claimed", can_claim: false }
     : { status: "none", reason: null, can_claim: true };
 
