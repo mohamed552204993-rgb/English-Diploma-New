@@ -63,17 +63,20 @@ function onlineSpeakFallback(t, rate) {
   try {
     if (CUR) { try { CUR.pause(); } catch (e) {} }
     const lang = (typeof S !== 'undefined' && S.accent === 'UK') ? 'en-GB' : 'en-US';
-    const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + lang + '&q=' + encodeURIComponent(text);
+    // Primary: Supabase Edge Function proxy (server-side fetch, no Referer).
+    // Fallback on error: direct Google TTS with referrer suppressed.
+    const cfgUrl = (window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.url) || 'https://seerwlfzfbiunhghynch.supabase.co';
+    const proxyUrl = cfgUrl.replace(/\/$/, '') + '/functions/v1/tts?lang=' + lang + '&rate=' + (rate || .85) + '&text=' + encodeURIComponent(text.slice(0, 200));
+    const directUrl = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + lang + '&q=' + encodeURIComponent(text);
     const audio = new Audio();
-    // Google TTS returns 404 when the request carries our site as Referer
-    // (verified 2026-12-24); suppress it so the online voice fallback works on web.
     try { audio.referrerPolicy = 'no-referrer'; } catch (e) {}
-    audio.src = url;
+    audio.src = proxyUrl;
     audio.preload = 'auto';
     audio.playbackRate = rate || .85;
-    let settled = false;
+    let settled = false, triedDirect = false;
     const fail = () => {
       if (settled) return;
+      if (!triedDirect) { triedDirect = true; audio.src = directUrl; const q = audio.play(); if (q && q.catch) q.catch(fail); return; }
       settled = true;
       browserSpeakFallbackLastResort(text);
     };
