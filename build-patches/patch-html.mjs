@@ -1286,7 +1286,7 @@ function renderHome(){
   var sig=sigHome();
   if(page.querySelector('[data-edr-home]')&&lastSig===sig)return;
   lastSig=sig;mode='home';
-  document.body.classList.add('edr-home');document.body.setAttribute('data-tab','home');
+  document.body.classList.add('edr-home');document.body.classList.remove('edr-map');document.body.setAttribute('data-tab','home');
   var lv=curLevel(),nm=whoName(),p=pctOf(lv);
   var items=LEVELS.map(function(L){
     return {id:L,circle:L,title:L,sub:EN_NAME[L],state:levelState(L),stars:starsOfLv(L),
@@ -1314,7 +1314,7 @@ function renderHome(){
 function showMap(lv){
   var page=document.getElementById('page');if(!page)return;
   mode='map';mapLevel=lv;lastSig='map|'+lv+'|'+Object.keys(S.done||{}).length+'|'+(ar()?'ar':'en');
-  document.body.classList.remove('edr-home');
+  document.body.classList.remove('edr-home');document.body.classList.add('edr-map');
   try{if(window.__ds&&window.__ds.leave)window.__ds.leave();}catch(e){}
   document.body.setAttribute('data-tab','learn');
   var lessons=lessonsOf(lv);
@@ -1333,13 +1333,13 @@ function showMap(lv){
   '</div>';
   document.getElementById('edrBack').onclick=function(){returnLevel=null;renderHome();window.scrollTo(0,0);};
   var ex=document.getElementById('edrLevelExam');
-  if(ex)ex.onclick=function(){try{startExam('L',lv,false);}catch(e){}};
+  if(ex)ex.onclick=function(){mode=null;document.body.classList.remove('edr-map');try{startExam('L',lv,false);}catch(e){}};
   page.querySelectorAll('[data-edr-lesson]').forEach(function(b){
     b.onclick=function(){
       returnLevel=lv;
       try{openLesson(b.getAttribute('data-edr-lesson'));}
       catch(e){try{if(window.__ds)window.__ds.openLesson(b.getAttribute('data-edr-lesson'));}catch(_){}}
-      document.body.classList.remove('edr-home');applyNav();
+      mode=null;document.body.classList.remove('edr-home');document.body.classList.remove('edr-map');applyNav();
     };
   });
   window.scrollTo(0,0);applyNav();
@@ -1364,7 +1364,7 @@ function injectProgressLink(){
   b.type='button';b.className='li';b.setAttribute('data-edr-progress','1');
   b.innerHTML='<span class="tx"><b>'+t('تقدّمي','My progress')+'</b><small>'+t('الدروس والنجوم والشهادات','Lessons, stars and certificates')+'</small></span>';
   b.onclick=function(){
-    mode=null;document.body.classList.remove('edr-home');
+    mode=null;document.body.classList.remove('edr-home');document.body.classList.remove('edr-map');
     var nav=document.getElementById('dsNav');if(!nav)return;
     var tmp=document.createElement('button');tmp.type='button';tmp.setAttribute('data-tab','progress');
     tmp.style.display='none';nav.appendChild(tmp);tmp.click();tmp.remove();
@@ -1403,6 +1403,8 @@ function enforce(){
   if(mode){document.querySelectorAll('#dsLearnHead').forEach(function(x){x.remove();});}
   cleanLessonHeader();
   var view='';try{view=R.view;}catch(e){}
+  if(mode==='map'&&view!=='lesson'&&view!=='exam')document.body.classList.add('edr-map');
+  else document.body.classList.remove('edr-map');
   if(view==='lesson'||view==='exam')return;
   if(mode==='home'){renderHome();return;}
   if(mode==='map'&&mapLevel){
@@ -1422,7 +1424,7 @@ document.addEventListener('click',function(e){
     var id=b.getAttribute('data-tab');
     if(id==='home'){e.preventDefault();e.stopPropagation();returnLevel=null;lastSig='';renderHome();window.scrollTo(0,0);return;}
     if(id==='learn'){e.preventDefault();e.stopPropagation();showMap(curLevel());return;}
-    mode=null;document.body.classList.remove('edr-home');
+    mode=null;document.body.classList.remove('edr-home');document.body.classList.remove('edr-map');
     setTimeout(function(){applyNav();injectProgressLink();},80);
     return;
   }
@@ -1434,7 +1436,8 @@ document.addEventListener('click',function(e){
 },true);
 var css=document.createElement('style');css.id='ed-redesign-css';
 css.textContent=
-'body.edr-home #dsTop,body.edr-home #edHud,body.edr-home .fnd-banner,[data-edr-home] .fnd-banner{display:none!important}'+
+'body.edr-home #dsTop,body.edr-home #edHud,body.edr-home .fnd-banner,[data-edr-home] .fnd-banner,'+
+'body.edr-map #dsTop,body.edr-map #edHud,body.edr-map .fnd-banner,[data-edr-map] .fnd-banner{display:none!important}'+
 '#dsNav .nb[aria-current="page"]{color:#0f766e!important}'+
 '.edr-page{background:#fff;color:#0f172a;border-radius:24px;padding:18px 16px 28px;box-shadow:0 8px 30px rgba(15,118,110,.08)}'+
 '.edr-brand{display:flex;align-items:center;gap:10px}.edr-brand img{border-radius:12px}'+
