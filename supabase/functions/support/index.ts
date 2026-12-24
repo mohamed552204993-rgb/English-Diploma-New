@@ -1,0 +1,129 @@
+// Support + admin + grouped error logging. Service-role only writes.
+// Email: sends via Resend when RESEND_API_KEY secret exists; otherwise the
+// message stays in ed_email_queue (pending) and is reported honestly.
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
+const ADMIN_EMAIL = "mohamed552204993@gmail.com";
+const cors = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS"};
+const J=(b:any,s=200)=>new Response(JSON.stringify(b),{status:s,headers:{...cors,"Content-Type":"application/json"}});
+async function db(path:string,init:RequestInit={}){
+  const r=await fetch(`${SUPABASE_URL}/rest/v1/${path}`,{...init,headers:{
+    apikey:SERVICE,Authorization:`Bearer ${SERVICE}`,"Content-Type":"application/json",
+    Prefer:"return=representation",...(init.headers||{})}});
+  const t=await r.text(); let j:any=null; try{j=JSON.parse(t)}catch{}
+  if(!r.ok) throw new Error(`db_${r.status}:${t.slice(0,200)}`);
+  return j;
+}
+async function userOf(req:Request){
+  const auth=req.headers.get("authorization")||"";
+  if(!auth.startsWith("Bearer ")||auth.slice(7)===ANON) return null;
+  const r=await fetch(`${SUPABASE_URL}/auth/v1/user`,{headers:{apikey:ANON||SERVICE,Authorization:auth}});
+  if(!r.ok) return null; const u=await r.json();
+  return u&&u.id?u:null;
+}
+const isAdmin=(u:any)=>!!u&&String(u.email||"").toLowerCase()===ADMIN_EMAIL;
+const clip=(v:any,n:number)=>String(v??"").trim().slice(0,n);
+async function queueEmail(subject:string,body:string,kind:string,ref:string){
+  const rows=await db("ed_email_queue",{method:"POST",body:JSON.stringify(
+    {to_email:ADMIN_EMAIL,subject,body,kind,ref})});
+  const row=Array.isArray(rows)?rows[0]:rows;
+  const key=Deno.env.get("RESEND_API_KEY");
+  if(!key||!row) return {queued:true,sent:false,reason:"no_email_service"};
+  try{
+    const r=await fetch("https://api.resend.com/emails",{method:"POST",
+      headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},
+      body:JSON.stringify({from:Deno.env.get("SUPPORT_FROM")||"English Diploma <onboarding@resend.dev>",
+        to:[ADMIN_EMAIL],subject,text:body})});
+    if(!r.ok) throw new Error("resend_"+r.status);
+    await db(`ed_email_queue?id=eq.${row.id}`,{method:"PATCH",
+      body:JSON.stringify({status:"sent",attempts:1,sent_at:new Date().toISOString()})});
+    return {queued:true,sent:true};
+  }catch(e){
+    await db(`ed_email_queue?id=eq.${row.id}`,{method:"PATCH",
+      body:JSON.stringify({status:"failed",attempts:1,last_error:String(e).slice(0,200)})}).catch(()=>{});
+    return {queued:true,sent:false,reason:"send_failed"};
+  }
+}
+Deno.serve(async(req)=>{
+  if(req.method==="OPTIONS") return new Response("ok",{headers:cors});
+  if(req.method!=="POST") return J({ok:false,error:"method"},405);
+  let b:any={}; try{b=await req.json()}catch{}
+  const action=clip(b.action,40), u=await userOf(req);
+  try{
+    if(action==="log_error"){
+      const r=await db("rpc/ed_log_error",{method:"POST",body:JSON.stringify({
+        p_kind:clip(b.kind,60)||"error",p_message:clip(b.message,500)||"unknown",
+        p_page:clip(b.page,200),p_device:clip(b.device,200),p_app_version:clip(b.app_version,40)})});
+      // alert once per fingerprint (first occurrence), grouped thereafter
+      let email=null;
+      if(r&&r.occurrences===1){
+        email=await queueEmail(`[English Diploma] خطأ جديد: ${clip(b.kind,60)}`,
+          `النوع: ${clip(b.kind,60)}\nالرسالة: ${clip(b.message,500)}\nالصفحة: ${clip(b.page,200)}\nالوقت: ${new Date().toISOString()}`,
+          "error",r.fingerprint);
+      }
+      return J({ok:true,...r,email});
+    }
+    if(!u) return J({ok:false,error:"unauthorized"},401);
+    if(action==="create_ticket"){
+      const title=clip(b.title,140),body=clip(b.body,4000);
+      if(title.length<3||body.length<5) return J({ok:false,error:"invalid"},400);
+      const recent=await db(`ed_support_tickets?user_id=eq.${u.id}&created_at=gte.${new Date(Date.now()-3600e3).toISOString()}&select=id`);
+      if(Array.isArray(recent)&&recent.length>=5) return J({ok:false,error:"rate_limited"},429);
+      const rows=await db("ed_support_tickets",{method:"POST",body:JSON.stringify({
+        user_id:u.id,user_email:u.email||null,
+        user_name:clip(u.user_metadata?.full_name||u.user_metadata?.name,120)||null,
+        category:clip(b.category,40)||"other",title,body,
+        device:clip(b.device,200),app_version:clip(b.app_version,40),platform:clip(b.platform,20)})});
+      const t=rows[0];
+      const email=await queueEmail(`[English Diploma] بلاغ دعم ${t.ref}: ${title}`,
+        `المرجع: ${t.ref}\nالطالب: ${t.user_name||"-"} (${t.user_email||"-"})\nالنوع: ${t.category}\nالعنوان: ${title}\n\n${body}\n\nالجهاز: ${t.device||"-"} · النسخة: ${t.app_version||"-"} · ${t.created_at}`,
+        "ticket",t.ref);
+      return J({ok:true,ticket:{ref:t.ref,status:t.status,created_at:t.created_at},email});
+    }
+    if(action==="my_tickets"){
+      const rows=await db(`ed_support_tickets?user_id=eq.${u.id}&select=ref,category,title,status,admin_reply,created_at,updated_at&order=created_at.desc&limit=30`);
+      return J({ok:true,tickets:rows,is_admin:isAdmin(u)});
+    }
+    if(action==="whoami") return J({ok:true,email:u.email,is_admin:isAdmin(u)});
+    // ---- admin only below ----
+    if(!isAdmin(u)) return J({ok:false,error:"forbidden"},403);
+    if(action==="admin_stats"){
+      const [tickets,errors,queue,users,subs,refs]=await Promise.all([
+        db("ed_support_tickets?select=status"),db("ed_error_events?select=status,occurrences"),
+        db("ed_email_queue?select=status"),
+        fetch(`${SUPABASE_URL}/auth/v1/admin/users?per_page=1`,{headers:{apikey:SERVICE,Authorization:`Bearer ${SERVICE}`}}).then(r=>r.json()).catch(()=>null),
+        db("subscriptions?select=plan,status,current_period_end").catch(()=>[]),
+        db("referrals?select=status").catch(()=>[])]);
+      const now=Date.now();
+      return J({ok:true,stats:{
+        users:users?.total??null,
+        pro_active:(subs||[]).filter((s:any)=>s.plan==="pro"&&s.current_period_end&&new Date(s.current_period_end).getTime()>now).length,
+        tickets_new:tickets.filter((t:any)=>t.status==="new").length,tickets_total:tickets.length,
+        errors_new:errors.filter((e:any)=>e.status==="new").length,errors_total:errors.length,
+        referrals_ok:(refs||[]).filter((r:any)=>r.status==="rewarded").length,
+        referrals_rejected:(refs||[]).filter((r:any)=>r.status==="rejected").length,
+        email_pending:queue.filter((q:any)=>q.status==="pending").length,
+        email_sent:queue.filter((q:any)=>q.status==="sent").length}});
+    }
+    if(action==="admin_tickets")
+      return J({ok:true,tickets:await db("ed_support_tickets?select=*&order=created_at.desc&limit=50")});
+    if(action==="admin_update_ticket"){
+      const st=clip(b.status,20);
+      if(!["new","in_progress","resolved","closed"].includes(st)) return J({ok:false,error:"invalid"},400);
+      const rows=await db(`ed_support_tickets?ref=eq.${encodeURIComponent(clip(b.ref,40))}`,
+        {method:"PATCH",body:JSON.stringify({status:st,admin_reply:clip(b.reply,2000)||null,updated_at:new Date().toISOString()})});
+      return J({ok:true,ticket:rows[0]||null});
+    }
+    if(action==="admin_errors")
+      return J({ok:true,errors:await db("ed_error_events?select=*&order=last_seen.desc&limit=50")});
+    if(action==="admin_update_error"){
+      const st=clip(b.status,20);
+      if(!["new","in_progress","resolved"].includes(st)) return J({ok:false,error:"invalid"},400);
+      await db(`ed_error_events?fingerprint=eq.${encodeURIComponent(clip(b.fingerprint,64))}`,
+        {method:"PATCH",body:JSON.stringify({status:st})});
+      return J({ok:true});
+    }
+    return J({ok:false,error:"unknown_action"},400);
+  }catch(e){ return J({ok:false,error:String(e).slice(0,200)},502); }
+});
