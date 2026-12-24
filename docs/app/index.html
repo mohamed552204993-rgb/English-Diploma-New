@@ -15746,7 +15746,7 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
   var nativeReady = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform() && plugin);
   if (!nativeReady) return; // web: in-app reminder only, stated honestly in the UI
   var IDS = [7001, 7002, 7003, 7004, 7005, 7006, 7007];
-  var CHANNEL = 'ed-reminders-v2';
+  var CHANNEL = 'ed-reminders-v3';
   function settings() {
     try {
       var s = JSON.parse(localStorage.getItem('dipl-en-v1') || '{}');
@@ -15796,12 +15796,16 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
       // High-importance channel with the correct-answer tone. New id:
       // channel sound/importance cannot change after first creation.
       try {
+        if (plugin.deleteChannel) {
+          await plugin.deleteChannel({ id: 'ed-reminders' }).catch(function () {});
+          await plugin.deleteChannel({ id: 'ed-reminders-v2' }).catch(function () {});
+        }
         if (plugin.createChannel) await plugin.createChannel({
           id: CHANNEL,
           name: r.lang === 'en' ? 'Study reminder' : 'تذكير المذاكرة',
           description: r.lang === 'en' ? 'Daily study reminder' : 'تذكير المذاكرة اليومي',
           importance: 5, visibility: 1, vibration: true,
-          sound: 'ed_correct.wav'
+          sound: 'ed_reminder.wav'
         });
       } catch (e) {}
       var hm = r.time.split(':'), hour = +hm[0], minute = +hm[1];
@@ -15814,7 +15818,9 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
         if (at <= now) continue;
         if (i === 0 && goalMet()) continue; // today's goal already reached
         list.push({ id: IDS[i], title: title, body: body, channelId: CHANNEL,
-                    sound: 'ed_correct.wav',
+                    sound: 'ed_reminder.wav',
+                    smallIcon: 'ic_stat_ed', largeIcon: 'ed_notif_large',
+                    iconColor: '#1D4ED8',
                     schedule: { at: at, allowWhileIdle: true },
                     extra: { route: 'learn' } });
       }
