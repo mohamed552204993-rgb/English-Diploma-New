@@ -861,6 +861,14 @@ issue=function(lv,name){
   });
 };
 `;
+certReplace("  paint();\n  b.addEventListener('input'",
+  "  paint();\n  /* auto-issue in DB for eligible levels once a name is known */\n"+
+  "  (function(){var nm=(S.certName||sessName()||'').trim();if(!nm)return;"+
+  "CURR.forEach(function(l){if(levelDone(l.level)&&!(S.certs&&S.certs[l.level]&&S.certs[l.level].db))"+
+  "certIssueDb(l.level,nm,certScore(l.level)).then(function(row){if(row){S.certs=S.certs||{};"+
+  "S.certs[l.level]={date:String(row.issued_at).slice(0,10),name:row.student_name,id:row.cert_no,score:row.score,db:true};"+
+  "try{save();}catch(_){}paint();}});});})();\n  b.addEventListener('input'",
+  'auto issue');
 certReplace('/* certificate artwork drawn on a canvas (2000 x 1414, A4 landscape ratio) */',
   `/* certificate artwork drawn on a canvas (2000 x 1414, A4 landscape ratio) */` + CERT_MODULE,
   'certificate v2 module');
