@@ -51,9 +51,15 @@ function edTtsChunks(text){
   }
   return chunks.filter(Boolean);
 }
-function edTtsUrl(text,lang){
+function edTtsDirectUrl(text,lang){
   return 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl='+
     encodeURIComponent(lang)+'&q='+encodeURIComponent(text);
+}
+function edTtsUrl(text,lang,rate){
+  // Primary: Supabase Edge Function proxy (server-side fetch, no Referer).
+  const cfgUrl=(window.SUPABASE_CONFIG&&window.SUPABASE_CONFIG.url)||'https://seerwlfzfbiunhghynch.supabase.co';
+  return cfgUrl.replace(/\/$/,'')+'/functions/v1/tts?lang='+encodeURIComponent(lang)+
+    '&rate='+(rate||.85)+'&text='+encodeURIComponent(String(text).slice(0,200));
 }
 function speak(t){
   const fallback = () => {
@@ -87,7 +93,7 @@ function speak(t){
 }
 function edPlayOnlineChunk(text,lang,rate,token){
   return new Promise(async resolve=>{
-    const url=edTtsUrl(text,lang);
+    const url=edTtsUrl(text,lang,rate); const directUrl=edTtsDirectUrl(text,lang);
     let src=url,objectUrl=null;
     // Fetch first so HTTP failures are detectable. Google TTS rejects
     // requests carrying this site's Referer, so suppress it explicitly.
@@ -102,9 +108,14 @@ function edPlayOnlineChunk(text,lang,rate,token){
       objectUrl=URL.createObjectURL(blob);
       src=objectUrl;
     }catch(e){
-      // CORS/network failure: direct media playback below is the next path,
-      // also with no Referer. It does not need CORS to play.
-      src=url;
+      // Proxy failed: try direct Google TTS fetch (no Referer), then media.
+      try{
+        const res2=await fetch(directUrl,{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'force-cache'});
+        if(!res2.ok)throw new Error('tts '+res2.status);
+        const blob2=await res2.blob();
+        if(!blob2||blob2.size<100)throw new Error('tts empty');
+        objectUrl=URL.createObjectURL(blob2); src=objectUrl;
+      }catch(e2){ src=directUrl; }
     }
     if(token!==window.__edAudioToken){if(objectUrl)URL.revokeObjectURL(objectUrl);resolve(false);return;}
     const audio=new Audio();
