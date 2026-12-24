@@ -55,11 +55,24 @@ function edTtsDirectUrl(text,lang){
   return 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl='+
     encodeURIComponent(lang)+'&q='+encodeURIComponent(text);
 }
-function edTtsUrl(text,lang,rate){
-  // Primary: Supabase Edge Function proxy (server-side fetch, no Referer).
+function edTtsUrl(text,lang,rate,voice){
+  // Primary: Supabase Edge Function. With GOOGLE_TTS_API_KEY set it returns
+  // Google Cloud natural (Neural2) voices; otherwise translate_tts audio.
+  // Same text/lang/voice/rate is immutable-cached, generated once.
   const cfgUrl=(window.SUPABASE_CONFIG&&window.SUPABASE_CONFIG.url)||'https://seerwlfzfbiunhghynch.supabase.co';
   return cfgUrl.replace(/\/$/,'')+'/functions/v1/tts?lang='+encodeURIComponent(lang)+
-    '&rate='+(rate||.85)+'&text='+encodeURIComponent(String(text).slice(0,200));
+    '&rate='+(rate||.85)+'&voice='+(voice==='male'?'male':'female')+
+    '&text='+encodeURIComponent(String(text).slice(0,200));
+}
+// Natural voice first when online; embedded clip / native system voice
+// only as offline or failure fallback (owner request 2026-12-25).
+function edSpeakNatural(text,rate,opts,fallbackFn){
+  const online=typeof navigator==='undefined'||navigator.onLine!==false;
+  if(!online){if(fallbackFn)fallbackFn();return;}
+  const o=Object.assign({},opts||{},{noBrowser:true,quiet:true});
+  onlineSpeakFallback(text,rate,o).then(ok=>{
+    if(!ok&&fallbackFn)fallbackFn();
+  }).catch(()=>{if(fallbackFn)fallbackFn();});
 }
 function speak(t){
   const fallback = () => {
@@ -75,6 +88,7 @@ function speak(t){
   };
   edStopAudio();
   const clip = (typeof AUDIO !== 'undefined' && AUDIO) ? AUDIO[t] : null;
+  const clipOrNative = () => {
   if (clip) {
     let usedFallback = false;
     const useFallback = () => { if (!usedFallback) { usedFallback = true; fallback(); } };
@@ -90,11 +104,14 @@ function speak(t){
     } catch (e) { useFallback(); return; }
   }
   fallback();
+  };
+  const lang0 = (typeof S !== 'undefined' && S.accent === 'UK') ? 'en-GB' : 'en-US';
+  edSpeakNatural(String(t || ''), .9, {lang:lang0}, clipOrNative);
 }
-function edPlayOnlineChunk(text,lang,rate,token){
+function edPlayOnlineChunk(text,lang,rate,token,voice){
   return new Promise(async resolve=>{
-    const url=edTtsUrl(text,lang,rate); const directUrl=edTtsDirectUrl(text,lang);
-    let src=url,objectUrl=null;
+    const url=edTtsUrl(text,lang,rate,voice); const directUrl=edTtsDirectUrl(text,lang);
+    let src=url,objectUrl=null,serverRate=false;
     // Fetch first so HTTP failures are detectable. Google TTS rejects
     // requests carrying this site's Referer, so suppress it explicitly.
     try{
@@ -103,6 +120,9 @@ function edPlayOnlineChunk(text,lang,rate,token){
       const res=await fetch(url,{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'force-cache',signal:ctl?ctl.signal:undefined});
       if(timer)clearTimeout(timer);
       if(!res.ok)throw new Error('tts '+res.status);
+      // Natural voice already speaks at the requested rate server-side;
+      // translate fallback ignores rate, so the player must apply it.
+      serverRate=(res.headers.get('x-tts-engine')==='natural');
       const blob=await res.blob();
       if(!blob||blob.size<100)throw new Error('tts empty');
       objectUrl=URL.createObjectURL(blob);
@@ -132,7 +152,7 @@ function edPlayOnlineChunk(text,lang,rate,token){
     try{audio.setAttribute('referrerpolicy','no-referrer');}catch(e){}
     try{audio.referrerPolicy='no-referrer';}catch(e){}
     audio.preload='auto';
-    audio.playbackRate=rate||.85;
+    audio.playbackRate=serverRate?1:(rate||.85);
     audio.onerror=()=>done(false);
     audio.onended=()=>done(true);
     CUR=audio;
@@ -153,8 +173,8 @@ async function onlineSpeakFallback(t, rate, opts) {
   let any=false;
   for(const chunk of chunks){
     if(token!==window.__edAudioToken)return any;
-    let ok=await edPlayOnlineChunk(chunk,lang,rate||.85,token);
-    if(!ok&&token===window.__edAudioToken){
+    let ok=await edPlayOnlineChunk(chunk,lang,rate||.85,token,opts.voice);
+    if(!ok&&token===window.__edAudioToken&&!opts.noBrowser){
       ok=await browserSpeakFallbackLastResort(chunk,rate||.85,lang,opts.pitch);
     }
     any=any||ok;
@@ -213,16 +233,19 @@ const overriddenSpeak = String.raw`speak=function(t,slow,quiet){
   const sl=slow===true||S.slow;
   edStopAudio();
   const d=AN[norm(t)];
-  if(d&&S.accent!=='UK'&&playClip(d,sl,quiet,t))return;
   const text=String(t||'').trim();
   if(!text)return;
   const lang=S.accent==='UK'?'en-GB':'en-US';
-  if(window.NativeTextToSpeech){
-    window.NativeTextToSpeech.speak(text,sl,{lang:lang,rate:sl?.6:.9})
-      .catch(()=>onlineSpeakFallback(text,sl?.65:.9,{lang:lang,quiet:quiet}));
-    return;
-  }
-  onlineSpeakFallback(text,sl?.65:.9,{lang:lang,quiet:quiet});
+  const offline=()=>{
+    if(d&&S.accent!=='UK'&&playClip(d,sl,quiet,t))return;
+    if(window.NativeTextToSpeech){
+      window.NativeTextToSpeech.speak(text,sl,{lang:lang,rate:sl?.6:.9})
+        .catch(()=>onlineSpeakFallback(text,sl?.65:.9,{lang:lang,quiet:quiet}));
+      return;
+    }
+    onlineSpeakFallback(text,sl?.65:.9,{lang:lang,quiet:quiet});
+  };
+  edSpeakNatural(text,sl?.65:.9,{lang:lang},offline);
 };`;
 replaceRequired(/speak=function\(t,slow,quiet\)\s*\{[\s\S]*?\};/, overriddenSpeak, 'later speak reassignment');
 
@@ -236,13 +259,25 @@ const listeningPlayer = String.raw`function play(lines,slow){
     if(my!==tok||i>=lines.length)return;
     const text=String(lines[i][1]||'');const lang=S.accent==='UK'?'en-GB':'en-US';
     const pitch=lines[i][0]==='B'?1.35:1;
+    const voice=lines[i][0]==='B'?'male':'female';
+    const online=typeof navigator==='undefined'||navigator.onLine!==false;
+    if(online){
+      const ok=await onlineSpeakFallback(text,slow?.65:.9,{lang:lang,pitch:pitch,voice:voice,noBrowser:true,quiet:true});
+      if(!ok&&my===tok&&window.NativeTextToSpeech){
+        try{await window.NativeTextToSpeech.speak(text,slow===true,{lang:lang,rate:slow?.6:.9,pitch:pitch});}catch(e){}
+      }else if(!ok&&my===tok){
+        await onlineSpeakFallback(text,slow?.65:.9,{lang:lang,pitch:pitch,voice:voice});
+      }
+      if(my===tok)setTimeout(()=>go(i+1),250);
+      return;
+    }
     if(window.NativeTextToSpeech){
       try{await window.NativeTextToSpeech.speak(text,slow===true,{lang:lang,rate:slow?.6:.9,pitch:pitch});}
-      catch(e){await onlineSpeakFallback(text,slow?.65:.9,{lang:lang,pitch:pitch});}
+      catch(e){await onlineSpeakFallback(text,slow?.65:.9,{lang:lang,pitch:pitch,voice:voice});}
       if(my===tok)setTimeout(()=>go(i+1),180);
       return;
     }
-    await onlineSpeakFallback(text,slow?.65:.9,{lang:lang,pitch:pitch});
+    await onlineSpeakFallback(text,slow?.65:.9,{lang:lang,pitch:pitch,voice:voice});
     if(my===tok)setTimeout(()=>go(i+1),250);
   };
   go(0);
@@ -341,8 +376,10 @@ if (html.includes(noEngine)) html = html.replace(noEngine, noEngineRecovery);
 replaceRequired(
   /speak=function\(t,slow\)\{[\s\S]*?\};\nconst SR=/,
   "speak=function(t,slow){const sl=slow||S.slow,d=AUDIO[t];"
+  + "const lang=S.accent==='UK'?'en-GB':'en-US';"
+  + "edSpeakNatural(String(t||''),sl?.65:.9,{lang:lang},()=>{"
   + "if(d&&S.accent!=='UK'&&typeof playClip==='function'&&playClip(d,sl,false,t))return;"
-  + "onlineSpeakFallback(t,sl?.65:.9,{lang:S.accent==='UK'?'en-GB':'en-US'});};\nconst SR=",
+  + "onlineSpeakFallback(t,sl?.65:.9,{lang:lang});});};\nconst SR=",
   'intermediate speak override');
 // Now the first remaining identical lines are the dialogue player's own.
 if (html.includes(playFailure)) html = html.replace(playFailure, playRecovery);
@@ -371,9 +408,10 @@ html = html.replace(
 replaceRequired(
   /function sayAcc\(t,acc\)\{[\s\S]*?\n\}/,
   "function sayAcc(t,acc){const lang=acc==='UK'?'en-GB':'en-US';"
+  + "edSpeakNatural(String(t||''),S.slow?.65:.9,{lang:lang},()=>{"
   + "if(window.NativeTextToSpeech){window.NativeTextToSpeech.speak(String(t||''),!!S.slow,{lang:lang,rate:S.slow?.6:.9})"
   + ".catch(()=>onlineSpeakFallback(t,S.slow?.65:.9,{lang:lang}));return;}"
-  + "onlineSpeakFallback(t,S.slow?.65:.9,{lang:lang});}",
+  + "onlineSpeakFallback(t,S.slow?.65:.9,{lang:lang});});}",
   'pronunciation sayAcc');
 // Arabic grammar explanation voice.
 replaceRequired(
@@ -455,7 +493,7 @@ if (!html.includes('id="early-background"')) {
 const slowOld = "function speakSlow(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=S.accent==='UK'?'en-GB':'en-US';u.rate=.6;speechSynthesis.speak(u);}catch(x){toast('الصوت غير متاح');}}";
 // Slow button: reuse speak(t, true) so the embedded clip plays at slow
 // rate (device-verified silent when it went straight to native TTS).
-const slowNew = "window.speakSlow=function speakSlow(t){try{const text=String(t||'');try{document.querySelectorAll('[data-a=\"slow\"]').forEach(b=>{const o=b.innerHTML;b.textContent='🐢 جارٍ التشغيل ببطء…';setTimeout(()=>{b.innerHTML=o;},2500);});}catch(e){}const d=(typeof AN!=='undefined'&&typeof norm==='function')?AN[norm(text)]:null;if(false&&d&&S.accent!=='UK'){try{const c=ac();if(c&&c.decodeAudioData){if(c.resume)c.resume();const bin=atob(d),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);c.decodeAudioData(u.buffer,buf=>{const n=c.createBufferSource();n.buffer=buf;n.playbackRate.value=.55;n.connect(c.destination);n.start();},()=>playClip(d,true));return;}}catch(e){}playClip(d,true);return;}if(window.NativeTextToSpeech){window.NativeTextToSpeech.speak(text,true,{lang:S.accent==='UK'?'en-GB':'en-US',rate:.55}).catch(()=>onlineSpeakFallback(text,.65));return;}onlineSpeakFallback(text,.65);}catch(x){onlineSpeakFallback(t,.65);}}";
+const slowNew = "window.speakSlow=function speakSlow(t){try{const text=String(t||'');try{document.querySelectorAll('[data-a=\"slow\"]').forEach(b=>{const o=b.innerHTML;b.textContent='🐢 جارٍ التشغيل ببطء…';setTimeout(()=>{b.innerHTML=o;},2500);});}catch(e){}const d=(typeof AN!=='undefined'&&typeof norm==='function')?AN[norm(text)]:null;if(false&&d&&S.accent!=='UK'){try{const c=ac();if(c&&c.decodeAudioData){if(c.resume)c.resume();const bin=atob(d),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);c.decodeAudioData(u.buffer,buf=>{const n=c.createBufferSource();n.buffer=buf;n.playbackRate.value=.55;n.connect(c.destination);n.start();},()=>playClip(d,true));return;}}catch(e){}playClip(d,true);return;}const lang=S.accent==='UK'?'en-GB':'en-US';edSpeakNatural(text,.65,{lang:lang},()=>{if(window.NativeTextToSpeech){window.NativeTextToSpeech.speak(text,true,{lang:lang,rate:.55}).catch(()=>onlineSpeakFallback(text,.65,{lang:lang}));return;}onlineSpeakFallback(text,.65,{lang:lang});});}catch(x){onlineSpeakFallback(t,.65);}}";
 if (html.includes(slowOld)) html = html.replace(slowOld, slowNew);
 else throw new Error('Could not find exact speakSlow implementation');
 // 7) Google OAuth return on Android: Google sign-in opens in the external
