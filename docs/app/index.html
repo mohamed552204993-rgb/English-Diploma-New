@@ -14848,6 +14848,44 @@ function injectSignupField(){
 /* profile card + invites overlay */
 function fmtDate(d){if(!d)return '';try{return new Date(d).toLocaleDateString('ar',{year:'numeric',month:'long',day:'numeric'});}catch(e){return d;}}
 function inviteLink(code){return 'https://mohamed552204993-rgb.github.io/English-Diploma-New/app/?ref='+encodeURIComponent(code||'');}
+
+/* plans comparison: truthful to current implementation — all lessons are
+   accessible on both plans; Pro only widens the AI tutor daily limit.
+   Payment is not live yet, Pro days are earned via referrals. */
+function planCard(title,price,per,feats,current,pro){
+ var badge=current?'<span style="display:inline-block;background:#16a34a;color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;margin-bottom:6px">✅ خطتك الحالية</span><br>':'';
+ var lis=feats.map(function(f){return '<li style="margin:5px 0">✔️ '+f+'</li>';}).join('');
+ return '<div style="border:'+(current?'2.5px solid #16a34a':'1.5px solid rgba(128,128,128,.35)')+';border-radius:14px;padding:12px;'+(pro?'background:linear-gradient(160deg,rgba(245,158,11,.14),rgba(245,158,11,.03));':'')+'">'+badge+
+  '<b style="font-size:17px">'+title+'</b>'+
+  '<div style="margin:4px 0 8px"><b style="font-size:20px">'+price+'</b> <small>'+per+'</small></div>'+
+  '<ul style="list-style:none;padding:0;margin:0;font-size:14px;line-height:1.55">'+lis+'</ul></div>';
+}
+function plansHtml(pro,known){
+ var free=planCard('الخطة المجانية','0 ريال','للأبد',[
+  'كل الدروس والمستويات من A1 إلى C2 متاحة',
+  'دروس الاستماع والنطق بالميكروفون والصوتيات',
+  'المدرس الذكي: 10 رسائل يومياً',
+  'حفظ تقدمك ومزامنته بين أجهزتك عند تسجيل الدخول',
+  'كود دعوة خاص بك: كل صديق يسجل بكودك تكسب أنت وهو 7 أيام احترافية مجاناً'
+ ],known&&!pro,false);
+ var proC=planCard('⭐ الخطة الاحترافية','20 ريالاً','شهرياً',[
+  'كل مزايا الخطة المجانية، وكل الدروس تبقى متاحة',
+  'المدرس الذكي: 100 رسالة يومياً (10 أضعاف المجانية)',
+  'حفظ تقدمك ومزامنته بين أجهزتك',
+  'أيام الدعوات المجانية تتراكم فوق اشتراكك ولا تضيع',
+  'الدفع الشهري قريباً — وحالياً تقدر تكسب الاحترافية مجاناً بدعوة أصدقائك'
+ ],known&&pro,true);
+ return '<div class="edPlans" style="margin-top:14px"><h3 style="margin:0 0 8px">خطط الاشتراك</h3>'+
+  '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">'+free+proC+'</div></div>';
+}
+function addPlans(st){
+ var card=document.getElementById('edSubCard');if(!card||card.querySelector('.edPlans'))return;
+ var pro,known;
+ if(st){pro=!!(st.subscription&&st.subscription.is_pro);known=true;}
+ else{var t=card.textContent||'';pro=t.indexOf('الخطة الاحترافية')>=0;known=pro||t.indexOf('الخطة المجانية')>=0;}
+ var d=document.createElement('div');d.innerHTML=plansHtml(pro,known);
+ card.appendChild(d.firstChild);
+}
 function cardHtml(st){
  if(!st&&sess())return '<div class="card" id="edSubCard"><b>الاشتراك والدعوات</b>'+
   '<p style="margin:6px 0">تعذّر تحميل خطتك وكود دعوتك الآن. حاول مرة أخرى.'+(lastStatusError?' <small dir="ltr">('+esc(lastStatusError)+')</small>':'')+'</p>'+
@@ -14864,7 +14902,7 @@ function cardHtml(st){
 async function refreshCard(){
  var card=document.getElementById('edSubCard');if(!card)return;
  var st=sess()?await getStatus(false):null;
- card.outerHTML=cardHtml(st);bindCard();
+ card.outerHTML=cardHtml(st);bindCard();addPlans(st);
 }
 function bindCard(){var b=document.getElementById('edInviteBtn');if(b)b.addEventListener('click',openInvites);var r=document.getElementById('edRetryBtn');if(r)r.addEventListener('click',function(){statusCache=null;refreshCard();});}
 function injectCard(){
@@ -14873,7 +14911,7 @@ function injectCard(){
  if(!page.querySelector('[data-act^="theme:"]'))return; /* profile page only */
  var head=page.querySelector('.dsh');if(!head)return;
  var div=document.createElement('div');div.innerHTML=cardHtml(statusCache);
- head.parentNode.insertBefore(div.firstChild,head.nextSibling);bindCard();
+ head.parentNode.insertBefore(div.firstChild,head.nextSibling);bindCard();addPlans(statusCache);
  if(sess())refreshCard();
 }
 function manualHtml(st){
@@ -14922,7 +14960,7 @@ async function openInvites(){
   '<br>دعوات ناجحة: '+ok+' · قيد الانتظار: '+pend+' · مرفوضة: '+rej+
   '<br>إجمالي الأيام المجانية المكتسبة: '+days+' يوماً'+
   '<br>المدرس الذكي اليوم: '+(st.ai_used_today||0)+' / '+(st.ai_daily_limit||10)+' رسالة</p>'+
-  manualHtml(st)+
+  plansHtml(!!sub.is_pro,true)+manualHtml(st)+
   '<h3>سجل الدعوات</h3><ul>'+hist+'</ul>';
  function copy(txt,msg){try{navigator.clipboard.writeText(txt).then(function(){toast2(msg);});}catch(e){toast2(txt);}}
  body.querySelector('#edCopyCode').addEventListener('click',function(){copy(code,'تم نسخ الكود ✅');});
