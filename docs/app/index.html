@@ -5557,55 +5557,26 @@ function speak(t){
   fallback();
 }
 function edPlayOnlineChunk(text,lang,rate,token){
-  return new Promise(async resolve=>{
-    const url=edTtsUrl(text,lang,rate); const directUrl=edTtsDirectUrl(text,lang);
-    let src=url,objectUrl=null;
-    // Fetch first so HTTP failures are detectable. Google TTS rejects
-    // requests carrying this site's Referer, so suppress it explicitly.
-    try{
-      const ctl=(typeof AbortController!=='undefined')?new AbortController():null;
-      const timer=ctl?setTimeout(()=>{try{ctl.abort();}catch(e){}},9000):0;
-      const res=await fetch(url,{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'force-cache',signal:ctl?ctl.signal:undefined});
-      if(timer)clearTimeout(timer);
-      if(!res.ok)throw new Error('tts '+res.status);
-      const blob=await res.blob();
-      if(!blob||blob.size<100)throw new Error('tts empty');
-      objectUrl=URL.createObjectURL(blob);
-      src=objectUrl;
-    }catch(e){
-      // Proxy failed: try direct Google TTS fetch (no Referer), then media.
-      try{
-        const res2=await fetch(directUrl,{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'force-cache'});
-        if(!res2.ok)throw new Error('tts '+res2.status);
-        const blob2=await res2.blob();
-        if(!blob2||blob2.size<100)throw new Error('tts empty');
-        objectUrl=URL.createObjectURL(blob2); src=objectUrl;
-      }catch(e2){ src=directUrl; }
-    }
-    if(token!==window.__edAudioToken){if(objectUrl)URL.revokeObjectURL(objectUrl);resolve(false);return;}
+  return new Promise(resolve=>{
+    const proxyUrl=edTtsUrl(text,lang,rate), directUrl=edTtsDirectUrl(text,lang);
     const audio=new Audio();
-    let settled=false;
-    const done=ok=>{
-      if(settled)return;
-      settled=true;
-      clearTimeout(limit);
-      if(objectUrl)setTimeout(()=>{try{URL.revokeObjectURL(objectUrl);}catch(e){}},1000);
-      resolve(!!ok);
-    };
+    let settled=false,triedDirect=false;
+    const done=ok=>{if(settled)return;settled=true;clearTimeout(limit);resolve(!!ok);};
     const limit=setTimeout(()=>done(false),Math.max(15000,text.length*220/Math.max(rate||.85,.4)));
     audio.__edStop=()=>done(false);
-    try{audio.setAttribute('referrerpolicy','no-referrer');}catch(e){}
-    try{audio.referrerPolicy='no-referrer';}catch(e){}
-    audio.preload='auto';
-    audio.playbackRate=rate||.85;
-    audio.onerror=()=>done(false);
+    try{audio.setAttribute('referrerpolicy','no-referrer');audio.referrerPolicy='no-referrer';}catch(e){}
+    audio.preload='auto';audio.playbackRate=rate||.85;
     audio.onended=()=>done(true);
+    audio.onerror=()=>{
+      if(!triedDirect&&token===window.__edAudioToken){triedDirect=true;audio.src=directUrl;const q=audio.play();if(q&&q.catch)q.catch(()=>done(false));return;}
+      done(false);
+    };
     CUR=audio;
-    audio.src=src;
-    try{
-      const p=audio.play();
-      if(p&&typeof p.catch==='function')p.catch(()=>done(false));
-    }catch(e){done(false);}
+    // Start media synchronously in the tap handler. Fetching a Blob first
+    // loses transient user activation on Safari/Android WebView, so play()
+    // was rejected even though the TTS function returned HTTP 200.
+    audio.src=proxyUrl;
+    try{const q=audio.play();if(q&&q.catch)q.catch(()=>audio.onerror());}catch(e){audio.onerror();}
   });
 }
 async function onlineSpeakFallback(t, rate, opts) {
