@@ -12536,17 +12536,47 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 var CERT_VERIFY='https://mohamed552204993-rgb.github.io/English-Diploma-New/verify.html';
 function certScore(lv){var v=(S.exams&&S.exams['L'+lv]);if(v==null)return null;v=+v;if(v<=1)v=Math.round(v*100);return Math.max(0,Math.min(100,Math.round(v)));}
 function certSess(){try{var s=JSON.parse(localStorage.getItem('dipl-en-sess'));return s&&s.access_token?s:null;}catch(e){return null;}}
-async function certIssueDb(lv,name,score){
+function certNormRow(j,lv,name,score){
+  var row=Array.isArray(j)?j[0]:j;
+  if(!row||typeof row!=='object')return null;
+  if(row.ok===false)return null;
+  var c=row.certificate||row.cert||row.data||row;
+  var no=c.cert_no||c.certificate_no||c.code||c.cert_code||c.number||row.cert_no||row.code;
+  if(!no)return null;
+  return {cert_no:String(no),student_name:c.student_name||c.name||name,level:c.level||lv,
+    score:(c.score!=null?c.score:score),status:c.status||'valid',
+    issued_at:c.issued_at||c.issue_date||c.created_at||new Date().toISOString()};
+}
+async function certRpc(fn,body,retried){
   var s=certSess(),cfg=window.SUPABASE_CONFIG||{};
   if(!s||!cfg.url)return null;
   try{
-    var r=await fetch(cfg.url.replace(/\/$/,'')+'/rest/v1/rpc/ed_issue_certificate',{
+    var r=await fetch(cfg.url.replace(/\/$/,'')+'/rest/v1/rpc/'+fn,{
       method:'POST',headers:{'Content-Type':'application/json','apikey':cfg.key,'Authorization':'Bearer '+s.access_token},
-      body:JSON.stringify({p_level:lv,p_name:name,p_score:score})});
+      body:JSON.stringify(body)});
+    if(r.status===401&&!retried&&s.refresh_token){
+      var rr=await fetch(cfg.url.replace(/\/$/,'')+'/auth/v1/token?grant_type=refresh_token',{
+        method:'POST',headers:{'Content-Type':'application/json','apikey':cfg.key},
+        body:JSON.stringify({refresh_token:s.refresh_token})});
+      if(rr.ok){var jj=await rr.json();
+        if(jj.access_token){try{localStorage.setItem('dipl-en-sess',JSON.stringify({access_token:jj.access_token,refresh_token:jj.refresh_token||s.refresh_token}));}catch(_){}
+          return certRpc(fn,body,true);}}
+    }
     if(!r.ok)return null;
-    var j=await r.json();var row=Array.isArray(j)?j[0]:j;
-    return row&&row.cert_no?row:null;
+    return await r.json();
   }catch(e){return null;}
+}
+async function certIssueDb(lv,name,score){
+  /* Live DB alignment (verified 2026-12-24): project has
+     issue_certificate(p_level_order int) / verify_certificate(p_code),
+     while migration 20261224 adds ed_issue_certificate/ed_verify_certificate.
+     Try ed_* first, fall back to the live names so an eligible local
+     certificate is registered in DB on opening the certificates page. */
+  var row=certNormRow(await certRpc('ed_issue_certificate',{p_level:lv,p_name:name,p_score:score}),lv,name,score);
+  if(row)return row;
+  var order={A1:1,A2:2,B1:3,B2:4,C1:5,C2:6,DIPLOMA:7}[lv];
+  if(!order)return null;
+  return certNormRow(await certRpc('issue_certificate',{p_level_order:order}),lv,name,score);
 }
 var _qrLib=null;
 function loadQrLib(){
