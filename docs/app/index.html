@@ -15746,6 +15746,7 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
   var nativeReady = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform() && plugin);
   if (!nativeReady) return; // web: in-app reminder only, stated honestly in the UI
   var IDS = [7001, 7002, 7003, 7004, 7005, 7006, 7007];
+  var CHANNEL = 'ed-reminders-v2';
   function settings() {
     try {
       var s = JSON.parse(localStorage.getItem('dipl-en-v1') || '{}');
@@ -15777,6 +15778,32 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
         perm = await plugin.requestPermissions().catch(function () { return { display: 'denied' }; });
         if (perm.display !== 'granted') { lastSig = ''; return; }
       }
+      // Exact-alarm access (Android 12+): without it the reminder is
+      // deferred and only appears after opening the app. Ask via the
+      // system settings screen when the student enables the reminder.
+      try {
+        if (plugin.checkExactNotificationSetting) {
+          var exact = await plugin.checkExactNotificationSetting();
+          if (exact && exact.exact_alarm !== 'granted' && askPermission &&
+              plugin.changeExactNotificationSetting) {
+            try { if (typeof toast === 'function') toast(r.lang === 'en'
+              ? 'Allow exact alarms so the reminder arrives on time'
+              : 'اسمح بالمنبهات الدقيقة عشان يصلك التذكير في وقته'); } catch (e) {}
+            await plugin.changeExactNotificationSetting().catch(function () {});
+          }
+        }
+      } catch (e) {}
+      // High-importance channel with the correct-answer tone. New id:
+      // channel sound/importance cannot change after first creation.
+      try {
+        if (plugin.createChannel) await plugin.createChannel({
+          id: CHANNEL,
+          name: r.lang === 'en' ? 'Study reminder' : 'تذكير المذاكرة',
+          description: r.lang === 'en' ? 'Daily study reminder' : 'تذكير المذاكرة اليومي',
+          importance: 5, visibility: 1, vibration: true,
+          sound: 'ed_correct.wav'
+        });
+      } catch (e) {}
       var hm = r.time.split(':'), hour = +hm[0], minute = +hm[1];
       var title = r.lang === 'en' ? 'Time to study' : 'وقت المذاكرة';
       var body = r.lang === 'en' ? 'Your daily goal is waiting in English Diploma.'
@@ -15786,7 +15813,8 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)refr
         var at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, hour, minute, 0);
         if (at <= now) continue;
         if (i === 0 && goalMet()) continue; // today's goal already reached
-        list.push({ id: IDS[i], title: title, body: body,
+        list.push({ id: IDS[i], title: title, body: body, channelId: CHANNEL,
+                    sound: 'ed_correct.wav',
                     schedule: { at: at, allowWhileIdle: true },
                     extra: { route: 'learn' } });
       }
