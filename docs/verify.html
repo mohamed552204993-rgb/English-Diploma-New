@@ -30,21 +30,19 @@ function go(no){
     var c=row.certificate||row.cert||row.data||row;
     var no=c.cert_no||c.certificate_no||c.code||c.cert_code||c.number;
     if(!no)return null;
-    return {cert_no:no,student_name:c.student_name||c.name||'',level:c.level||'',
-      score:(c.score!=null?c.score:null),status:c.status||(row.ok?'valid':''),
+    return {cert_no:no,code:no,student_name:c.student_name||c.name||'',level:c.level||'',
+      course:c.course||'',score:(c.score!=null?c.score:null),
+      status:c.status||(row.ok?'valid':''),
       issued_at:c.issued_at||c.issue_date||c.created_at||''};
   }
-  /* Live DB: ed_verify(p_code); fallback verify_certificate(p_code) */
-  rpc('ed_verify',{p_code:no}).then(function(j){
-    var c=norm(j);
-    if(c)return c;
-    return rpc('verify_certificate',{p_code:no}).then(norm);
-  }).then(function(c){
+  /* Actual live DB: ed_verify_certificate(p_code) */
+  rpc('ed_verify_certificate',{p_code:no}).then(norm).then(function(c){
     if(!c){out.innerHTML='<p class="bad">❌ شهادة غير موجودة</p>';return;}
     var valid=(c.status==='valid'||c.status==='active'||c.status==='');
     out.innerHTML='<p class="'+(valid?'ok':'bad')+'">'+(valid?'✅ شهادة صحيحة وسارية':'❌ شهادة ملغاة')+'</p>'+
     '<table><tr><td>الاسم</td><td><b>'+esc(c.student_name)+'</b></td></tr>'+
     '<tr><td>المستوى</td><td dir="ltr"><b>'+esc(c.level)+'</b></td></tr>'+
+    (c.course?'<tr><td>الدورة</td><td><b>'+esc(c.course)+'</b></td></tr>':'')+
     (c.score!=null?'<tr><td>الدرجة</td><td><b>'+esc(c.score)+'%</b></td></tr>':'')+
     '<tr><td>رقم الشهادة</td><td dir="ltr"><b>'+esc(c.cert_no)+'</b></td></tr>'+
     '<tr><td>تاريخ الإصدار</td><td>'+esc(String(c.issued_at).slice(0,10))+'</td></tr></table>';

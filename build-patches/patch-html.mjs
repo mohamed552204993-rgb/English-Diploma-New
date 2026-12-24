@@ -613,7 +613,8 @@ function certNormRow(j,lv,name,score){
   var c=row.certificate||row.cert||row.data||row;
   var no=c.cert_no||c.certificate_no||c.code||c.cert_code||c.number||row.cert_no||row.code;
   if(!no)return null;
-  return {cert_no:String(no),student_name:c.student_name||c.name||name,level:c.level||lv,
+  return {cert_no:String(no),code:String(no),student_name:c.student_name||c.name||name,level:c.level||lv,
+    course:c.course||'English Diploma',
     score:(c.score!=null?c.score:score),status:c.status||'valid',
     issued_at:c.issued_at||c.issue_date||c.created_at||new Date().toISOString()};
 }
@@ -637,16 +638,11 @@ async function certRpc(fn,body,retried){
   }catch(e){return null;}
 }
 async function certIssueDb(lv,name,score){
-  /* Live DB alignment (verified 2026-12-24): project has
-     issue_certificate(p_level_order int) / verify_certificate(p_code),
-     while migration 20261224 adds ed_issue_certificate(p_student_name,p_level,p_course)/ed_verify(p_code).
-     Try ed_* first, fall back to the live names so an eligible local
-     certificate is registered in DB on opening the certificates page. */
-  var row=certNormRow(await certRpc('ed_issue_certificate',{p_student_name:name,p_level:lv,p_course:'English Diploma'}),lv,name,score);
-  if(row)return row;
-  var order={A1:1,A2:2,B1:3,B2:4,C1:5,C2:6,DIPLOMA:7}[lv];
-  if(!order)return null;
-  return certNormRow(await certRpc('issue_certificate',{p_level_order:order}),lv,name,score);
+  /* Actual live DB (verified 2026-12-24): ed_issue_certificate(p_course,p_level)
+     returns code/student_name/level/course/issued_at and returns the existing
+     certificate for the same owner+level+course instead of issuing a duplicate.
+     Student name/score are not RPC arguments; score stays local for display. */
+  return certNormRow(await certRpc('ed_issue_certificate',{p_course:'English Diploma',p_level:lv}),lv,name,score);
 }
 var _qrLib=null;
 function loadQrLib(){
