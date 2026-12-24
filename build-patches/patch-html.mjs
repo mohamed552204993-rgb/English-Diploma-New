@@ -27,7 +27,35 @@ function replaceRequired(pattern, replacement, label) {
 }
 
 // 1) Keep the embedded MP3 clips, but reliably fall back when a clip cannot play.
-const speakReplacement = String.raw`function speak(t){
+const speakReplacement = String.raw`function edStopAudio(){
+  window.__edAudioToken=(window.__edAudioToken||0)+1;
+  try{if(CUR&&CUR.__edStop)CUR.__edStop();}catch(e){}
+  try{if(CUR)CUR.pause();}catch(e){}
+  try{if('speechSynthesis' in window)window.speechSynthesis.cancel();}catch(e){}
+  return window.__edAudioToken;
+}
+function edTtsChunks(text){
+  const clean=String(text||'').replace(/\s+/g,' ').trim();
+  if(!clean)return [];
+  const parts=clean.match(/[^.!?؟]+[.!?؟]*/g)||[clean];
+  const chunks=[];
+  for(const part of parts){
+    let rest=part.trim();
+    while(rest.length>170){
+      let cut=rest.lastIndexOf(' ',170);
+      if(cut<60)cut=170;
+      chunks.push(rest.slice(0,cut).trim());
+      rest=rest.slice(cut).trim();
+    }
+    if(rest)chunks.push(rest);
+  }
+  return chunks.filter(Boolean);
+}
+function edTtsUrl(text,lang){
+  return 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl='+
+    encodeURIComponent(lang)+'&q='+encodeURIComponent(text);
+}
+function speak(t){
   const fallback = () => {
     try {
       if (window.NativeTextToSpeech) {
@@ -37,9 +65,9 @@ const speakReplacement = String.raw`function speak(t){
         return;
       }
     } catch (e) {}
-    browserSpeakFallback(t);
+    onlineSpeakFallback(t);
   };
-  try { if (CUR) CUR.pause(); } catch (e) {}
+  edStopAudio();
   const clip = (typeof AUDIO !== 'undefined' && AUDIO) ? AUDIO[t] : null;
   if (clip) {
     let usedFallback = false;
@@ -57,59 +85,112 @@ const speakReplacement = String.raw`function speak(t){
   }
   fallback();
 }
-function onlineSpeakFallback(t, rate) {
-  const text = String(t || '').trim();
-  if (!text) return;
-  try {
-    if (CUR) { try { CUR.pause(); } catch (e) {} }
-    const lang = (typeof S !== 'undefined' && S.accent === 'UK') ? 'en-GB' : 'en-US';
-    const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + lang + '&q=' + encodeURIComponent(text);
-    const audio = new Audio();
-    // Google TTS returns 404 when the request carries our site as Referer
-    // (verified 2026-12-24); suppress it so the online voice fallback works on web.
-    try { audio.referrerPolicy = 'no-referrer'; } catch (e) {}
-    audio.src = url;
-    audio.preload = 'auto';
-    audio.playbackRate = rate || .85;
-    let settled = false;
-    const fail = () => {
-      if (settled) return;
-      settled = true;
-      browserSpeakFallbackLastResort(text);
+function edPlayOnlineChunk(text,lang,rate,token){
+  return new Promise(async resolve=>{
+    const url=edTtsUrl(text,lang);
+    let src=url,objectUrl=null;
+    // Fetch first so HTTP failures are detectable. Google TTS rejects
+    // requests carrying this site's Referer, so suppress it explicitly.
+    try{
+      const ctl=(typeof AbortController!=='undefined')?new AbortController():null;
+      const timer=ctl?setTimeout(()=>{try{ctl.abort();}catch(e){}},9000):0;
+      const res=await fetch(url,{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'force-cache',signal:ctl?ctl.signal:undefined});
+      if(timer)clearTimeout(timer);
+      if(!res.ok)throw new Error('tts '+res.status);
+      const blob=await res.blob();
+      if(!blob||blob.size<100)throw new Error('tts empty');
+      objectUrl=URL.createObjectURL(blob);
+      src=objectUrl;
+    }catch(e){
+      // CORS/network failure: direct media playback below is the next path,
+      // also with no Referer. It does not need CORS to play.
+      src=url;
+    }
+    if(token!==window.__edAudioToken){if(objectUrl)URL.revokeObjectURL(objectUrl);resolve(false);return;}
+    const audio=new Audio();
+    let settled=false;
+    const done=ok=>{
+      if(settled)return;
+      settled=true;
+      clearTimeout(limit);
+      if(objectUrl)setTimeout(()=>{try{URL.revokeObjectURL(objectUrl);}catch(e){}},1000);
+      resolve(!!ok);
     };
-    audio.onerror = fail;
-    CUR = audio;
-    const p = audio.play();
-    if (p && typeof p.catch === 'function') p.catch(fail);
-    audio.onended = () => { settled = true; };
-  } catch (e) { browserSpeakFallbackLastResort(text); }
+    const limit=setTimeout(()=>done(false),Math.max(15000,text.length*220/Math.max(rate||.85,.4)));
+    audio.__edStop=()=>done(false);
+    try{audio.setAttribute('referrerpolicy','no-referrer');}catch(e){}
+    try{audio.referrerPolicy='no-referrer';}catch(e){}
+    audio.preload='auto';
+    audio.playbackRate=rate||.85;
+    audio.onerror=()=>done(false);
+    audio.onended=()=>done(true);
+    CUR=audio;
+    audio.src=src;
+    try{
+      const p=audio.play();
+      if(p&&typeof p.catch==='function')p.catch(()=>done(false));
+    }catch(e){done(false);}
+  });
 }
-function browserSpeakFallbackLastResort(t) {
-  try {
-    if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) {
-      toast('تعذر الاتصال بخدمة الصوت؛ تحقق من الإنترنت');
-      return;
+async function onlineSpeakFallback(t, rate, opts) {
+  const text = String(t || '').trim();
+  if (!text) return false;
+  opts=opts||{};
+  const token=edStopAudio();
+  const lang=opts.lang||((typeof S !== 'undefined' && S.accent === 'UK') ? 'en-GB' : 'en-US');
+  const chunks=edTtsChunks(text);
+  let any=false;
+  for(const chunk of chunks){
+    if(token!==window.__edAudioToken)return any;
+    let ok=await edPlayOnlineChunk(chunk,lang,rate||.85,token);
+    if(!ok&&token===window.__edAudioToken){
+      ok=await browserSpeakFallbackLastResort(chunk,rate||.85,lang,opts.pitch);
     }
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(String(t || ''));
-    u.lang = (typeof S !== 'undefined' && S.accent === 'UK') ? 'en-GB' : 'en-US';
-    u.rate = .85;
-    window.speechSynthesis.speak(u);
-  } catch (e) { toast('تعذر تشغيل الصوت؛ تحقق من الإنترنت وإعدادات الصوت'); }
+    any=any||ok;
+    if(!ok)break;
+  }
+  if(!any&&token===window.__edAudioToken&&!opts.quiet){
+    try{toast('تعذر الاتصال بخدمة الصوت؛ تحقق من الإنترنت وإعدادات الصوت');}catch(e){}
+  }
+  return any;
 }
-function browserSpeakFallback(t) {
-  try {
-    if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) {
-      onlineSpeakFallback(t);
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(String(t || ''));
-    utterance.lang = (typeof S !== 'undefined' && S.accent === 'UK') ? 'en-GB' : 'en-US';
-    utterance.rate = .85;
-    try { if (typeof VOICE !== 'undefined' && VOICE) utterance.voice = VOICE; } catch (e) {}
-    window.speechSynthesis.speak(utterance);
-  } catch (e) { toast('تعذر تشغيل الصوت على هذا الجهاز'); }
+function browserSpeakFallbackLastResort(t,rate,lang,pitch) {
+  return new Promise(resolve=>{
+    let settled=false;
+    const done=ok=>{if(!settled){settled=true;clearTimeout(startTimer);clearTimeout(endTimer);resolve(!!ok);}};
+    let startTimer=0,endTimer=0;
+    try {
+      if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) { done(false); return; }
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(String(t || ''));
+      u.lang = lang || ((typeof S !== 'undefined' && S.accent === 'UK') ? 'en-GB' : 'en-US');
+      u.rate = rate || .85;
+      if(pitch)u.pitch=pitch;
+      try{
+        const vs=window.speechSynthesis.getVoices()||[];
+        const want=u.lang.toLowerCase();
+        u.voice=vs.find(v=>String(v.lang||'').replace('_','-').toLowerCase()===want)||
+          vs.find(v=>String(v.lang||'').replace('_','-').toLowerCase().indexOf(want.slice(0,2))===0)||null;
+      }catch(e){}
+      let started=false;
+      u.onstart=()=>{started=true;clearTimeout(startTimer);};
+      u.onend=()=>done(true);
+      u.onerror=()=>done(false);
+      // Some browsers expose speechSynthesis but silently never start
+      // (no usable voice). Do not leave listening questions hanging.
+      startTimer=setTimeout(()=>{
+        if(!started){try{window.speechSynthesis.cancel();}catch(e){}done(false);}
+      },1800);
+      endTimer=setTimeout(()=>{
+        try{window.speechSynthesis.cancel();}catch(e){}
+        done(started);
+      },Math.max(8000,String(t||'').length*180/Math.max(u.rate,.4)));
+      window.speechSynthesis.speak(u);
+    } catch (e) { done(false); }
+  });
+}
+function browserSpeakFallback(t,rate,opts) {
+  return onlineSpeakFallback(t,rate,opts);
 }
 function beep()`;
 replaceRequired(/function speak\(t\)\s*\{[\s\S]*?\n\}\nfunction beep\(\)/, speakReplacement, 'original speak(t) function');
@@ -119,29 +200,23 @@ replaceRequired(/function speak\(t\)\s*\{[\s\S]*?\n\}\nfunction beep\(\)/, speak
 // the native bridge installed above. Keep working embedded clips, then use native TTS.
 const overriddenSpeak = String.raw`speak=function(t,slow,quiet){
   const sl=slow===true||S.slow;
-  try{if('speechSynthesis' in window)speechSynthesis.cancel();}catch(x){}
+  edStopAudio();
   const d=AN[norm(t)];
-  if(d&&S.accent!=='UK'&&playClip(d,sl,quiet))return;
+  if(d&&S.accent!=='UK'&&playClip(d,sl,quiet,t))return;
   const text=String(t||'').trim();
   if(!text)return;
   const lang=S.accent==='UK'?'en-GB':'en-US';
   if(window.NativeTextToSpeech){
     window.NativeTextToSpeech.speak(text,sl,{lang:lang,rate:sl?.6:.9})
-      .catch(()=>onlineSpeakFallback(text));
+      .catch(()=>onlineSpeakFallback(text,sl?.65:.9,{lang:lang,quiet:quiet}));
     return;
   }
-  if('speechSynthesis' in window&&window.SpeechSynthesisUtterance){
-    try{
-      const u=new SpeechSynthesisUtterance(text);u.lang=lang;u.rate=sl?.6:.9;
-      const v=voiceFor();if(v)u.voice=v;speechSynthesis.speak(u);return;
-    }catch(x){}
-  }
-  onlineSpeakFallback(text);
+  onlineSpeakFallback(text,sl?.65:.9,{lang:lang,quiet:quiet});
 };`;
 replaceRequired(/speak=function\(t,slow,quiet\)\s*\{[\s\S]*?\};/, overriddenSpeak, 'later speak reassignment');
 
 const stopListening = "function stopL(){tok++;try{speechSynthesis.cancel();}catch(x){}}";
-const stopListeningFixed = "function stopL(){tok++;try{speechSynthesis.cancel();}catch(x){}try{if(window.NativeTextToSpeech)window.NativeTextToSpeech.stop();}catch(x){}}";
+const stopListeningFixed = "function stopL(){tok++;try{if(typeof edStopAudio==='function')edStopAudio();}catch(x){}try{speechSynthesis.cancel();}catch(x){}try{if(window.NativeTextToSpeech)window.NativeTextToSpeech.stop();}catch(x){}}";
 if (html.includes(stopListening)) html = html.replace(stopListening, stopListeningFixed);
 
 const listeningPlayer = String.raw`function play(lines,slow){
@@ -152,19 +227,12 @@ const listeningPlayer = String.raw`function play(lines,slow){
     const pitch=lines[i][0]==='B'?1.35:1;
     if(window.NativeTextToSpeech){
       try{await window.NativeTextToSpeech.speak(text,slow===true,{lang:lang,rate:slow?.6:.9,pitch:pitch});}
-      catch(e){onlineSpeakFallback(text);await new Promise(resolve=>setTimeout(resolve,Math.max(1200,text.length*75)));}
+      catch(e){await onlineSpeakFallback(text,slow?.65:.9,{lang:lang,pitch:pitch});}
       if(my===tok)setTimeout(()=>go(i+1),180);
       return;
     }
-    if('speechSynthesis' in window&&window.SpeechSynthesisUtterance){
-      const u=new SpeechSynthesisUtterance(text);u.lang=lang;u.rate=slow?.6:.9;u.pitch=pitch;
-      try{const vs=speechSynthesis.getVoices(),w=u.lang.toLowerCase();const v=vs.find(x=>x.lang.replace('_','-').toLowerCase()===w);if(v)u.voice=v;}catch(x){}
-      u.onend=()=>{if(my===tok)setTimeout(()=>go(i+1),250);};
-      u.onerror=()=>{if(my===tok){onlineSpeakFallback(text);setTimeout(()=>go(i+1),Math.max(1200,text.length*75));}};
-      speechSynthesis.speak(u);return;
-    }
-    onlineSpeakFallback(text);
-    if(my===tok)setTimeout(()=>go(i+1),Math.max(1200,text.length*75));
+    await onlineSpeakFallback(text,slow?.65:.9,{lang:lang,pitch:pitch});
+    if(my===tok)setTimeout(()=>go(i+1),250);
   };
   go(0);
 }`;
@@ -255,6 +323,63 @@ if (html.includes(playFailure)) html = html.replace(playFailure, playRecovery);
 const noEngine = "if(!('speechSynthesis' in window)){toast('الصوت غير متاح على جهازك');return;}";
 const noEngineRecovery = "if(!('speechSynthesis' in window)){onlineSpeakFallback(spoken);fallback(total/(14*(slow?.6:.9))*1000);return;}";
 if (html.includes(noEngine)) html = html.replace(noEngine, noEngineRecovery);
+// Intermediate speak() override (later overwritten, but keep it consistent
+// so no reachable definition can strand listening on silent speechSynthesis).
+// Regex (not exact string): the dialogue-player string replacements above
+// hit this definition first, because its toast/no-engine lines are identical.
+replaceRequired(
+  /speak=function\(t,slow\)\{[\s\S]*?\};\nconst SR=/,
+  "speak=function(t,slow){const sl=slow||S.slow,d=AUDIO[t];"
+  + "if(d&&S.accent!=='UK'&&typeof playClip==='function'&&playClip(d,sl,false,t))return;"
+  + "onlineSpeakFallback(t,sl?.65:.9,{lang:S.accent==='UK'?'en-GB':'en-US'});};\nconst SR=",
+  'intermediate speak override');
+// Now the first remaining identical lines are the dialogue player's own.
+if (html.includes(playFailure)) html = html.replace(playFailure, playRecovery);
+if (html.includes(noEngine)) html = html.replace(noEngine, noEngineRecovery);
+// 6b) Every remaining speech path must reach the same online fallback.
+// Several original helpers used speechSynthesis only; on browsers with no
+// usable voice that fails silently, so listening questions stayed mute even
+// though the online voice existed. Route them all through
+// onlineSpeakFallback (fetch-blob/direct audio, no Referer, chunked), which
+// itself falls back to speechSynthesis with a no-start watchdog.
+// Embedded-clip player: async play() failure now falls back with the text.
+html = html.replace('playClip=function(d,sl,quiet){', 'playClip=function(d,sl,quiet,text){');
+html = html.replace(
+  "if(pr&&pr.catch)pr.catch(()=>{if(!quiet)toast('تعذر تشغيل الصوت. تأكد أن الجهاز ليس في الوضع الصامت.');});return true;",
+  "if(pr&&pr.catch)pr.catch(()=>{if(text)onlineSpeakFallback(text,sl?.65:.9,{quiet:quiet});else if(!quiet)toast('تعذر تشغيل الصوت. تأكد أن الجهاز ليس في الوضع الصامت.');});return true;");
+// Dialogue player: speechSynthesis error/no-start now tries the online voice.
+html = html.replace(
+  'ut.onend=ut.onerror=()=>{clearInterval(timer);clearHL();};',
+  'ut.onend=()=>{clearInterval(timer);clearHL();};'
+  + 'ut.onerror=()=>{clearInterval(timer);clearHL();onlineSpeakFallback(spoken,slow?.65:.9);fallback(total/(14*(slow?.6:.9))*1000);};'
+  + 'setTimeout(()=>{if(cur&&cur.u===u&&!ut.__started){try{speechSynthesis.cancel();}catch(x){}clearInterval(timer);clearHL();onlineSpeakFallback(spoken,slow?.65:.9);fallback(total/(14*(slow?.6:.9))*1000);}},2000);');
+html = html.replace(
+  'ut.onstart=()=>{setTimeout(()=>{if(!gotBoundary&&cur&&cur.u===u)fallback(total/(14*ut.rate)*1000);},500);};',
+  'ut.onstart=()=>{ut.__started=true;setTimeout(()=>{if(!gotBoundary&&cur&&cur.u===u)fallback(total/(14*ut.rate)*1000);},500);};');
+// Pronunciation studio US/UK buttons.
+replaceRequired(
+  /function sayAcc\(t,acc\)\{[\s\S]*?\n\}/,
+  "function sayAcc(t,acc){const lang=acc==='UK'?'en-GB':'en-US';"
+  + "if(window.NativeTextToSpeech){window.NativeTextToSpeech.speak(String(t||''),!!S.slow,{lang:lang,rate:S.slow?.6:.9})"
+  + ".catch(()=>onlineSpeakFallback(t,S.slow?.65:.9,{lang:lang}));return;}"
+  + "onlineSpeakFallback(t,S.slow?.65:.9,{lang:lang});}",
+  'pronunciation sayAcc');
+// Arabic grammar explanation voice.
+replaceRequired(
+  /function speakArabic\(text\)\{[\s\S]*?\n\}/,
+  "function speakArabic(text){const t=String(text||'').trim();if(!t)return;"
+  + "onlineSpeakFallback(t,.88,{lang:'ar-SA'});}",
+  'Arabic explanation speakArabic');
+// AI tutor listen button, daily challenge, foundations helper.
+html = html.replace(
+  "b.onclick=function(){try{speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(j.reply);u.lang='en-US';speechSynthesis.speak(u);}catch(_){}};",
+  "b.onclick=function(){if(typeof onlineSpeakFallback==='function')onlineSpeakFallback(j.reply,.9,{lang:'en-US'});else if(typeof speak==='function')speak(j.reply);};");
+html = html.replace(
+  "const play=s=>{try{if(typeof window.speak==='function')window.speak(s);else if(window.speechSynthesis){window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(s);u.lang='en-US';window.speechSynthesis.speak(u);}}catch(e){}};",
+  "const play=s=>{try{if(typeof window.speak==='function')window.speak(s);else if(typeof onlineSpeakFallback==='function')onlineSpeakFallback(s,.9,{lang:'en-US'});}catch(e){}};");
+html = html.replace(
+  "function say(t,slow){try{if(typeof speak==='function')speak(t,slow);else if(window.speechSynthesis){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=slow?.6:.85;speechSynthesis.speak(u);}}catch(e){}}",
+  "function say(t,slow){try{if(typeof speak==='function')speak(t,slow);else if(typeof onlineSpeakFallback==='function')onlineSpeakFallback(t,slow?.65:.9,{lang:'en-US'});}catch(e){}}");
 html = html.replace('</head>', '<style id="toast-zfix">#toast{z-index:100001!important}</style></head>');
 // Paint the current background from the very first frame. The legacy wood
 // background style sits in <head>, while the current theme style is millions
