@@ -15074,7 +15074,7 @@ function normStatus(j){if(!j||typeof j!=='object')return null;
  return {ok:true,profile:Object.assign({},st2.profile||{},j.profile||{},{referral_code:code}),
   subscription:Object.assign({},sub,{is_pro:pro,current_period_end:sub.current_period_end||sub.expires_at||j.current_period_end||j.expires_at||null}),
   referrals:j.referrals||st2.referrals||[],claims:j.claims||st2.claims||[],
-  ai_used_today:j.ai_used_today||st2.ai_used_today||0,ai_daily_limit:j.ai_daily_limit||st2.ai_daily_limit||(pro?100:10),
+  ai_used_today:j.ai_used_today||st2.ai_used_today||0,ai_daily_limit:j.ai_daily_limit||st2.ai_daily_limit||(pro?100:0),
   referral_claim:rc,can_claim_referral:(j.can_claim_referral!==undefined?j.can_claim_referral:(st2.can_claim_referral!==undefined?st2.can_claim_referral:(!rc||rc.can_claim!==false)))};}
 async function getStatus(force){
  if(!force&&statusCache&&Date.now()-statusAt<60000)return statusCache;
@@ -15143,16 +15143,17 @@ function planCard(title,price,per,feats,current,pro){
 }
 function plansHtml(pro,known){
  var free=planCard('الخطة المجانية','0 ريال','للأبد',[
-  'كل الدروس والمستويات من A1 إلى C2 متاحة',
-  'دروس الاستماع والنطق بالميكروفون والصوتيات',
-  'المدرس الذكي: 10 رسائل يومياً',
+  'دروس المستويات من A1 إلى C2 فقط',
   'حفظ تقدمك ومزامنته بين أجهزتك عند تسجيل الدخول',
-  'كود دعوة خاص بك: كل صديق يسجل بكودك تكسب أنت وهو 7 أيام احترافية مجاناً'
+  'كود دعوة خاص بك: كل صديق يسجل بكودك تكسب أنت وهو 7 أيام احترافية مجاناً',
+  'الدعم الفني وحسابك متاحان دائماً'
  ],known&&!pro,false);
  var proC=planCard('⭐ الخطة الاحترافية','20 ريالاً','شهرياً',[
-  'كل مزايا الخطة المجانية، وكل الدروس تبقى متاحة',
-  'المدرس الذكي: 100 رسالة يومياً (10 أضعاف المجانية)',
-  'حفظ تقدمك ومزامنته بين أجهزتك',
+  'كل دروس A1 إلى C2 + كل مزايا التطبيق',
+  'المدرس الذكي: 100 رسالة يومياً',
+  'الشهادات وتقرير المهارات والتقارير والشارات',
+  'التدريب الإضافي: استماع ومحادثة وكتابة وقاموس واستوديو النطق وبطاقات المراجعة والتحديات',
+  'طاقة غير محدودة ∞ وجواهر وصناديق مكافآت',
   'أيام الدعوات المجانية تتراكم فوق اشتراكك ولا تضيع',
   'الدفع الشهري قريباً — وحالياً تقدر تكسب الاحترافية مجاناً بدعوة أصدقائك'
  ],known&&pro,true);
@@ -15176,7 +15177,7 @@ function cardHtml(st){
  var sub=st.subscription||{},pro=!!sub.is_pro,code=(st.profile&&st.profile.referral_code)||'';
  return '<div class="card" id="edSubCard"><b>'+(pro?'⭐ الخطة الاحترافية':'الخطة المجانية')+'</b>'+
   (pro&&sub.current_period_end?'<p style="margin:6px 0">اشتراكك الاحترافي حتى '+esc(fmtDate(sub.current_period_end))+'</p>'
-   :'<p style="margin:6px 0">كل الدروس متاحة، والمدرس الذكي '+(st.ai_daily_limit||10)+' رسائل يومياً. الاحترافي 20 ريالاً شهرياً (الدفع قريباً).</p>')+
+   :'<p style="margin:6px 0">دروس A1 إلى C2 فقط في المجانية، وباقي المزايا بالاحترافية 20 ريالاً شهرياً (الدفع قريباً).</p>')+
   (code?'<p style="margin:6px 0">كود دعوتك: <b dir="ltr">'+esc(code)+'</b></p>':'')+
   '<button type="button" class="dsbtn" id="edInviteBtn">🎁 ادعُ صديقاً واكسب أسبوعاً مجانياً</button></div>';
 }
@@ -15279,6 +15280,7 @@ function ar(){try{return (document.documentElement.lang||'ar').indexOf('en')!==0
 function t(a,e){return ar()?a:e;}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function toast2(x){try{if(typeof toast==='function')toast(x);}catch(e){}}
+function isPro(){try{var j=JSON.parse(ls('dipl-en-pro')||'null');return !!(j&&j.pro&&(!j.exp||Date.parse(j.exp)>Date.now()));}catch(e){return false;}}
 function uid(){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,6);}
 /* ---- guest/local wallet (same rules; server is source of truth when signed in) ---- */
 function localLoad(){try{var w=JSON.parse(ls(KEY)||'null');if(w&&typeof w.energy==='number')return w;}catch(e){}
@@ -15349,9 +15351,9 @@ hud.innerHTML='<button type="button" id="edHudBtn" aria-label="Energy and gems">
 document.body.appendChild(hud);
 function fmtNext(s){if(!s)return '';var m=Math.floor(s/60),ss=s%60;
  return t('النقطة التالية بعد ','Next point in ')+m+':'+String(ss).padStart(2,'0');}
-function renderHud(){if(!state)return;
+function renderHud(){var hudEl=document.getElementById('edHud');if(hudEl)hudEl.style.display=isPro()?'flex':'none';if(!state)return;
  var e=document.getElementById('edEnergy'),g=document.getElementById('edGems');
- if(e)e.textContent=state.energy;if(g)g.textContent=state.gems;
+ if(e)e.textContent=isPro()?'∞':state.energy;if(g)g.textContent=state.gems;
  var b=document.getElementById('edHudBtn');
  if(b)b.title=t('الطاقة ','Energy ')+state.energy+'/100 · '+
    t('الجواهر ','Gems ')+state.gems+(state.next?' · '+fmtNext(state.next):'');
@@ -15369,6 +15371,7 @@ var PACKS=[[20,10],[50,20],[100,35]];
 function chestName(ty){return ty==='legendary'?t('أسطوري','Legendary'):ty==='rare'?t('نادر','Rare'):t('عادي','Normal');}
 function chestIcon(ty){return ty==='legendary'?'👑':ty==='rare'?'🎁':'📦';}
 async function openSheet(){
+ if(!isPro())return;
  await refresh();
  var ov=document.createElement('div');ov.id='edOv';
  var packs=PACKS.map(function(p){
@@ -15405,6 +15408,7 @@ document.getElementById('edHudBtn').onclick=openSheet;
 window.edOpenEnergyShop=openSheet;
 /* ---- actions ---- */
 async function buy(pack){
+ if(isPro()){toast2(t('طاقتك غير محدودة ∞','Your energy is unlimited ∞'));return;}
  var price={20:10,50:20,100:35}[pack];if(!price)return;
  if(sess()){var j=await rpc('ed_buy_energy',{p_pack:pack,p_event_key:'buy:'+uid()});
   if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();
@@ -15432,6 +15436,7 @@ async function openChest(id){
  state=fromLocal();renderHud();return award;
 }
 async function grantChest(sourceKey,type){
+ if(!isPro())return;
  if(sess()){var j=await rpc('ed_grant_chest',{p_source_key:sourceKey,p_type:type});
   if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();
    if(j.granted)celebrate(chestIcon(type),t('كسبت صندوقاً ','You earned a ')+chestName(type)+t('!',' chest!'));
@@ -15443,6 +15448,14 @@ async function grantChest(sourceKey,type){
  celebrate(chestIcon(type),t('كسبت صندوقاً ','You earned a ')+chestName(type)+t('!',' chest!'));
 }
 async function answer(correct,eventKey){
+ if(!isPro())return{ok:true,free:true};
+ var pw=regen(localLoad());
+ if(pw.events.indexOf(eventKey)>=0)return{duplicate:true};
+ pw.events.push(eventKey);pw.streak=correct?pw.streak+1:0;var paward=0;
+ if(pw.streak>=5){paward=1+Math.floor(Math.random()*5);pw.gems+=paward;pw.streak=0;}
+ localSave(pw);if(state){state.gems=pw.gems;state.streak=pw.streak;}renderHud();
+ if(paward)celebrate('\ud83d\udc8e','+'+paward+' '+t('\u062c\u0648\u0627\u0647\u0631! 5 \u0635\u062d\u064a\u062d\u0629 \u0645\u062a\u062a\u0627\u0644\u064a\u0629 \ud83d\udd25','gems! 5 in a row \ud83d\udd25'));
+ return{ok:true,award_gems:paward,unlimited:true};
  if(sess()){var j=await rpc('ed_answer',{p_event_key:eventKey,p_correct:!!correct});
   if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();
    if(j.award_gems)celebrate('💎','+'+j.award_gems+' '+t('جواهر! 5 صحيحة متتالية 🔥','gems! 5 in a row 🔥'));
@@ -15464,7 +15477,7 @@ function hookQuestions(){
  var orig=renderEx;
  var wrapped=function(ex,host,prev,cb){
   if(prev)return orig(ex,host,prev,cb); /* already answered: no charge */
-  if(state&&state.energy<=0){
+  if(false&&state&&state.energy<=0){ /* free lessons never blocked; pro unlimited */
    host.innerHTML='<div style="text-align:center;padding:22px 10px">'+
     '<div style="font-size:2.6rem">⚡</div><h3>'+t('نفدت طاقتك','Out of energy')+'</h3>'+
     '<p>'+t('تتجدد الطاقة 10 نقاط كل ساعة','Energy refills +10 every hour')+
@@ -15654,6 +15667,60 @@ function inject(){
 }
 setInterval(inject,1500);inject();
 window.__edSupport={openSupport:openSupport,openAdmin:openAdmin};
+})();
+</script>
+<script id="english-diploma-pro-gate">
+(function(){'use strict';
+var PRO_ACTS={'s:reading':1,'s:listening':1,'s:talk':1,'s:writing':1,'s:vocab':1,'s:daily':1,'s:spec':1,'s:report':1,'s:grammar':1,'x:dict':1,'x:pron':1,'x:flash':1,'x:tutor':1,'x:certs':1,'x:badges':1,'study':1,'study-progress':1};
+var known=false,pro=false;
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){return null;}}
+function sess(){try{var j=JSON.parse(ls('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}
+function cached(){try{var j=JSON.parse(ls('dipl-en-pro')||'null');if(j&&typeof j.pro==='boolean'&&(!j.exp||Date.parse(j.exp)>Date.now())){pro=j.pro;known=true;}}catch(e){}}
+cached();
+function save(p,exp){pro=!!p;known=true;ls('dipl-en-pro',JSON.stringify({pro:pro,exp:exp||null,at:Date.now()}));window.__edIsPro=pro;try{document.dispatchEvent(new Event('ed-pro-changed'));}catch(e){}}
+window.__edIsPro=pro;
+async function refresh(){
+ if(!sess()){save(false,null);return false;}
+ try{
+  var c=window.SUPABASE_CONFIG||{};if(!c.url)return pro;
+  var r=await fetch(c.url.replace(/\/$/,'')+'/functions/v1/subscriptions',{method:'POST',
+   headers:{'Content-Type':'application/json','Authorization':'Bearer '+sess().access_token,'apikey':c.key},
+   body:JSON.stringify({action:'status'})});
+  var j=await r.json().catch(function(){return null;});
+  if(r.ok&&j){var sub=j.subscription||{};var p=!!(sub.is_pro||sub.isPremium||j.is_pro||j.isPremium||sub.plan==='pro'||j.plan==='pro');
+   save(p,sub.current_period_end||sub.expires_at||j.current_period_end||j.expires_at||null);}
+ }catch(e){}
+ return pro;
+}
+function upgrade(){
+ var old=document.getElementById('edProOv');if(old)old.remove();
+ var ov=document.createElement('div');ov.id='edProOv';
+ ov.setAttribute('style','position:fixed;inset:0;z-index:100004;background:rgba(0,0,0,.55);overflow:auto;padding:16px');
+ ov.innerHTML='<div class="card" style="max-width:520px;margin:40px auto;background:var(--paper,#fff);color:var(--ink,#111);border-radius:16px;padding:20px;text-align:center">'+
+ '<div style="font-size:2.6rem">⭐</div><h2 style="margin:6px 0">هذه الميزة للخطة الاحترافية</h2>'+
+ '<p>الخطة المجانية تشمل دروس المستويات من A1 إلى C2 فقط. الاحترافية 20 ريالاً شهرياً وتفتح المدرس الذكي والشهادات والتقارير والتدريب الإضافي والطاقة غير المحدودة ∞.</p>'+
+ '<p>الدفع الشهري قريباً — وحالياً تقدر تكسب 7 أيام احترافية مجاناً بدعوة صديق، ويكسب هو 7 أيام أيضاً.</p>'+
+ '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:14px">'+
+ '<button type="button" class="dsbtn" id="edProInvite">🎁 ادعُ صديقاً واكسب أسبوعاً مجانياً</button>'+
+ '<button type="button" class="dsbtn" id="edProClose">إغلاق</button></div></div>';
+ document.body.appendChild(ov);
+ ov.querySelector('#edProClose').onclick=function(){ov.remove();};
+ ov.addEventListener('click',function(e){if(e.target===ov)ov.remove();});
+ ov.querySelector('#edProInvite').onclick=function(){ov.remove();
+  if(window.__edSubscriptions&&window.__edSubscriptions.openInvites)window.__edSubscriptions.openInvites();};
+}
+document.addEventListener('click',function(e){
+ var b=e.target.closest?e.target.closest('[data-act]'):null;
+ var top=e.target.closest?e.target.closest('[data-top]'):null;
+ var gated=(b&&PRO_ACTS[b.dataset.act])||(top&&top.dataset.top==='search');
+ if(!gated)return;
+ if(known&&pro)return;
+ e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+ refresh().then(function(p){if(p&&b)b.click();else if(!p)upgrade();});
+},true);
+window.__edProGate={refresh:refresh,isPro:function(){return pro;},upgrade:upgrade};
+refresh();setInterval(refresh,60000);
+document.addEventListener('visibilitychange',function(){if(!document.hidden)refresh();});
 })();
 </script>
 </body></html>
