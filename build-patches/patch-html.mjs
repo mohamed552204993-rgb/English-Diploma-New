@@ -1213,7 +1213,8 @@ const edRedesignUi = String.raw`<script id="english-diploma-redesign">
 'use strict';
 var LEVELS=['A1','A2','B1','B2','C1','C2'];
 var EN_NAME={A1:'Beginner',A2:'Elementary',B1:'Intermediate',B2:'Upper-Intermediate',C1:'Advanced',C2:'Proficiency'};
-var mode=null; /* 'home' | 'map' | null */
+var mode=(function(){try{var tb=document.body&&document.body.getAttribute('data-tab');return (!tb||tb==='home')?'home':null;}catch(e){return 'home';}})(); /* 'home' | 'map' | null */
+try{if(mode==='home')document.body.classList.add('edr-home');}catch(e){}
 var mapLevel=null, returnLevel=null, lastSig='';
 function ar(){try{return (document.documentElement.lang||'ar').indexOf('en')!==0;}catch(e){return true;}}
 function t(a,e){return ar()?a:e;}
@@ -1308,7 +1309,7 @@ function renderHome(){
   page.querySelectorAll('[data-edr-level]').forEach(function(b){
     b.onclick=function(){showMap(b.getAttribute('data-edr-level'));};
   });
-  applyNav();
+  cleanHomeExtras();applyNav();
 }
 function showMap(lv){
   var page=document.getElementById('page');if(!page)return;
@@ -1372,9 +1373,35 @@ function injectProgressLink(){
   var head=dp.querySelector('.dsh');
   if(head&&head.nextSibling)dp.insertBefore(b,head.nextSibling);else dp.appendChild(b);
 }
+function cleanHomeExtras(){
+  document.querySelectorAll('[data-edr-home] .fnd-banner,body.edr-home .fnd-banner').forEach(function(x){x.remove();});
+}
+function lessonLevel(){
+  try{var L=byId[R.run.lid];if(L&&L.level)return L.level;}catch(e){}
+  return returnLevel||mapLevel||curLevel();
+}
+function cleanLessonHeader(){
+  var view='';try{view=R.view;}catch(e){}
+  if(view!=='lesson')return;
+  document.querySelectorAll('#page .crumb,#lvlTag').forEach(function(x){
+    var tx=x.textContent||'';
+    var clean=tx.replace(/\s*·\s*(?:الوحدة|Unit)\s*\d+/gi,'').replace(/\s{2,}/g,' ').trim();
+    if(clean&&clean!==tx&&!x.querySelector('[data-edr-lesson-back]'))x.textContent=clean;
+  });
+  var crumb=document.querySelector('#page .crumb');
+  if(crumb&&!crumb.querySelector('[data-edr-lesson-back]')){
+    var b=document.createElement('button');
+    b.type='button';b.className='edr-lesson-back';b.setAttribute('data-edr-lesson-back','1');
+    b.textContent=t('› رجوع لخريطة الدروس','‹ Back to lesson map');
+    b.onclick=function(){var lv=lessonLevel();returnLevel=null;showMap(lv);};
+    crumb.insertBefore(b,crumb.firstChild);
+  }
+}
 function enforce(){
   applyNav();injectProgressLink();
-  if(mode){document.querySelectorAll('.fnd-banner,#dsLearnHead').forEach(function(x){x.remove();});}
+  if(mode==='home'||document.body.getAttribute('data-tab')==='home')cleanHomeExtras();
+  if(mode){document.querySelectorAll('#dsLearnHead').forEach(function(x){x.remove();});}
+  cleanLessonHeader();
   var view='';try{view=R.view;}catch(e){}
   if(view==='lesson'||view==='exam')return;
   if(mode==='home'){renderHome();return;}
@@ -1386,6 +1413,10 @@ function enforce(){
   if(document.body.getAttribute('data-tab')==='home')renderHome();
 }
 document.addEventListener('click',function(e){
+  var logo=e.target.closest?e.target.closest('[data-top="home"],#dsTop .brand,#dsNav .brandblock,.edr-brand'):null;
+  if(logo){e.preventDefault();e.stopPropagation();returnLevel=null;lastSig='';renderHome();window.scrollTo(0,0);return;}
+  var lb=e.target.closest?e.target.closest('[data-edr-lesson-back]'):null;
+  if(lb){e.preventDefault();e.stopPropagation();var lv2=lessonLevel();returnLevel=null;showMap(lv2);return;}
   var b=e.target.closest?e.target.closest('#dsNav [data-tab]'):null;
   if(b){
     var id=b.getAttribute('data-tab');
@@ -1403,7 +1434,7 @@ document.addEventListener('click',function(e){
 },true);
 var css=document.createElement('style');css.id='ed-redesign-css';
 css.textContent=
-'body.edr-home #dsTop,body.edr-home #edHud{display:none!important}'+
+'body.edr-home #dsTop,body.edr-home #edHud,body.edr-home .fnd-banner,[data-edr-home] .fnd-banner{display:none!important}'+
 '#dsNav .nb[aria-current="page"]{color:#0f766e!important}'+
 '.edr-page{background:#fff;color:#0f172a;border-radius:24px;padding:18px 16px 28px;box-shadow:0 8px 30px rgba(15,118,110,.08)}'+
 '.edr-brand{display:flex;align-items:center;gap:10px}.edr-brand img{border-radius:12px}'+
@@ -1429,7 +1460,7 @@ css.textContent=
 '.edr-maphead{display:flex;align-items:center;gap:12px}.edr-maphead h1{margin:0;font-size:1.4rem}.edr-maphead small{color:#64748b}'+
 '.edr-maphead .edr-stars{margin-inline-start:auto}'+
 '.edr-back{width:44px;height:44px;border-radius:14px;border:1px solid #ccfbf1;background:#ecfdf5;color:#0f766e;font-size:1.6rem;cursor:pointer}'+
-'.edr-exam{display:block;width:100%;max-width:430px;margin:8px auto 0;padding:14px;border:0;border-radius:16px;background:linear-gradient(90deg,#10b981,#14b8a6);color:#fff;font:800 1rem inherit;cursor:pointer}'+
+'.edr-lesson-back{display:inline-flex;align-items:center;margin-inline-end:10px;padding:7px 12px;border:1px solid #99f6e4;border-radius:999px;background:#ecfdf5;color:#0f766e;font:800 .85rem inherit;cursor:pointer}'+'.edr-exam{display:block;width:100%;max-width:430px;margin:8px auto 0;padding:14px;border:0;border-radius:16px;background:linear-gradient(90deg,#10b981,#14b8a6);color:#fff;font:800 1rem inherit;cursor:pointer}'+
 '@media(max-width:380px){.edr-node{width:66px;height:66px}.edr-label{max-width:30%}.edr-label b{font-size:.85rem}}';
 document.head.appendChild(css);
 function boot(){
