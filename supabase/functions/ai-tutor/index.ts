@@ -21,6 +21,14 @@ const cors = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+// Trim pasted secret values: a trailing newline/space in a dashboard
+// secret otherwise makes fetch() throw on an invalid header value and
+// the runtime answers a bare 500 with no JSON error code at all.
+function env(name: string): string | undefined {
+  const v = Deno.env.get(name)?.trim();
+  return v ? v : undefined;
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -29,35 +37,68 @@ function json(body: unknown, status = 200): Response {
 }
 
 Deno.serve(async (req: Request) => {
+  const ctx = { stage: "start" };
+  try {
+    return await handle(req, ctx);
+  } catch (e) {
+    // Never leak a bare runtime 500: name the stage so the next failure
+    // is diagnosable from the response alone, without secret values.
+    console.error("ai_tutor_internal", ctx.stage, e instanceof Error ? e.name + ": " + e.message : String(e));
+    return json({ error: "ai_tutor_internal", stage: ctx.stage }, 500);
+  }
+});
+
+async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
-  const aiKey = Deno.env.get("AI_API_KEY");
-  if (!supabaseUrl || !anonKey) return json({ error: "not_configured" }, 501);
+  ctx.stage = "config";
+  const supabaseUrl = env("SUPABASE_URL")?.replace(/\/+$/, "");
+  const anonKey = env("SUPABASE_ANON_KEY");
+  const aiKey = env("AI_API_KEY");
+  if (!supabaseUrl || !anonKey) {
+    console.error("ai_tutor_not_configured", !supabaseUrl ? "SUPABASE_URL" : "SUPABASE_ANON_KEY");
+    return json({ error: "not_configured" }, 501);
+  }
+  try { new URL(supabaseUrl); } catch {
+    console.error("ai_tutor_bad_supabase_url");
+    return json({ error: "not_configured", detail: "SUPABASE_URL" }, 501);
+  }
   if (!aiKey) return json({ error: "ai_not_configured" }, 501);
 
   // Require a signed-in learner (the app already gates the tutor on login).
+  ctx.stage = "auth";
   const auth = req.headers.get("Authorization") ?? "";
   if (!auth.startsWith("Bearer ")) return json({ error: "unauthorized" }, 401);
-  const userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
-    headers: { apikey: anonKey, Authorization: auth },
-  });
+  let userRes: Response;
+  try {
+    userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      headers: { apikey: anonKey, Authorization: auth },
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (e) {
+    console.error("ai_tutor_auth_unavailable", e instanceof Error ? e.name : String(e));
+    return json({ error: "auth_unavailable" }, 502);
+  }
   if (!userRes.ok) return json({ error: "unauthorized" }, 401);
   const user = await userRes.json().catch(() => null);
+  if (!user?.id || typeof user.id !== "string") {
+    return json({ error: "unauthorized" }, 401);
+  }
 
   // Pro-only (Mohammed 2026-12-24): free plan is A1-C2 lessons only, so the
   // AI tutor requires an active pro subscription (100/day). Checked
   // server-side against the live subscriptions table; a free user gets
   // 403 pro_required even if they bypass the app UI.
-  const svc = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  ctx.stage = "pro_check";
+  const svc = env("SUPABASE_SERVICE_ROLE_KEY");
   if (svc && user?.id) {
     try {
       const r = await fetch(
-        `${supabaseUrl}/rest/v1/subscriptions?user_id=eq.${user.id}&select=plan,status,current_period_end,expires_at`,
+        `${supabaseUrl}/rest/v1/subscriptions?user_id=eq.${encodeURIComponent(user.id)}&select=plan,status,current_period_end,expires_at`,
         { headers: { apikey: svc,
-          ...(svc.startsWith("sb_") ? {} : { Authorization: `Bearer ${svc}` }) } },
+          ...(svc.startsWith("sb_") ? {} : { Authorization: `Bearer ${svc}` }) },
+          signal: AbortSignal.timeout(10000) },
       );
       if (r.ok) {
         const rows = await r.json().catch(() => []);
@@ -67,15 +108,25 @@ Deno.serve(async (req: Request) => {
           (!row.status || row.status === "active") &&
           (!exp || Date.parse(exp) > Date.now());
         if (!isPro) return json({ error: "pro_required", plan: row?.plan ?? "free" }, 403);
-      } else console.error("pro_check_failed", r.status);
-    } catch (e) { console.error("pro_check_error", String(e)); }
+      } else {
+        console.error("pro_check_failed", r.status, (await r.text().catch(() => "")).slice(0, 200));
+        return json({ error: "pro_check_failed", status: r.status }, 502);
+      }
+    } catch (e) {
+      console.error("pro_check_error", e instanceof Error ? e.name + ": " + e.message : String(e));
+      return json({ error: "pro_check_failed" }, 502);
+    }
+  } else {
+    console.error("pro_check_not_configured");
+    return json({ error: "pro_check_not_configured" }, 501);
   }
 
   // Per-plan daily limit, enforced server-side (pro 100/day;
   // configurable in app_settings). If the subscriptions migration has not
   // been applied yet the RPC is missing: fail open so the tutor keeps
   // working exactly as before instead of breaking for every student.
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  ctx.stage = "quota";
+  const serviceKey = env("SUPABASE_SERVICE_ROLE_KEY");
   if (serviceKey && user?.id) {
     try {
       const r = await fetch(`${supabaseUrl}/rest/v1/rpc/ed_ai_consume`, {
@@ -83,6 +134,7 @@ Deno.serve(async (req: Request) => {
         headers: { apikey: serviceKey,
           ...(serviceKey.startsWith("sb_") ? {} : { Authorization: `Bearer ${serviceKey}` }),
           "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(10000),
         body: JSON.stringify({ p_user: user.id }),
       });
       if (!r.ok) console.error("ed_ai_consume_failed", r.status, await r.text().catch(() => ""));
@@ -95,6 +147,7 @@ Deno.serve(async (req: Request) => {
     } catch (e) { console.error("ed_ai_consume_error", String(e)); /* fail open: quota check must never take the tutor down */ }
   }
 
+  ctx.stage = "payload";
   let payload: {
     messages?: Array<{ role: string; content: string }>;
     level?: string;
@@ -108,7 +161,7 @@ Deno.serve(async (req: Request) => {
     return json({ error: "bad_json" }, 400);
   }
 
-  const history = (payload.messages ?? [])
+  const history = (Array.isArray(payload.messages) ? payload.messages : [])
     .filter((m) => m && typeof m.content === "string" && m.content.trim())
     .slice(-12)
     .map((m) => ({
@@ -139,10 +192,15 @@ Deno.serve(async (req: Request) => {
     "message, or empty string if it was already good.",
   ].join(" ");
 
-  const baseUrl = (Deno.env.get("AI_BASE_URL") ?? "https://api.openai.com/v1")
-    .replace(/\/$/, "");
-  const model = Deno.env.get("AI_MODEL") ?? "gpt-4o-mini";
-  const fallbackEnv = Deno.env.get("AI_MODEL_FALLBACKS");
+  ctx.stage = "provider";
+  const baseUrl = (env("AI_BASE_URL") ?? "https://api.openai.com/v1")
+    .replace(/\/+$/, "");
+  try { new URL(baseUrl); } catch {
+    console.error("ai_tutor_bad_base_url");
+    return json({ error: "ai_not_configured", detail: "AI_BASE_URL" }, 501);
+  }
+  const model = env("AI_MODEL") ?? "gpt-4o-mini";
+  const fallbackEnv = env("AI_MODEL_FALLBACKS");
   const fallbacks = fallbackEnv
     ? fallbackEnv.split(",").map((s) => s.trim()).filter(Boolean)
     : baseUrl.includes("generativelanguage.googleapis.com")
@@ -160,6 +218,7 @@ Deno.serve(async (req: Request) => {
           "Content-Type": "application/json",
           Authorization: `Bearer ${aiKey}`,
         },
+        signal: AbortSignal.timeout(30000),
         body: JSON.stringify({
           model: candidate,
           temperature: 0.6,
@@ -168,7 +227,8 @@ Deno.serve(async (req: Request) => {
           messages: [{ role: "system", content: system }, ...history],
         }),
       });
-    } catch {
+    } catch (e) {
+      console.error("ai_provider_fetch_error", candidate, e instanceof Error ? e.name : String(e));
       aiRes = null;
       lastStatus = 0;
       continue; // network hiccup: try the next model
@@ -182,11 +242,14 @@ Deno.serve(async (req: Request) => {
     if (![404, 429, 500, 502, 503].includes(lastStatus)) break;
   }
   if (!aiRes) {
+    console.error("ai_provider_error", lastStatus);
     return json({ error: "ai_provider_error", status: lastStatus }, 502);
   }
+  ctx.stage = "provider_parse";
 
   const data = await aiRes.json().catch(() => null);
-  const raw = data?.choices?.[0]?.message?.content ?? "";
+  const rawContent = data?.choices?.[0]?.message?.content;
+  const raw = typeof rawContent === "string" ? rawContent : "";
   let parsed: {
     reply?: string;
     corrections?: Array<{ original: string; better: string; why: string }>;
@@ -206,4 +269,4 @@ Deno.serve(async (req: Request) => {
       : [],
     improved: typeof parsed.improved === "string" ? parsed.improved : "",
   });
-});
+}
