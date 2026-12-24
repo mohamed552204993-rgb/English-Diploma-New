@@ -13428,10 +13428,10 @@ var lastSync='';setInterval(function(){var k=[rem().time,rem().push,goalMet(),da
 
 function pushUI(r){
   var st=pushSupport(),m={
-    noconfig:T('غير مفعّل على هذا التطبيق: يلزم نشر الدالة وإضافة المفتاح العام (vapidPublicKey) في supabase-config.js. التعليمات في README.','Not set up for this app yet: the Edge Function must be deployed and vapidPublicKey added to supabase-config.js. See the README.'),
-    unsupported:T('متصفحك لا يدعم الإشعارات الخلفية. على iPhone ثبّت التطبيق على الشاشة الرئيسية أولاً.','Your browser does not support background push. On iPhone, add the app to your Home Screen first.'),
-    signin:T('سجّل الدخول أولاً ليرتبط التذكير بحسابك.','Sign in first so the reminder is tied to your account.'),
-    denied:T('الإشعارات محظورة في إعدادات المتصفح.','Notifications are blocked in your browser settings.')}[st];
+    noconfig:T('في تطبيق أندرويد يصلك التذكير على جوالك حتى والتطبيق مغلق، بعد تفعيل التذكير أعلاه والسماح بالإشعارات. أما في المتصفح فيعمل التذكير أثناء فتح الصفحة.','In the Android app the reminder reaches your phone even when the app is closed, once you enable it above and allow notifications. In a browser it works while the page is open.'),
+    unsupported:T('متصفحك لا يدعم إشعارات الجوال. على iPhone ثبّت التطبيق على الشاشة الرئيسية أولاً، أو استخدم تطبيق أندرويد.','Your browser does not support background push. On iPhone, add the app to your Home Screen first.'),
+    signin:T('فعّل التذكير أعلاه واختر الوقت، واسمح بالإشعارات عندما يطلبها الجوال.','Sign in first so the reminder is tied to your account.'),
+    denied:T('الإشعارات محظورة. اسمح بها من إعدادات الجوال أو المتصفح ثم حاول مرة أخرى.','Notifications are blocked in your browser settings.')}[st];
   if(m)return '<div class="dcard"><p class="note2" style="margin:0">'+m+'</p></div>';
   return '<div class="dcard"><label class="nset" style="border:0"><span>'+T('أرسل التذكير حتى لو كان التطبيق مغلقاً','Send the reminder even when the app is closed')+'</span><input type="checkbox" id="nrPush"'+(r.push?' checked':'')+'></label><p class="note2" id="nrPushMsg" role="status" style="margin:0">'+T('يُرسل مرة واحدة يومياً في الوقت المحدد، ويُتخطى إن حققت هدف اليوم.','Sent once a day at the chosen time; skipped if you reached today\'s goal.')+'</p></div>';
 }
@@ -13444,9 +13444,9 @@ function render(ov){
   h+='<div class="sgrp" style="margin-top:20px">'+T('تذكير المذاكرة اليومي','Daily study reminder')+'</div><div class="dcard">'+
     '<label class="nset"><span>'+T('تفعيل التذكير','Enable reminder')+'</span><input type="checkbox" id="nrOn"'+(r.on?' checked':'')+'></label>'+
     '<label class="nset"><span>'+T('الوقت','Time')+'</span><input type="time" id="nrTime" value="'+r.time+'" dir="ltr"></label>'+
-    (window.Notification?'<label class="nset"><span>'+T('إشعار النظام (عند فتح التطبيق)','System notification (while the app is open)')+'</span><input type="checkbox" id="nrSys"'+(r.sys&&perm==='granted'?' checked':'')+(perm==='denied'?' disabled':'')+'></label>':'')+
-    (perm==='denied'?'<p class="note2">'+T('الإشعارات محظورة في إعدادات المتصفح.','Notifications are blocked in your browser settings.')+'</p>':'')+
-    '<p class="note2">'+T('هذا التذكير يعمل أثناء فتح التطبيق (أو تشغيله في الخلفية)، وإن لم تُفعّل إشعار النظام يظهر تنبيه داخل التطبيق. للتذكير والتطبيق مغلق استخدم الخيار التالي. لا يُرسل التذكير إن حققت هدف اليوم.','This reminder works while the app is open (or running in the background); without system notifications you get an in-app alert. For a reminder while the app is closed, use the option below. It is skipped once you reach today\'s goal.')+'</p></div>'+'<div class="sgrp" style="margin-top:16px">'+T('تذكير والتطبيق مغلق (Push)','Reminder when the app is closed (Push)')+'</div>'+pushUI(r);
+    (window.Notification?'<label class="nset"><span>'+T('إشعارات الجوال','Phone notifications')+'</span><input type="checkbox" id="nrSys"'+(r.sys&&perm==='granted'?' checked':'')+(perm==='denied'?' disabled':'')+'></label>':'')+
+    (perm==='denied'?'<p class="note2">'+T('الإشعارات محظورة. اسمح بها من إعدادات الجوال أو المتصفح ثم حاول مرة أخرى.','Notifications are blocked in your browser settings.')+'</p>':'')+
+    '<p class="note2">'+T('فعّل التذكير واختر الوقت، وسيصلك إشعار على جوالك في الوقت المحدد حتى لو كان التطبيق مغلقاً (في تطبيق أندرويد). لا يُرسل التذكير إن حققت هدف اليوم.','This reminder works while the app is open (or running in the background); without system notifications you get an in-app alert. For a reminder while the app is closed, use the option below. It is skipped once you reach today\'s goal.')+'</p></div>'+'<div class="sgrp" style="margin-top:16px">'+T('تذكير والتطبيق مغلق','Reminder when the app is closed')+'</div>'+pushUI(r);
   ov.body.innerHTML=h;
   ov.body.onclick=function(e){
     var g=e.target.closest('[data-go]');if(g){ov.close();var a=g.dataset.go.split(':');if(a[0]==='x'){var f=(window.__dsx||{})[a[1]];if(f)f();}else D().goTab(a[1]);return;}
@@ -13456,7 +13456,7 @@ function render(ov){
     if(t.id==='nrOn'){r.on=t.checked;r.fired='';try{save();}catch(x){}syncPush();}
     else if(t.id==='nrTime'){if(t.value){r.time=t.value;r.fired='';try{save();}catch(x){}syncPush();}}
     else if(t.id==='nrPush'){var msg=ov.body.querySelector('#nrPushMsg');t.disabled=true;
-      (t.checked?enablePush():disablePush()).then(function(){t.disabled=false;msg.textContent=t.checked?T('تم التفعيل.','Enabled.'):T('تم الإيقاف.','Disabled.');syncPush();}).catch(function(er){try{console.warn('push',er&&er.message);}catch(x){}t.disabled=false;t.checked=!t.checked;msg.textContent=T('تعذّر التفعيل. تأكد من الاتصال ومن نشر الدالة وجدول push_subs.','Could not enable. Check your connection and that the function and push_subs table are deployed.');});}
+      (t.checked?enablePush():disablePush()).then(function(){t.disabled=false;msg.textContent=t.checked?T('تم التفعيل.','Enabled.'):T('تم الإيقاف.','Disabled.');syncPush();}).catch(function(er){try{console.warn('push',er&&er.message);}catch(x){}t.disabled=false;t.checked=!t.checked;msg.textContent=T('تعذّر التفعيل. تأكد من الاتصال والسماح بالإشعارات ثم حاول مرة أخرى.','Could not enable. Check your connection and allow notifications, then try again.');});}
     else if(t.id==='nrSys'){
       if(t.checked){Notification.requestPermission().then(function(p){r.sys=p==='granted';try{save();}catch(x){}render(ov);});}
       else{r.sys=false;try{save();}catch(x){}}
@@ -15329,7 +15329,7 @@ async function refresh(){
 /* ---- HUD ---- */
 var css=document.createElement('style');css.id='ed-energy-css';
 css.textContent=
-'#edHud{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);inset-inline-end:10px;z-index:60;display:flex;gap:6px}'+
+'#edHud{position:fixed;top:calc(env(safe-area-inset-top,0px) + 64px);inset-inline-end:10px;z-index:55;display:flex;gap:6px}'+
 '#edHud button{display:flex;align-items:center;gap:4px;border:1px solid var(--line,#ddd);background:var(--paper,#fff);color:var(--ink,#123);border-radius:999px;padding:5px 11px;font:700 .85rem/1 inherit;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.08)}'+
 '#edHud .en{color:#b8860b}#edHud .gm{color:#0e7490}'+
 '#edOv{position:fixed;inset:0;z-index:100002;background:rgba(8,15,35,.55);display:flex;align-items:flex-end;justify-content:center}'+
@@ -15728,6 +15728,83 @@ document.addEventListener('click',function(e){
 window.__edProGate={refresh:refresh,isPro:function(){return pro;},upgrade:upgrade};
 refresh();setInterval(refresh,60000);
 document.addEventListener('visibilitychange',function(){if(!document.hidden)refresh();});
+})();
+</script>
+<script id="english-diploma-local-notifications">
+(function () {
+  var cap = window.Capacitor, plugin = null;
+  try {
+    if (cap && cap.Plugins) plugin = cap.Plugins.LocalNotifications || null;
+    if (!plugin && cap && typeof cap.registerPlugin === 'function') plugin = cap.registerPlugin('LocalNotifications');
+  } catch (e) {}
+  var nativeReady = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform() && plugin);
+  if (!nativeReady) return; // web: in-app reminder only, stated honestly in the UI
+  var IDS = [7001, 7002, 7003, 7004, 7005, 7006, 7007];
+  function settings() {
+    try {
+      var s = JSON.parse(localStorage.getItem('dipl-en-v1') || '{}');
+      var r = s.remind || {};
+      return { on: !!r.on, time: /^\d{2}:\d{2}$/.test(r.time || '') ? r.time : '19:00',
+               lang: s.lang === 'en' ? 'en' : 'ar' };
+    } catch (e) { return { on: false, time: '19:00', lang: 'ar' }; }
+  }
+  function goalMet() {
+    try {
+      var d = window.__ds && window.__ds.data && window.__ds.data();
+      return !!(d && d.goal > 0 && d.dx >= d.goal);
+    } catch (e) { return false; }
+  }
+  function dayKey(d) { return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  var lastSig = '', syncing = false;
+  async function sync(askPermission) {
+    if (syncing) return;
+    var r = settings();
+    var sig = [r.on, r.time, r.lang, goalMet(), dayKey(new Date())].join('|');
+    if (!askPermission && sig === lastSig) return;
+    syncing = true;
+    try {
+      await plugin.cancel({ notifications: IDS.map(function (id) { return { id: id }; }) }).catch(function () {});
+      if (!r.on) { lastSig = sig; return; }
+      var perm = await plugin.checkPermissions().catch(function () { return { display: 'prompt' }; });
+      if (perm.display !== 'granted') {
+        if (!askPermission && perm.display === 'denied') { lastSig = sig; return; }
+        perm = await plugin.requestPermissions().catch(function () { return { display: 'denied' }; });
+        if (perm.display !== 'granted') { lastSig = ''; return; }
+      }
+      var hm = r.time.split(':'), hour = +hm[0], minute = +hm[1];
+      var title = r.lang === 'en' ? 'Time to study' : 'وقت المذاكرة';
+      var body = r.lang === 'en' ? 'Your daily goal is waiting in English Diploma.'
+                                 : 'هدف اليوم ينتظرك في دبلوم إنجليزي.';
+      var list = [], now = new Date();
+      for (var i = 0; i < IDS.length; i++) {
+        var at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, hour, minute, 0);
+        if (at <= now) continue;
+        if (i === 0 && goalMet()) continue; // today's goal already reached
+        list.push({ id: IDS[i], title: title, body: body,
+                    schedule: { at: at, allowWhileIdle: true },
+                    extra: { route: 'learn' } });
+      }
+      if (list.length) await plugin.schedule({ notifications: list });
+      lastSig = sig;
+    } catch (e) { lastSig = ''; }
+    finally { syncing = false; }
+  }
+  // Ask for permission right when the student turns the reminder on.
+  document.addEventListener('change', function (e) {
+    if (e.target && (e.target.id === 'nrOn' || e.target.id === 'nrTime' || e.target.id === 'nrSys')) {
+      setTimeout(function () { sync(true); }, 50);
+    }
+  }, true);
+  // Tapping the notification opens the app (default) on the learning tab.
+  try {
+    plugin.addListener('localNotificationActionPerformed', function () {
+      try { if (window.__ds && window.__ds.goTab) window.__ds.goTab('learn'); } catch (e) {}
+    });
+  } catch (e) {}
+  sync(false);
+  setInterval(function () { sync(false); }, 30000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) sync(false); });
+  window.__edLocalNotifications = { sync: sync };
 })();
 </script>
 </body></html>
