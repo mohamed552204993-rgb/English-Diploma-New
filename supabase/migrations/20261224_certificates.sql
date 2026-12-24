@@ -49,3 +49,11 @@ revoke all on function public.ed_issue_certificate(text,text,int) from public, a
 grant execute on function public.ed_issue_certificate(text,text,int) to authenticated;
 revoke all on function public.ed_verify_certificate(text) from public;
 grant execute on function public.ed_verify_certificate(text) to anon, authenticated;
+
+-- Live-DB alignment (2026-12-24): the project already had
+-- issue_certificate(p_level_order int) and verify_certificate(p_code)
+-- returning jsonb {ok,...}. The app/verify page try ed_* first and fall
+-- back to those live names, so certificates register either way.
+-- Running this migration adds the ed_* pair above; it does not drop or
+-- replace the pre-existing functions.
+notify pgrst, 'reload schema';

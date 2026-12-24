@@ -21,12 +21,27 @@ function go(no){
   no=(no||'').trim().toUpperCase();var out=document.getElementById('out');
   if(!no){out.textContent='أدخل رقم الشهادة';return;}
   document.getElementById('no').value=no;out.textContent='جارٍ التحقق…';
-  fetch(SB+'/rest/v1/rpc/ed_verify_certificate',{method:'POST',
+  function rpc(fn,body){return fetch(SB+'/rest/v1/rpc/'+fn,{method:'POST',
     headers:{'Content-Type':'application/json','apikey':KEY,'Authorization':'Bearer '+KEY},
-    body:JSON.stringify({p_no:no})}).then(function(r){return r.json();}).then(function(j){
-    var c=Array.isArray(j)?j[0]:null;
+    body:JSON.stringify(body)}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});}
+  function norm(j){
+    var row=Array.isArray(j)?j[0]:j;
+    if(!row||row.ok===false)return null;
+    var c=row.certificate||row.cert||row.data||row;
+    var no=c.cert_no||c.certificate_no||c.code||c.cert_code||c.number;
+    if(!no)return null;
+    return {cert_no:no,student_name:c.student_name||c.name||'',level:c.level||'',
+      score:(c.score!=null?c.score:null),status:c.status||(row.ok?'valid':''),
+      issued_at:c.issued_at||c.issue_date||c.created_at||''};
+  }
+  /* ed_* from migration 20261224; live DB also has verify_certificate(p_code) */
+  rpc('ed_verify_certificate',{p_no:no}).then(function(j){
+    var c=norm(j);
+    if(c)return c;
+    return rpc('verify_certificate',{p_code:no}).then(norm);
+  }).then(function(c){
     if(!c){out.innerHTML='<p class="bad">❌ شهادة غير موجودة</p>';return;}
-    var valid=c.status==='valid';
+    var valid=(c.status==='valid'||c.status==='active'||c.status==='');
     out.innerHTML='<p class="'+(valid?'ok':'bad')+'">'+(valid?'✅ شهادة صحيحة وسارية':'❌ شهادة ملغاة')+'</p>'+
     '<table><tr><td>الاسم</td><td><b>'+esc(c.student_name)+'</b></td></tr>'+
     '<tr><td>المستوى</td><td dir="ltr"><b>'+esc(c.level)+'</b></td></tr>'+
