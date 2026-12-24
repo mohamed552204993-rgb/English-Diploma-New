@@ -5529,7 +5529,11 @@ function onlineSpeakFallback(t, rate) {
     if (CUR) { try { CUR.pause(); } catch (e) {} }
     const lang = (typeof S !== 'undefined' && S.accent === 'UK') ? 'en-GB' : 'en-US';
     const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + lang + '&q=' + encodeURIComponent(text);
-    const audio = new Audio(url);
+    const audio = new Audio();
+    // Google TTS returns 404 when the request carries our site as Referer
+    // (verified 2026-12-24); suppress it so the online voice fallback works on web.
+    try { audio.referrerPolicy = 'no-referrer'; } catch (e) {}
+    audio.src = url;
     audio.preload = 'auto';
     audio.playbackRate = rate || .85;
     let settled = false;
@@ -15200,6 +15204,256 @@ function init(){injectSignupField();injectCard();tryClaim();
   var now=!!sess();if(now&&!lastSess){statusCache=null;tryClaim();refreshCard();}lastSess=now;},1500);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+})();
+</script>
+<script id="english-diploma-energy">
+(function(){
+'use strict';
+var KEY='dipl-en-wallet-v1';
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){return null;}}
+function sess(){try{var j=JSON.parse(ls('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}
+function cfg(){return window.SUPABASE_CONFIG||{};}
+function ar(){try{return (document.documentElement.lang||'ar').indexOf('en')!==0;}catch(e){return true;}}
+function t(a,e){return ar()?a:e;}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function toast2(x){try{if(typeof toast==='function')toast(x);}catch(e){}}
+function uid(){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,6);}
+/* ---- guest/local wallet (same rules; server is source of truth when signed in) ---- */
+function localLoad(){try{var w=JSON.parse(ls(KEY)||'null');if(w&&typeof w.energy==='number')return w;}catch(e){}
+ return {energy:100,gems:0,streak:0,updated:Date.now(),events:[],chests:[]};}
+function localSave(w){w.events=(w.events||[]).slice(-400);ls(KEY,JSON.stringify(w));}
+function regen(w){var now=Date.now();
+ if(w.energy>=100){w.updated=now;return w;}
+ var pts=Math.floor((now-w.updated)/360000);
+ if(pts>0){w.energy=Math.min(100,w.energy+pts);w.updated=w.energy>=100?now:w.updated+pts*360000;}
+ return w;}
+function nextIn(w){if(w.energy>=100)return 0;return Math.max(0,360-Math.floor((Date.now()-w.updated)/1000)%360);}
+var state=null; /* {energy,gems,streak,next,chests,server} */
+function fromLocal(){var w=regen(localLoad());localSave(w);
+ return {energy:w.energy,gems:w.gems,streak:w.streak,next:nextIn(w),
+  chests:w.chests.filter(function(c){return c.status==='unopened';}),server:false};}
+function fromServer(j){return {energy:j.energy,gems:j.gems,streak:j.streak,
+ next:j.next_in_seconds||0,chests:j.chests||[],server:true};}
+async function rpc(fn,body,retried){
+ var c=cfg(),s=sess();if(!c.url||!s)return null;
+ try{
+  var r=await fetch(c.url.replace(/\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',
+   headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.access_token,'apikey':c.key},
+   body:JSON.stringify(body||{})});
+  var j=null;try{j=await r.json();}catch(e){}
+  if(r.status===401&&!retried&&s.refresh_token){
+   var rr=await fetch(c.url.replace(/\/$/,'')+'/auth/v1/token?grant_type=refresh_token',
+    {method:'POST',headers:{'Content-Type':'application/json','apikey':c.key},
+     body:JSON.stringify({refresh_token:s.refresh_token})});
+   if(rr.ok){var jj=await rr.json();
+    if(jj.access_token){ls('dipl-en-sess',JSON.stringify({access_token:jj.access_token,refresh_token:jj.refresh_token||s.refresh_token}));
+     return rpc(fn,body,true);}}}
+  return j;
+ }catch(e){return null;}
+}
+async function refresh(){
+ if(sess()){var j=await rpc('ed_wallet_status',{});
+  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();return state;}}
+ state=fromLocal();renderHud();return state;
+}
+/* ---- HUD ---- */
+var css=document.createElement('style');css.id='ed-energy-css';
+css.textContent=
+'#edHud{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);inset-inline-end:10px;z-index:60;display:flex;gap:6px}'+
+'#edHud button{display:flex;align-items:center;gap:4px;border:1px solid var(--line,#ddd);background:var(--paper,#fff);color:var(--ink,#123);border-radius:999px;padding:5px 11px;font:700 .85rem/1 inherit;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.08)}'+
+'#edHud .en{color:#b8860b}#edHud .gm{color:#0e7490}'+
+'#edOv{position:fixed;inset:0;z-index:100002;background:rgba(8,15,35,.55);display:flex;align-items:flex-end;justify-content:center}'+
+'#edOv .card{background:var(--paper,#fff);color:var(--ink,#123);width:min(520px,100%);max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px}'+
+'@media(min-width:640px){#edOv{align-items:center}#edOv .card{border-radius:20px}}'+
+'#edOv h2{margin:0 0 4px;font-size:1.15rem}#edOv .sub{opacity:.75;font-size:.9rem;margin-bottom:12px}'+
+'#edOv .packs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}'+
+'#edOv .pack{border:1px solid var(--line,#ddd);border-radius:14px;padding:12px 6px;text-align:center;background:transparent;color:inherit;cursor:pointer;font:inherit}'+
+'#edOv .pack b{display:block;font-size:1.05rem}#edOv .pack:disabled{opacity:.45;cursor:not-allowed}'+
+'#edOv .chests{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin:10px 0}'+
+'#edOv .chest{border:1px solid var(--line,#ddd);border-radius:14px;padding:14px 6px;text-align:center;background:transparent;color:inherit;cursor:pointer;font:inherit}'+
+'#edOv .chest .ic{font-size:2rem;display:block}'+
+'#edOv .close{width:100%;padding:12px;border:0;border-radius:12px;background:var(--accent,#2563eb);color:#fff;font:700 1rem inherit;cursor:pointer;margin-top:8px}'+
+'.edPop{position:fixed;inset:0;z-index:100003;display:flex;align-items:center;justify-content:center;pointer-events:none}'+
+'.edPop .in{background:var(--paper,#fff);color:var(--ink,#123);border-radius:20px;padding:26px 34px;text-align:center;font-size:1.2rem;font-weight:800;box-shadow:0 18px 50px rgba(0,0,0,.3);animation:edPopA .45s cubic-bezier(.2,1.6,.4,1)}'+
+'.edPop .big{font-size:3rem;display:block;animation:edBounce .6s ease infinite alternate}'+
+'@keyframes edPopA{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}'+
+'@keyframes edBounce{from{transform:translateY(0) rotate(-4deg)}to{transform:translateY(-10px) rotate(4deg)}}'+
+'.edShake{animation:edShakeA .5s ease}@keyframes edShakeA{0%,100%{transform:rotate(0)}25%{transform:rotate(-6deg) scale(1.08)}75%{transform:rotate(6deg) scale(1.08)}}';
+document.head.appendChild(css);
+var hud=document.createElement('div');hud.id='edHud';
+hud.innerHTML='<button type="button" id="edHudBtn" aria-label="Energy and gems">'+
+ '<span class="en">⚡ <b id="edEnergy">100</b></span>'+
+ '<span class="gm">💎 <b id="edGems">0</b></span></button>';
+document.body.appendChild(hud);
+function fmtNext(s){if(!s)return '';var m=Math.floor(s/60),ss=s%60;
+ return t('النقطة التالية بعد ','Next point in ')+m+':'+String(ss).padStart(2,'0');}
+function renderHud(){if(!state)return;
+ var e=document.getElementById('edEnergy'),g=document.getElementById('edGems');
+ if(e)e.textContent=state.energy;if(g)g.textContent=state.gems;
+ var b=document.getElementById('edHudBtn');
+ if(b)b.title=t('الطاقة ','Energy ')+state.energy+'/100 · '+
+   t('الجواهر ','Gems ')+state.gems+(state.next?' · '+fmtNext(state.next):'');
+}
+setInterval(function(){if(!state)return;
+ if(state.next>0){state.next--;if(state.next===0)refresh();else renderHud();}
+},1000);
+function celebrate(icon,text){
+ var d=document.createElement('div');d.className='edPop';
+ d.innerHTML='<div class="in"><span class="big">'+icon+'</span>'+esc(text)+'</div>';
+ document.body.appendChild(d);setTimeout(function(){d.remove();},2200);
+}
+/* ---- shop + chests sheet ---- */
+var PACKS=[[20,10],[50,20],[100,35]];
+function chestName(ty){return ty==='legendary'?t('أسطوري','Legendary'):ty==='rare'?t('نادر','Rare'):t('عادي','Normal');}
+function chestIcon(ty){return ty==='legendary'?'👑':ty==='rare'?'🎁':'📦';}
+async function openSheet(){
+ await refresh();
+ var ov=document.createElement('div');ov.id='edOv';
+ var packs=PACKS.map(function(p){
+  var dis=(state.energy+p[0]>100||state.gems<p[1])?' disabled':'';
+  return '<button type="button" class="pack" data-pack="'+p[0]+'"'+dis+'>⚡<b>+'+p[0]+'</b>'+
+   t('طاقة','energy')+'<br>💎 '+p[1]+'</button>';}).join('');
+ var chests=state.chests.length?state.chests.map(function(c){
+  return '<button type="button" class="chest" data-chest="'+esc(c.id)+'">'+
+   '<span class="ic">'+chestIcon(c.type)+'</span>'+chestName(c.type)+'<br>'+
+   t('اضغط للفتح','Tap to open')+'</button>';}).join('')
+  :'<p class="sub">'+t('لا صناديق بعد — أكمل درساً أو تحدياً لتكسب صندوقاً.','No chests yet — finish a lesson or challenge to earn one.')+'</p>';
+ ov.innerHTML='<div class="card" role="dialog" aria-modal="true">'+
+  '<h2>⚡ '+t('الطاقة والجواهر','Energy & Gems')+'</h2>'+
+  '<div class="sub">'+t('طاقتك ','Your energy ')+'<b>'+state.energy+'/100</b> · 💎 <b>'+state.gems+'</b>'+
+  (state.next?' · '+fmtNext(state.next):'')+
+  '<br>'+t('كل سؤال يخصم نقطة طاقة، وتتجدد 10 نقاط كل ساعة. 5 إجابات صحيحة متتالية = 1–5 جواهر.',
+           'Each question costs 1 energy; +10 every hour. 5 correct in a row = 1–5 gems.')+'</div>'+
+  '<h3>🛒 '+t('متجر الطاقة','Energy shop')+'</h3><div class="packs">'+packs+'</div>'+
+  '<h3>🎁 '+t('صناديق المكافآت','Reward chests')+' ('+state.chests.length+')</h3>'+
+  '<div class="chests">'+chests+'</div>'+
+  '<button type="button" class="close" id="edClose">'+t('إغلاق','Close')+'</button></div>';
+ document.body.appendChild(ov);
+ ov.addEventListener('click',function(ev){if(ev.target===ov)ov.remove();});
+ ov.querySelector('#edClose').onclick=function(){ov.remove();};
+ ov.querySelectorAll('[data-pack]').forEach(function(b){
+  b.onclick=async function(){b.disabled=true;await buy(+b.dataset.pack);ov.remove();openSheet();};});
+ ov.querySelectorAll('[data-chest]').forEach(function(b){
+  b.onclick=async function(){b.disabled=true;b.classList.add('edShake');
+   var award=await openChest(b.dataset.chest);
+   ov.remove();
+   if(award!=null)celebrate('💎','+'+award+' '+t('جوهرة!','gems!'));};});
+}
+document.getElementById('edHudBtn').onclick=openSheet;
+window.edOpenEnergyShop=openSheet;
+/* ---- actions ---- */
+async function buy(pack){
+ var price={20:10,50:20,100:35}[pack];if(!price)return;
+ if(sess()){var j=await rpc('ed_buy_energy',{p_pack:pack,p_event_key:'buy:'+uid()});
+  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();
+   toast2(j.ok?t('تم شراء الطاقة ⚡','Energy purchased ⚡')
+     :j.error==='energy_full'?t('طاقتك ممتلئة تقريباً','Energy almost full')
+     :t('جواهرك لا تكفي','Not enough gems'));return;}}
+ var w=regen(localLoad());
+ if(w.energy+pack>100){toast2(t('طاقتك ممتلئة تقريباً','Energy almost full'));return;}
+ if(w.gems<price){toast2(t('جواهرك لا تكفي','Not enough gems'));return;}
+ w.energy+=pack;w.gems-=price;localSave(w);state=fromLocal();renderHud();
+ toast2(t('تم شراء الطاقة ⚡','Energy purchased ⚡'));
+}
+async function openChest(id){
+ if(sess()){var j=await rpc('ed_open_chest',{p_chest_id:id});
+  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();
+   return j.award_gems!=null?j.award_gems:null;}
+  return null;}
+ var w=regen(localLoad());
+ var c=w.chests.filter(function(x){return x.id===id;})[0];
+ if(!c||c.status==='opened')return c?c.gems_awarded:null;
+ var award=c.type==='legendary'?30+Math.floor(Math.random()*31)
+          :c.type==='rare'?10+Math.floor(Math.random()*16)
+          :3+Math.floor(Math.random()*8);
+ c.status='opened';c.gems_awarded=award;w.gems+=award;localSave(w);
+ state=fromLocal();renderHud();return award;
+}
+async function grantChest(sourceKey,type){
+ if(sess()){var j=await rpc('ed_grant_chest',{p_source_key:sourceKey,p_type:type});
+  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();
+   if(j.granted)celebrate(chestIcon(type),t('كسبت صندوقاً ','You earned a ')+chestName(type)+t('!',' chest!'));
+   return;}}
+ var w=regen(localLoad());
+ if(w.chests.some(function(c){return c.source_key===sourceKey;}))return;
+ w.chests.push({id:uid(),type:type,source_key:sourceKey,status:'unopened'});
+ localSave(w);state=fromLocal();renderHud();
+ celebrate(chestIcon(type),t('كسبت صندوقاً ','You earned a ')+chestName(type)+t('!',' chest!'));
+}
+async function answer(correct,eventKey){
+ if(sess()){var j=await rpc('ed_answer',{p_event_key:eventKey,p_correct:!!correct});
+  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();
+   if(j.award_gems)celebrate('💎','+'+j.award_gems+' '+t('جواهر! 5 صحيحة متتالية 🔥','gems! 5 in a row 🔥'));
+   return j;}
+  /* server unreachable: fall through to local so learning never breaks */ }
+ var w=regen(localLoad());
+ if(w.events.indexOf(eventKey)>=0){state=fromLocal();renderHud();return{duplicate:true};}
+ if(w.energy<=0){state=fromLocal();renderHud();return{ok:false,error:'no_energy'};}
+ w.energy--;w.events.push(eventKey);
+ w.streak=correct?w.streak+1:0;var award=0;
+ if(w.streak>=5){award=1+Math.floor(Math.random()*5);w.gems+=award;w.streak=0;}
+ localSave(w);state=fromLocal();renderHud();
+ if(award)celebrate('💎','+'+award+' '+t('جواهر! 5 صحيحة متتالية 🔥','gems! 5 in a row 🔥'));
+ return{ok:true,award_gems:award};
+}
+/* ---- hook every question attempt (renderEx is the single question renderer) ---- */
+function hookQuestions(){
+ if(typeof renderEx!=='function'||renderEx.__edEnergy)return;
+ var orig=renderEx;
+ var wrapped=function(ex,host,prev,cb){
+  if(prev)return orig(ex,host,prev,cb); /* already answered: no charge */
+  if(state&&state.energy<=0){
+   host.innerHTML='<div style="text-align:center;padding:22px 10px">'+
+    '<div style="font-size:2.6rem">⚡</div><h3>'+t('نفدت طاقتك','Out of energy')+'</h3>'+
+    '<p>'+t('تتجدد الطاقة 10 نقاط كل ساعة','Energy refills +10 every hour')+
+    (state.next?' · '+fmtNext(state.next):'')+'</p>'+
+    '<button type="button" class="btn" id="edShopBtn">🛒 '+t('اشترِ طاقة بالجواهر','Buy energy with gems')+'</button></div>';
+   var b=host.querySelector('#edShopBtn');if(b)b.onclick=openSheet;
+   return;
+  }
+  var done=false,eventKey='ans:'+uid();
+  return orig(ex,host,prev,function(res){
+   if(!done&&res&&!res.skipped){done=true;answer(!!res.ok,eventKey);}
+   if(cb)cb(res);
+  });
+ };
+ wrapped.__edEnergy=true;
+ try{renderEx=wrapped;}catch(e){window.renderEx=wrapped;}
+}
+/* ---- chests from lesson / exam / daily-challenge completion ---- */
+var SEEN_KEY='dipl-en-wallet-seen-v1';
+function seenLoad(){try{return JSON.parse(ls(SEEN_KEY)||'null');}catch(e){return null;}}
+function checkCompletions(){
+ try{
+  var done=S.done||{},exams=S.exams||{},seen=seenLoad();
+  if(!seen){ /* first run: seed existing progress, no retroactive chests */
+   ls(SEEN_KEY,JSON.stringify({done:Object.keys(done),exams:Object.keys(exams)}));return;}
+  var changed=false;
+  Object.keys(done).forEach(function(k){
+   if(seen.done.indexOf(k)<0){seen.done.push(k);changed=true;
+    grantChest('lesson:'+k,done[k]>=0.9?'rare':'normal');}});
+  Object.keys(exams).forEach(function(k){
+   if(seen.exams.indexOf(k)<0){seen.exams.push(k);changed=true;
+    grantChest('exam:'+k,k.charAt(0)==='L'?'legendary':'rare');}});
+  if(changed)ls(SEEN_KEY,JSON.stringify(seen));
+ }catch(e){}
+}
+function hookRewards(){
+ if(typeof addXP!=='function'||addXP.__edEnergy)return;
+ var orig=addXP;
+ var wrapped=function(n){
+  var r=orig(n);
+  try{if(n===20)grantChest('daily:'+new Date().toISOString().slice(0,10),'normal');}catch(e){}
+  setTimeout(checkCompletions,300);
+  return r;
+ };
+ wrapped.__edEnergy=true;
+ try{addXP=wrapped;}catch(e){window.addXP=wrapped;}
+ checkCompletions();setInterval(checkCompletions,4000);
+}
+refresh().then(function(){hookQuestions();hookRewards();});
+document.addEventListener('visibilitychange',function(){if(!document.hidden)refresh();});
+window.edWalletRefresh=refresh;
 })();
 </script>
 </body></html>
