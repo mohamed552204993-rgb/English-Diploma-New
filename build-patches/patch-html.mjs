@@ -56,8 +56,9 @@ function edTtsDirectUrl(text,lang){
     encodeURIComponent(lang)+'&q='+encodeURIComponent(text);
 }
 function edTtsUrl(text,lang,rate,voice){
-  // Primary: Supabase Edge Function. With GOOGLE_TTS_API_KEY set it returns
-  // Google Cloud natural (Neural2) voices; otherwise translate_tts audio.
+  // Primary: Supabase Edge Function. It returns Gemini natural voices
+  // (existing AI key, no billing), Cloud Neural2 if that key is set,
+  // otherwise translate_tts audio.
   // Same text/lang/voice/rate is immutable-cached, generated once.
   const cfgUrl=(window.SUPABASE_CONFIG&&window.SUPABASE_CONFIG.url)||'https://seerwlfzfbiunhghynch.supabase.co';
   return cfgUrl.replace(/\/$/,'')+'/functions/v1/tts?lang='+encodeURIComponent(lang)+
@@ -122,7 +123,7 @@ function edPlayOnlineChunk(text,lang,rate,token,voice){
       if(!res.ok)throw new Error('tts '+res.status);
       // Natural voice already speaks at the requested rate server-side;
       // translate fallback ignores rate, so the player must apply it.
-      serverRate=(res.headers.get('x-tts-engine')==='natural');
+      serverRate=(['gemini','natural'].indexOf(res.headers.get('x-tts-engine'))>=0);
       const blob=await res.blob();
       if(!blob||blob.size<100)throw new Error('tts empty');
       objectUrl=URL.createObjectURL(blob);
