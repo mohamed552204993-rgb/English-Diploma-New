@@ -15036,8 +15036,7 @@ function addPlans(st){
 }
 function cardHtml(st){
  if(!st&&sess())return '<div class="card" id="edSubCard"><b>الاشتراك والدعوات</b>'+
-  '<p style="margin:6px 0">تعذّر تحميل خطتك وكود دعوتك الآن. حاول مرة أخرى.'+(lastStatusError?' <small dir="ltr">('+esc(lastStatusError)+')</small>':'')+'</p>'+
-  '<button type="button" class="dsbtn" id="edRetryBtn">إعادة المحاولة</button></div>';
+  '<p style="margin:6px 0">جارٍ تحميل خطتك…</p></div>';
  if(!st)return '<div class="card" id="edSubCard"><b>الاشتراك والدعوات</b>'+
   '<p style="margin:6px 0">سجّل الدخول لعرض خطتك وكود دعوتك. ادعُ صديقاً واكسب أسبوعاً مجانياً 🎁</p></div>';
  var sub=st.subscription||{},pro=!!sub.is_pro,code=(st.profile&&st.profile.referral_code)||'';
@@ -15047,12 +15046,29 @@ function cardHtml(st){
   (code?'<p style="margin:6px 0">كود دعوتك: <b dir="ltr">'+esc(code)+'</b></p>':'')+
   '<button type="button" class="dsbtn" id="edInviteBtn">🎁 ادعُ صديقاً واكسب أسبوعاً مجانياً</button></div>';
 }
-async function refreshCard(){
- var card=document.getElementById('edSubCard');if(!card)return;
- var st=sess()?await getStatus(false):null;
- card.outerHTML=cardHtml(st);bindCard();addPlans(st);
+/* plan card: a first load can race an expired session; retry by itself
+   every 6s (max 20 tries) after refreshing the session, showing loading
+   instead of a stuck error. Stops on success, logout, or card removal. */
+var cardRetryTimer=null,cardRetryTries=0,cardRefreshing=false;
+function scheduleCardRetry(){
+ if(cardRetryTimer||cardRetryTries>=20)return;
+ cardRetryTimer=setTimeout(function(){cardRetryTimer=null;
+  if(!document.getElementById('edSubCard')||!sess()){cardRetryTries=0;return;}
+  refreshCard();},6000);
 }
-function bindCard(){var b=document.getElementById('edInviteBtn');if(b)b.addEventListener('click',openInvites);var r=document.getElementById('edRetryBtn');if(r)r.addEventListener('click',function(){statusCache=null;refreshCard();});}
+async function refreshCard(){
+ var card=document.getElementById('edSubCard');if(!card||cardRefreshing)return;
+ cardRefreshing=true;
+ try{
+  var st=sess()?await getStatus(false):null;
+  if(!st&&sess()){await refreshSess();st=await getStatus(true);}
+  var cur=document.getElementById('edSubCard');if(!cur)return;
+  cur.outerHTML=cardHtml(st);bindCard();addPlans(st);
+  if(st){cardRetryTries=0;if(cardRetryTimer){clearTimeout(cardRetryTimer);cardRetryTimer=null;}}
+  else if(sess()){cardRetryTries++;scheduleCardRetry();}
+ }finally{cardRefreshing=false;}
+}
+function bindCard(){var b=document.getElementById('edInviteBtn');if(b)b.addEventListener('click',openInvites);var r=document.getElementById('edRetryBtn');if(r)r.addEventListener('click',function(){statusCache=null;cardRetryTries=0;refreshCard();});}
 function injectCard(){
  if(document.getElementById('edSubCard'))return;
  var page=document.querySelector('.dsPage');if(!page)return;
