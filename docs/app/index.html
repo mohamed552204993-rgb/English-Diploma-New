@@ -16277,9 +16277,37 @@ function localCorrect(text){
 function fixHtml(title,score,fixed,notes,extra){
  return '<div class="card" style="margin-top:10px"><b>'+esc(title)+'</b>'+
   (score!=null?' <span style="color:#059669">النتيجة: '+score+'/100</span>':'')+
-  '<h4 style="margin:10px 0 4px">النص المصحّح</h4><p dir="ltr" data-grammar-interactive="true" style="text-align:left;line-height:1.9">'+esc(fixed)+'</p>'+
-  (notes&&notes.length?'<h4 style="margin:10px 0 4px">أخطاؤك وشرحها</h4><ul>'+notes.map(function(n){return '<li style="line-height:1.8">'+esc(n)+'</li>';}).join('')+'</ul>':'<p>لم أجد أخطاء أساسية. أحسنت ✅</p>')+
+  (fixed?'<h4 style="margin:10px 0 4px">النص المصحّح</h4><p dir="ltr" data-grammar-interactive="true" style="text-align:left;line-height:1.9">'+esc(fixed)+'</p>':'')+
+  (notes&&notes.length?'<h4 style="margin:10px 0 4px">أخطاؤك وشرحها</h4><ul>'+notes.map(function(n){return '<li style="line-height:1.8">'+esc(n)+'</li>';}).join('')+'</ul>':'')+
   (extra||'')+'</div>';
+}
+function aiFixHtml(reply,j){
+ var m=reply.match(/(\d{1,3})\s*\/\s*100/);
+ var score=m?Math.min(100,+m[1]):null;
+ var clean=reply.replace(/\*\*/g,'');
+ function section(names){
+  var re=new RegExp('(?:^|\n)\\s*(?:#+\\s*)?(?:'+names+')\\s*[:：]?\\s*([\\s\\S]*?)(?=\n\\s*(?:#+\\s*)?(?:النتيجة|النص المصحّح|النص المصحح|الأخطاء|أخطاؤك وشرحها|صياغة أفضل|صياغة أجمل)\\s*[:：]|$)');
+  var mm=clean.match(re);return mm?mm[1].trim():'';
+ }
+ var corrected=(j&&j.improved)||section('النص المصحّح|النص المصحح');
+ var better=section('صياغة أفضل|صياغة أجمل');
+ var cs=((j&&j.corrections)||[]).filter(function(c){return c&&c.better;});
+ var notes=cs.map(function(c){return '«'+(c.original||'')+'» ← «'+c.better+'»'+(c.why?' — '+c.why:'');});
+ if(!notes.length){
+  var errText=section('الأخطاء|أخطاؤك وشرحها');
+  if(errText&&!/^(لا توجد أخطاء|لم أجد أخطاء|بدون أخطاء|لا أخطاء)/.test(errText)){
+   notes=errText.split(/\n+/).map(function(x){return x.replace(/^\s*(?:[-•*]|\d+[.)\-])\s*/,'').trim();}).filter(Boolean);
+  }
+ }
+ if(!corrected&&!notes.length&&!better){
+  return '<div class="card" style="margin-top:10px"><b>تصحيح المدرس الذكي 🤖</b>'+
+   (score!=null?' <span style="color:#059669">النتيجة: '+score+'/100</span>':'')+
+   '<div style="line-height:1.9;white-space:pre-wrap;margin-top:8px">'+esc(clean)+'</div></div>';
+ }
+ var extra='';
+ if(!notes.length&&/(لا توجد أخطاء|لم أجد أخطاء|بدون أخطاء)/.test(clean))extra+='<p>لم أجد أخطاء أساسية. أحسنت ✅</p>';
+ if(better)extra+='<h4 style="margin:10px 0 4px">صياغة أفضل</h4><p dir="ltr" data-grammar-interactive="true" style="text-align:left;line-height:1.9">'+esc(better)+'</p>';
+ return fixHtml('تصحيح المدرس الذكي 🤖',score,corrected,notes,extra);
 }
 async function correctWriting(l,el){
  var draftEl=el.querySelector('#edCurrDraft'),out=el.querySelector('#edCurrFix'),btn=el.querySelector('#edCurrCorrect');
@@ -16287,11 +16315,13 @@ async function correctWriting(l,el){
  var text=draftEl.value.trim();
  if(!text){out.innerHTML='<p>اكتب شيئاً أولاً ثم اضغط «صحّح كتابتي».</p>';return;}
  if(btn){btn.disabled=true;btn.textContent='جارٍ التصحيح…';}
- var local=localCorrect(text);
+ out.innerHTML='<div class="card" style="margin-top:10px">جارٍ التصحيح…</div>';
  var sess=null;try{sess=JSON.parse(localStorage.getItem('dipl-en-sess'));}catch(e){}
  var cfg=window.SUPABASE_CONFIG;
  function fallback(reason){
-  out.innerHTML=fixHtml('تصحيح أساسي فوري',local.score,local.fixed,local.notes,
+  var local=localCorrect(text);
+  out.innerHTML=fixHtml('تصحيح أساسي محلي (بديل)',local.score,local.fixed,local.notes,
+   (local.notes.length?'':'<p>لم أجد أخطاء أساسية في الفحص المحلي.</p>')+
    '<p style="opacity:.8">'+esc(reason)+' هذا تصحيح قواعد وإملاء أساسي داخل التطبيق، وليس تصحيح المدرس الذكي.</p>');
  }
  if(!sess||!sess.access_token||!cfg||!cfg.url){fallback('سجّل الدخول ليصحّح لك المدرس الذكي تصحيحاً كاملاً.');}
@@ -16306,11 +16336,7 @@ async function correctWriting(l,el){
    var j=await r.json();
    var reply=String(j.reply||'').trim();
    if(!reply)throw {code:0};
-   var m=reply.match(/(\d{1,3})\s*\/\s*100/);
-   var cs=(j.corrections||[]).filter(function(c){return c&&c.better;});
-   var notes=cs.map(function(c){return '«'+c.original+'» ← «'+c.better+'»'+(c.why?' — '+c.why:'');});
-   out.innerHTML=fixHtml('تصحيح المدرس الذكي 🤖',m?Math.min(100,+m[1]):null,j.improved||local.fixed,notes,
-    '<div style="line-height:1.9;white-space:pre-wrap;margin-top:8px">'+esc(reply)+'</div>');
+   out.innerHTML=aiFixHtml(reply,j);
   }catch(e){
    var c=e&&e.code;
    fallback(c===429?'وصلت إلى حد المدرس الذكي اليومي، عُد غداً.':
