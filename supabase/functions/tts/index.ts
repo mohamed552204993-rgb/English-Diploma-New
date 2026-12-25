@@ -4,9 +4,14 @@
 // model) using the existing AI_API_KEY secret shared with ai-tutor.
 // This needs no Google Cloud billing account and no new key: the same
 // free-tier Gemini key that powers the tutor synthesizes natural
-// voices (Kore female / Charon male) through the Interactions API.
-// The verbatim transcript stays in `text`; accent and pace go in the
-// speech_metadata style annotation, which is never read aloud.
+// voices (Kore female / Charon male) through generateContent.
+// The verbatim transcript stays in the part `text`; accent and pace
+// go in that part's `speech_metadata.style`, never read aloud. The
+// voice is generationConfig.speechConfig.voiceConfig.
+// prebuiltVoiceConfig.voiceName with responseModalities ["AUDIO"]
+// (documented Gemini 3.8 TTS schema). Do NOT use the Interactions
+// annotations shape here: live deploy returned 400 Unknown name
+// "speech_metadata" at 'generation_config' on 2026-12-25.
 //
 // Fallbacks, in order: Google Cloud Text-to-Speech Neural2 when a
 // GOOGLE_TTS_API_KEY secret exists, then the translate_tts proxy
@@ -164,33 +169,42 @@ async function geminiTts(
   voiceKind: "female" | "male",
 ): Promise<{ bytes: Uint8Array; mime: string; voice: string } | null> {
   const voice = GEMINI_VOICES[voiceKind];
-  const body = JSON.stringify({
-    model: GEMINI_MODELS[0],
-    input: [{
-      type: "user_input",
-      content: [{
-        type: "text",
-        text,
-        annotations: [{ type: "speech_metadata", style: styleFor(lang, rate) }],
-      }],
+  // Documented generateContent schema for gemini-3.8-flash-tts:
+  // only these fields, no Interactions annotations/response_format.
+  // languageCode is BCP-47; Arabic is left to auto-detection plus
+  // the style direction (ar-XA is a Cloud TTS code, not sent here).
+  const speechConfig: Record<string, unknown> = {
+    voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+  };
+  if (lang === "en-US" || lang === "en") speechConfig.languageCode = "en-US";
+  if (lang === "en-GB") speechConfig.languageCode = "en-GB";
+  const payload = JSON.stringify({
+    contents: [{
+      parts: [{ text, speech_metadata: { style: styleFor(lang, rate) } }],
     }],
-    response_format: { type: "audio", mime_type: "audio/wav", sample_rate: 24000 },
-    generation_config: { speech_config: [{ voice }] },
+    generationConfig: {
+      responseModalities: ["AUDIO"],
+      speechConfig,
+    },
   });
   for (const model of GEMINI_MODELS) {
     try {
-      const payload = JSON.parse(body);
-      payload.model = model;
-      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(8000),
-      });
+      const r = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/" +
+          model + ":generateContent",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+          body: payload,
+          signal: AbortSignal.timeout(8000),
+        },
+      );
       if (!r.ok) {
         // Quota/model errors: try the next model, then fallbacks.
-        // Log status and model only, never the key or text.
-        console.error("gemini_tts_failed", model, r.status);
+        // Log status, model and Google's error message only, never
+        // the key or the text, so schema errors are diagnosable.
+        const detail = (await r.text().catch(() => "")).slice(0, 300);
+        console.error("gemini_tts_failed", model, r.status, detail);
         continue;
       }
       const found = extractAudio(await r.json());
@@ -237,7 +251,7 @@ Deno.serve(async (req) => {
   const voiceName = intended === "gemini"
     ? GEMINI_VOICES[voiceKind]
     : CLOUD_VOICES[lang][voiceKind];
-  const etag = await etagFor(["v2", intended, lang, voiceName, String(rate), text]);
+  const etag = await etagFor(["v3", intended, lang, voiceName, String(rate), text]);
   if (req.headers.get("if-none-match") === etag) {
     return new Response(null, { status: 304, headers: { ...cors, "Cache-Control": CACHE, ETag: etag } });
   }
@@ -268,7 +282,7 @@ Deno.serve(async (req) => {
         if (j && typeof j.audioContent === "string" && j.audioContent.length > 100) {
           const cloudEtag = intended === "natural"
             ? etag
-            : await etagFor(["v2", "natural", lang, voice[voiceKind], String(rate), text]);
+            : await etagFor(["v3", "natural", lang, voice[voiceKind], String(rate), text]);
           return audioResponse(
             base64ToBytes(j.audioContent),
             "audio/mpeg",
@@ -292,7 +306,7 @@ Deno.serve(async (req) => {
     if (!r.ok || !r.body) return new Response("tts_upstream_" + r.status, { status: 502, headers: cors });
     const fallbackEtag = intended === "translate"
       ? etag
-      : await etagFor(["v2", "translate", lang, voiceName, String(rate), text]);
+      : await etagFor(["v3", "translate", lang, voiceName, String(rate), text]);
     return new Response(r.body, {
       headers: {
         ...cors,
