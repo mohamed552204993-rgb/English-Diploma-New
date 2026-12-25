@@ -2,7 +2,10 @@
 //
 // Primary: Amazon Polly Neural (Joanna female / Matthew male,
 // us-east-1, SigV4-signed with AWS_ACCESS_KEY_ID /
-// AWS_SECRET_ACCESS_KEY secrets) for English. Arabic and any
+// AWS_SECRET_ACCESS_KEY secrets) for English. Polly Generative
+// (Ruth female / Stephen male) is opt-in only, via
+// voice=female2|male2 or engine=generative, until Mohammed
+// approves it as the default. Arabic and any
 // Polly failure fall through to Gemini TTS (gemini-3.8-flash-tts, then the flash-lite TTS
 // model) using the existing AI_API_KEY secret shared with ai-tutor.
 // This needs no Google Cloud billing account and no new key: the same
@@ -238,6 +241,7 @@ async function geminiTts(
 }
 
 const POLLY_VOICES = { female: "Joanna", male: "Matthew" };
+const POLLY_GENERATIVE_VOICES = { female: "Ruth", male: "Stephen" };
 const POLLY_REGION = "us-east-1";
 
 function hex(bytes: Uint8Array): string {
@@ -261,17 +265,21 @@ async function pollyTts(
   text: string,
   rate: number,
   voiceKind: "female" | "male",
+  engine: "neural" | "generative" = "neural",
+  plainText = false,
 ): Promise<{ bytes: Uint8Array; mime: string; voice: string } | null> {
-  const voice = POLLY_VOICES[voiceKind];
+  const voice = engine === "generative"
+    ? POLLY_GENERATIVE_VOICES[voiceKind]
+    : POLLY_VOICES[voiceKind];
   const pct = Math.round(rate * 100);
   const ssml = `<speak><prosody rate="${pct}%">${xmlEscape(text)}</prosody></speak>`;
   const body = JSON.stringify({
-    Engine: "neural",
+    Engine: engine,
     LanguageCode: "en-US",
     OutputFormat: "mp3",
     SampleRate: "24000",
-    Text: ssml,
-    TextType: "ssml",
+    Text: plainText ? text : ssml,
+    TextType: plainText ? "text" : "ssml",
     VoiceId: voice,
   });
   const host = `polly.${POLLY_REGION}.amazonaws.com`;
@@ -303,7 +311,12 @@ async function pollyTts(
     });
     if (!r.ok) {
       const detail = (await r.text().catch(() => "")).slice(0, 300);
-      console.error("polly_tts_failed", r.status, detail);
+      console.error("polly_tts_failed", engine, r.status, detail);
+      // Generative SSML support is partial; retry once as plain
+      // text (rate then has no effect) before giving up to Gemini.
+      if (engine === "generative" && !plainText) {
+        return pollyTts(accessKey, secretKey, text, rate, voiceKind, engine, true);
+      }
       return null;
     }
     const bytes = new Uint8Array(await r.arrayBuffer());
@@ -323,7 +336,13 @@ Deno.serve(async (req) => {
   const text = (u.searchParams.get("text") || "").trim();
   const lang = u.searchParams.get("lang") || "en-US";
   const rate = Math.min(1.5, Math.max(0.3, parseFloat(u.searchParams.get("rate") || "0.85") || 0.85));
-  const voiceKind = u.searchParams.get("voice") === "male" ? "male" : "female";
+  const voiceParam = u.searchParams.get("voice") || "female";
+  const voiceKind = voiceParam.startsWith("male") ? "male" : "female";
+  const pollyEngine: "neural" | "generative" =
+    voiceParam === "female2" || voiceParam === "male2" ||
+      u.searchParams.get("engine") === "generative"
+      ? "generative"
+      : "neural";
   if (!text || text.length > 200) return new Response("invalid_text", { status: 400, headers: cors });
   if (!LANGS.has(lang)) return new Response("invalid_lang", { status: 400, headers: cors });
 
@@ -332,9 +351,13 @@ Deno.serve(async (req) => {
   const pollyReady = !!(awsKey && awsSecret && lang.startsWith("en"));
   const geminiKey = (Deno.env.get("AI_API_KEY") || "").trim();
   const cloudKey = (Deno.env.get("GOOGLE_TTS_API_KEY") || "").trim();
-  const intended = pollyReady ? "polly" : geminiKey ? "gemini" : cloudKey ? "natural" : "translate";
+  const intended = pollyReady
+    ? (pollyEngine === "generative" ? "polly-generative" : "polly")
+    : geminiKey ? "gemini" : cloudKey ? "natural" : "translate";
   const voiceName = intended === "polly"
     ? POLLY_VOICES[voiceKind]
+    : intended === "polly-generative"
+    ? POLLY_GENERATIVE_VOICES[voiceKind]
     : intended === "gemini"
     ? GEMINI_VOICES[voiceKind]
     : CLOUD_VOICES[lang][voiceKind];
@@ -344,8 +367,8 @@ Deno.serve(async (req) => {
   }
 
   if (pollyReady) {
-    const got = await pollyTts(awsKey, awsSecret, text, rate, voiceKind);
-    if (got) return audioResponse(got.bytes, got.mime, etag, "polly", got.voice, CACHE);
+    const got = await pollyTts(awsKey, awsSecret, text, rate, voiceKind, pollyEngine);
+    if (got) return audioResponse(got.bytes, got.mime, etag, intended, got.voice, CACHE);
   }
 
   if (geminiKey) {
