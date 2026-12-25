@@ -16407,7 +16407,7 @@ window.__edCurriculum={open:openSection,counts:function(){var o={};Object.keys(S
    invalidates stale TTS requests via a generation token. */
 (function(){
 'use strict';
-var AM={gen:0,mode:'idle',passage:null,word:null,timer:0,startedAt:0,curText:'',bar:null,_internal:false};
+var AM={gen:0,mode:'idle',passage:null,word:null,interrupt:null,timer:0,startedAt:0,curText:'',bar:null,_internal:false};
 function estMs(text,rate){return Math.max(700,String(text||'').length*88/(rate||0.9));}
 function clearSel(){try{document.querySelectorAll('.wd.sel').forEach(function(x){x.classList.remove('sel');});}catch(e){}}
 function hardStop(){
@@ -16425,7 +16425,7 @@ function showBar(){
   AM.bar.addEventListener('click',function(ev){
    var b=ev.target.closest('[data-am]');if(!b)return;ev.stopPropagation();
    if(b.dataset.am==='stop'){AM.stop();return;}
-   if(b.dataset.am==='restart'){if(AM.passage){AM.passage.part=0;AM.passage.offset=0;AM.passage.paused=false;playPart();}return;}
+   if(b.dataset.am==='restart'){if(AM.passage){AM.interrupt=null;AM.word=null;AM.passage.part=0;AM.passage.offset=0;AM.passage.paused=false;playPart();}return;}
    if(AM.mode==='passage')AM.pause();else if(AM.passage&&AM.passage.paused)AM.resume();
   });
  }
@@ -16479,7 +16479,7 @@ function playPart(){
 AM.playPassage=function(parts,opts){
  opts=opts||{};hardStop();
  AM.passage={parts:parts,part:opts.part||0,offset:opts.offset||0,slow:!!opts.slow,paused:false};
- AM.word=null;playPart();
+ AM.word=null;AM.interrupt=null;playPart();
 };
 AM.registerPassage=function(parts,opts){
  opts=opts||{};
@@ -16496,8 +16496,8 @@ AM.pause=function(){
  while(p.offset>0&&full[p.offset-1]!==' ')p.offset--;
  hardStop();AM.mode='idle';p.paused=true;showBar();
 };
-AM.resume=function(){if(AM.passage){AM.passage.paused=false;AM.word=null;playPart();}};
-AM.stop=function(){hardStop();AM.mode='idle';AM.passage=null;AM.word=null;clearSel();showBar();};
+AM.resume=function(){if(AM.passage){AM.passage.paused=false;AM.word=null;AM.interrupt=null;playPart();}};
+AM.stop=function(){hardStop();AM.mode='idle';AM.passage=null;AM.word=null;AM.interrupt=null;clearSel();showBar();};
 AM.speakWord=function(word,el){
  hardStop();AM.mode='word';AM.word={word:word,el:el||null};
  if(el){clearSel();el.classList.add('sel');}
@@ -16507,9 +16507,18 @@ AM.speakWord=function(word,el){
 /* Tap a word inside a passage: stop passage, speak word alone.
    Second tap on same word: stop word, resume passage from that word. */
 AM.tapWord=function(word,el,unitText,offset){
- if(AM.mode==='word'&&AM.word&&el&&AM.word.el===el){
+ /* Second tap on the SAME word that interrupted the passage resumes it
+    from that word -- even after the word audio has finished (mode back
+    to 'idle'), which is the normal case for a short word. Identity is
+    the element, or same unit+offset if the element was re-rendered. */
+ var it=AM.interrupt;
+ var sameWord=it&&AM.mode!=='passage'&&(
+  (el&&it.el===el)||
+  (unitText!=null&&offset!=null&&it.unitText!=null&&
+   String(it.unitText).trim()===String(unitText).trim()&&it.offset===offset));
+ if(sameWord){
   var p=AM.passage;
-  hardStop();AM.word=null;
+  hardStop();AM.word=null;AM.interrupt=null;
   if(p){p.paused=false;playPart();}
   else if(unitText!=null&&offset!=null){
    AM.playPassage([{text:unitText}],{offset:offset});
@@ -16517,18 +16526,22 @@ AM.tapWord=function(word,el,unitText,offset){
   return;
  }
  /* locate this word inside the saved passage, if any */
- var saved=AM.passage;
+ var saved=AM.passage,matched=false;
  if(saved&&unitText!=null){
   for(var i=0;i<saved.parts.length;i++){
    if(String(saved.parts[i].text||'').trim()===String(unitText).trim()){
-    saved.part=i;saved.offset=offset||0;saved.paused=true;break;
+    saved.part=i;saved.offset=offset||0;saved.paused=true;matched=true;break;
    }
   }
- }else if(unitText!=null&&offset!=null){
+ }
+ if(!matched&&unitText!=null&&offset!=null){
   saved={parts:[{text:unitText}],part:0,offset:offset,slow:false,paused:true};
   AM.passage=saved;
  }
  if(saved)saved.paused=true;
+ /* remember the interruption so the next tap on this word resumes;
+    speakWord finishing must not clear it */
+ AM.interrupt={el:el||null,word:word,unitText:(unitText!=null?unitText:null),offset:(offset!=null?offset:null)};
  AM.speakWord(word,el);
 };
 window.__edAM=AM;
