@@ -1,6 +1,9 @@
 // English Diploma TTS.
 //
-// Primary: Gemini TTS (gemini-3.8-flash-tts, then the flash-lite TTS
+// Primary: Amazon Polly Neural (Joanna female / Matthew male,
+// us-east-1, SigV4-signed with AWS_ACCESS_KEY_ID /
+// AWS_SECRET_ACCESS_KEY secrets) for English. Arabic and any
+// Polly failure fall through to Gemini TTS (gemini-3.8-flash-tts, then the flash-lite TTS
 // model) using the existing AI_API_KEY secret shared with ai-tutor.
 // This needs no Google Cloud billing account and no new key: the same
 // free-tier Gemini key that powers the tutor synthesizes natural
@@ -234,6 +237,85 @@ async function geminiTts(
   return null;
 }
 
+const POLLY_VOICES = { female: "Joanna", male: "Matthew" };
+const POLLY_REGION = "us-east-1";
+
+function hex(bytes: Uint8Array): string {
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function sha256Hex(data: string): Promise<string> {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data))));
+}
+async function hmac(key: Uint8Array, data: string): Promise<Uint8Array> {
+  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(data)));
+}
+function xmlEscape(t: string): string {
+  return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+}
+
+async function pollyTts(
+  accessKey: string,
+  secretKey: string,
+  text: string,
+  rate: number,
+  voiceKind: "female" | "male",
+): Promise<{ bytes: Uint8Array; mime: string; voice: string } | null> {
+  const voice = POLLY_VOICES[voiceKind];
+  const pct = Math.round(rate * 100);
+  const ssml = `<speak><prosody rate="${pct}%">${xmlEscape(text)}</prosody></speak>`;
+  const body = JSON.stringify({
+    Engine: "neural",
+    LanguageCode: "en-US",
+    OutputFormat: "mp3",
+    SampleRate: "24000",
+    Text: ssml,
+    TextType: "ssml",
+    VoiceId: voice,
+  });
+  const host = `polly.${POLLY_REGION}.amazonaws.com`;
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const payloadHash = await sha256Hex(body);
+  const canonicalHeaders =
+    `content-type:application/json\nhost:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+  const signedHeaders = "content-type;host;x-amz-content-sha256;x-amz-date";
+  const canonicalRequest = ["POST", "/v1/speech", "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
+  const scope = `${dateStamp}/${POLLY_REGION}/polly/aws4_request`;
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, await sha256Hex(canonicalRequest)].join("\n");
+  let k: Uint8Array = new TextEncoder().encode("AWS4" + secretKey);
+  for (const part of [dateStamp, POLLY_REGION, "polly", "aws4_request"]) k = await hmac(k, part);
+  const signature = hex(await hmac(k, stringToSign));
+  try {
+    const r = await fetch(`https://${host}/v1/speech`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Amz-Content-Sha256": payloadHash,
+        "X-Amz-Date": amzDate,
+        Authorization:
+          `AWS4-HMAC-SHA256 Credential=${accessKey}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+      },
+      body,
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) {
+      const detail = (await r.text().catch(() => "")).slice(0, 300);
+      console.error("polly_tts_failed", r.status, detail);
+      return null;
+    }
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    if (bytes.length < 100) return null;
+    return { bytes, mime: "audio/mpeg", voice };
+  } catch (e) {
+    console.error("polly_tts_error", String(e).slice(0, 120));
+    return null;
+  }
+}
+
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   if (req.method !== "GET") return new Response("method_not_allowed", { status: 405, headers: cors });
@@ -245,20 +327,35 @@ Deno.serve(async (req) => {
   if (!text || text.length > 200) return new Response("invalid_text", { status: 400, headers: cors });
   if (!LANGS.has(lang)) return new Response("invalid_lang", { status: 400, headers: cors });
 
+  const awsKey = (Deno.env.get("AWS_ACCESS_KEY_ID") || "").trim();
+  const awsSecret = (Deno.env.get("AWS_SECRET_ACCESS_KEY") || "").trim();
+  const pollyReady = !!(awsKey && awsSecret && lang.startsWith("en"));
   const geminiKey = (Deno.env.get("AI_API_KEY") || "").trim();
   const cloudKey = (Deno.env.get("GOOGLE_TTS_API_KEY") || "").trim();
-  const intended = geminiKey ? "gemini" : cloudKey ? "natural" : "translate";
-  const voiceName = intended === "gemini"
+  const intended = pollyReady ? "polly" : geminiKey ? "gemini" : cloudKey ? "natural" : "translate";
+  const voiceName = intended === "polly"
+    ? POLLY_VOICES[voiceKind]
+    : intended === "gemini"
     ? GEMINI_VOICES[voiceKind]
     : CLOUD_VOICES[lang][voiceKind];
-  const etag = await etagFor(["v3", intended, lang, voiceName, String(rate), text]);
+  const etag = await etagFor(["v4", intended, lang, voiceName, String(rate), text]);
   if (req.headers.get("if-none-match") === etag) {
     return new Response(null, { status: 304, headers: { ...cors, "Cache-Control": CACHE, ETag: etag } });
   }
 
+  if (pollyReady) {
+    const got = await pollyTts(awsKey, awsSecret, text, rate, voiceKind);
+    if (got) return audioResponse(got.bytes, got.mime, etag, "polly", got.voice, CACHE);
+  }
+
   if (geminiKey) {
     const got = await geminiTts(geminiKey, text, lang, rate, voiceKind);
-    if (got) return audioResponse(got.bytes, got.mime, etag, "gemini", got.voice, CACHE);
+    if (got) {
+      const gEtag = intended === "gemini" ? etag
+        : await etagFor(["v4", "gemini", lang, got.voice, String(rate), text]);
+      return audioResponse(got.bytes, got.mime, gEtag, "gemini", got.voice,
+        intended === "gemini" ? CACHE : FALLBACK_CACHE);
+    }
   }
 
   if (cloudKey) {
@@ -282,7 +379,7 @@ Deno.serve(async (req) => {
         if (j && typeof j.audioContent === "string" && j.audioContent.length > 100) {
           const cloudEtag = intended === "natural"
             ? etag
-            : await etagFor(["v3", "natural", lang, voice[voiceKind], String(rate), text]);
+            : await etagFor(["v4", "natural", lang, voice[voiceKind], String(rate), text]);
           return audioResponse(
             base64ToBytes(j.audioContent),
             "audio/mpeg",
@@ -306,7 +403,7 @@ Deno.serve(async (req) => {
     if (!r.ok || !r.body) return new Response("tts_upstream_" + r.status, { status: 502, headers: cors });
     const fallbackEtag = intended === "translate"
       ? etag
-      : await etagFor(["v3", "translate", lang, voiceName, String(rate), text]);
+      : await etagFor(["v4", "translate", lang, voiceName, String(rate), text]);
     return new Response(r.body, {
       headers: {
         ...cors,
