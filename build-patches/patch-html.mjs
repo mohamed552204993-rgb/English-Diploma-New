@@ -4025,38 +4025,74 @@ function openCum(block){
   persist();refreshCard();
  });
 }
-/* ---------- home card ---------- */
+/* ---------- review hub: one compact card, list inside (2026-12-26) ----------
+   Mohammed: cumulative cards flooded home/practice. Now home shows ONE
+   compact row; tapping opens an organized hub overlay listing today's
+   review + cumulative reviews grouped by level. Same sessions/XP. */
+function openReviewHub(){
+ seed();
+ var due=dueCards().length,blocks=cumBlocks();
+ var card=overlay().querySelector('#edSrsCard');
+ var html='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">'+
+  '<h2 style="margin:0;font-size:21px">🔁 مراجعاتي</h2>'+
+  '<button type="button" id="edSrsHubClose" aria-label="إغلاق" style="border:none;background:#eef3f6;color:#33505f;width:36px;height:36px;border-radius:50%;font-size:18px;cursor:pointer">✕</button></div>'+
+  '<p style="margin:2px 0 14px;color:#5a6b78;font-size:15px">مراجعة قصيرة كل يوم تثبّت كلماتك وقواعدك في ذاكرتك.</p>';
+ if(due){
+  html+='<div style="border:2px solid #bfe6d6;background:#e9f7f1;border-radius:16px;padding:14px;margin-bottom:14px">'+
+   '<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:17px">مراجعة اليوم</b>'+
+   '<span style="background:#0a7d5c;color:#fff;border-radius:99px;padding:2px 12px;font-weight:800">'+due+' بطاقة</span></div>'+
+   '<p style="margin:6px 0 10px;color:#33505f;font-size:15px">من دروسك المكتملة، بجدولة متباعدة حتى لا تنساها.</p>'+
+   '<button type="button" id="edSrsHubStart" style="display:block;width:100%;padding:13px;border:none;border-radius:13px;background:#0a7d5c;color:#fff;font-size:17px;font-weight:800;cursor:pointer">ابدأ مراجعة اليوم ('+Math.min(due,20)+')</button></div>';
+ }
+ if(blocks.length){
+  html+='<b style="font-size:17px">📚 مراجعات تراكمية</b>'+
+   '<p style="margin:4px 0 10px;color:#5a6b78;font-size:15px">كل مراجعة ١٥ سؤالاً من ٥ دروس، و+10 XP عند إكمالها.</p>';
+  var byLv={};
+  blocks.forEach(function(b){(byLv[b.level]=byLv[b.level]||[]).push(b);});
+  Object.keys(byLv).forEach(function(lv){
+   html+='<div style="margin:12px 0 6px"><span style="background:#14202b;color:#fff;border-radius:8px;padding:2px 10px;font-weight:800" dir="ltr">'+lv+'</span>'+
+    ' <span style="color:#5a6b78;font-size:14px">'+byLv[lv].length+' مراجعة جاهزة</span></div>';
+   byLv[lv].forEach(function(b){
+    html+='<button type="button" data-cum="'+b.key+'" style="display:flex;justify-content:space-between;align-items:center;width:100%;margin:6px 0;padding:13px 14px;border-radius:13px;border:2px solid #d7e3ea;background:#fff;color:#14202b;font-size:16px;font-weight:700;cursor:pointer;text-align:right">'+
+     '<span>دروس <span dir="ltr">'+b.from+'–'+b.to+'</span></span><span style="color:#0a7d5c">ابدأ ←</span></button>';
+   });
+  });
+ }
+ if(!due&&!blocks.length)html+='<p style="text-align:center;color:#5a6b78;padding:18px 0">🎉 لا مراجعات مستحقة الآن. أكمل درساً جديداً وستظهر مراجعته هنا.</p>';
+ card.innerHTML=html;
+ card.querySelector('#edSrsHubClose').onclick=closeOv;
+ var st=card.querySelector('#edSrsHubStart');
+ if(st)st.onclick=openReview;
+ card.querySelectorAll('[data-cum]').forEach(function(b){
+  b.onclick=function(){
+   var blk=cumBlocks().filter(function(x){return x.key===b.dataset.cum;})[0];
+   if(blk)openCum(blk);
+  };
+ });
+}
 function refreshCard(){
  seed();
  var host=document.getElementById('page')||document.body;
  var old=document.getElementById('edSrsHome');
  var due=dueCards().length,blocks=cumBlocks();
  if(!due&&!blocks.length){if(old)old.remove();return;}
- /* only on home view */
+ /* only on home view, never in Practice or elsewhere */
  try{if(typeof R!=='undefined'&&R.view!=='index'){if(old)old.remove();return;}}catch(e){}
- var el=old||document.createElement('div');
- el.id='edSrsHome';
- el.style.cssText='margin:14px 16px;padding:16px;border-radius:18px;background:#e9f7f1;border:2px solid #bfe6d6;color:#14202b';
- var html='<div style="font-size:19px;font-weight:800">🔁 المراجعة المتباعدة</div>';
- if(due)html+='<p style="margin:6px 0 10px;color:#33505f">عندك <b>'+due+'</b> بطاقة مستحقة اليوم من دروسك المكتملة. عشر دقائق تثبّتها في ذاكرتك.</p>'+btn('ابدأ مراجعة اليوم ('+Math.min(due,20)+')',true);
- blocks.forEach(function(b){
-  html+='<p style="margin:10px 0 6px;color:#33505f">أكملت ٥ دروس في '+b.level+' — وقت المراجعة التراكمية (دروس '+b.from+'–'+b.to+') و+10 XP.</p>'+
-   '<button type="button" data-cum="'+b.key+'" style="display:block;width:100%;margin:8px 0;padding:14px;border-radius:14px;border:2px solid #0a7d5c;background:#fff;color:#0a7d5c;font-size:17px;font-weight:700;cursor:pointer">📚 مراجعة تراكمية '+b.level+' · '+b.from+'–'+b.to+'</button>';
- });
- el.innerHTML=html;
+ var el=old||document.createElement('button');
+ el.id='edSrsHome';el.type='button';
+ el.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:10px;width:calc(100% - 32px);margin:14px 16px;padding:14px 16px;border-radius:18px;background:#e9f7f1;border:2px solid #bfe6d6;color:#14202b;cursor:pointer;text-align:right;font-family:inherit';
+ var parts=[];
+ if(due)parts.push(due+' بطاقة اليوم');
+ if(blocks.length)parts.push(blocks.length+' مراجعة تراكمية');
+ el.innerHTML='<span><span style="display:block;font-size:18px;font-weight:800">🔁 مراجعاتي</span>'+
+  '<span style="display:block;color:#33505f;font-size:15px;margin-top:2px">'+parts.join(' · ')+'</span></span>'+
+  '<span style="background:#0a7d5c;color:#fff;border-radius:99px;padding:8px 16px;font-weight:800;white-space:nowrap">افتح ←</span>';
  if(!old){
   var anchor=host.querySelector('h1,h2');
   if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(el,anchor.nextSibling);
   else host.insertBefore(el,host.firstChild);
  }
- var start=el.querySelector('[data-srs-btn]');
- if(start)start.onclick=openReview;
- el.querySelectorAll('[data-cum]').forEach(function(b){
-  b.onclick=function(){
-   var blk=cumBlocks().filter(function(x){return x.key===b.dataset.cum;})[0];
-   if(blk)openCum(blk);
-  };
- });
+ el.onclick=openReviewHub;
 }
 var lastDone=-1;
 function tick(){
@@ -4068,7 +4104,7 @@ function tick(){
 }
 setInterval(tick,2500);
 setTimeout(tick,800);
-window.__edSRS={seed:seed,due:dueCards,grade:grade,cumBlocks:cumBlocks,cardData:cardData,openReview:openReview,state:state,STEPS:STEPS};
+window.__edSRS={seed:seed,due:dueCards,grade:grade,cumBlocks:cumBlocks,cardData:cardData,openReview:openReview,openReviewHub:openReviewHub,state:state,STEPS:STEPS};
 })();
 </script>`;
   if(!html.includes('english-diploma-srs')){
