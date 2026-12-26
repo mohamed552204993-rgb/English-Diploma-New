@@ -250,7 +250,8 @@ if (!/<link[^>]+rel=["']manifest["']/i.test(html)) {
 // 6) Repair the separate dialogue/listening player: it played embedded
 // AN clips, then the native bridge, then speechSynthesis. Route it through
 // the natural voice only, keeping its proportional highlight timing, and
-// make its stop button stop the natural audio too.
+// make its stop button stop the natural audio too. Highlight uses exact
+// ED_SYNC_ALL word timings when available, proportional otherwise.
 replaceRequired(
   /function stopAll\(keepBar\)\{\n  clearInterval\(timer\);timer=0;\n  try\{speechSynthesis\.cancel\(\);\}catch\(x\)\{\}/,
   "function stopAll(keepBar){\n  clearInterval(timer);timer=0;\n"
@@ -264,8 +265,37 @@ replaceRequired(
   + "    timer=setInterval(()=>{if(!cur||cur.u!==u){clearInterval(timer);return;}\n"
   + "      const p=(performance.now()-t0)/durMs;if(p>=1){clearInterval(timer);clearHL();return;}\n"
   + "      mark(wordIdxAtChar(words,Math.floor(p*total)));},45);};\n"
-  + "  fallback(total/(14*(slow?.65:.9))*1000);\n"
-  + "  edSpeakNatural(spoken,slow?.65:.9,{lang:S.accent==='UK'?'en-GB':'en-US'},()=>{clearInterval(timer);clearHL();edVoiceToast();});\n"
+  + "  // Exact synchronized highlight when ED_SYNC_ALL has timings for every\n"
+  + "  // TTS chunk of this sentence (core dialogue always requests the\n"
+  + "  // 'female' voice). Driven by the audio element's currentTime (media\n"
+  + "  // time), so slow playbackRate needs no manual scaling. Proportional\n"
+  + "  // fallback above is used whenever any chunk has no timings yet.\n"
+  + "  const syncChunks=(typeof edTtsChunks==='function')?edTtsChunks(spoken):[spoken];\n"
+  + "  const syncTimes=(window.__edSyncAll&&syncChunks.length)?syncChunks.map(c=>window.__edSyncAll.timings('female',c)):null;\n"
+  + "  const syncCounts=syncChunks.map(c=>c.trim().split(/\\s+/).filter(Boolean).length);\n"
+  + "  const useExact=!!(syncTimes&&syncTimes.every((t,i)=>t&&t.length===syncCounts[i])&&syncCounts.reduce((a,b)=>a+b,0)===words.length);\n"
+  + "  if(useExact){\n"
+  + "    const prevCUR=(typeof CUR!=='undefined')?CUR:null;\n"
+  + "    let seenCUR=null,chunkIdx=-1,wordBase=0,myToken=null;\n"
+  + "    clearInterval(timer);\n"
+  + "    timer=setInterval(()=>{\n"
+  + "      if(!cur||cur.u!==u){clearInterval(timer);return;}\n"
+  + "      if(myToken!==null&&window.__edAudioToken!==myToken){clearInterval(timer);return;}\n"
+  + "      const a=(typeof CUR!=='undefined')?CUR:null;\n"
+  + "      if(!a||a===prevCUR)return; // still fetching the first chunk\n"
+  + "      if(a!==seenCUR){seenCUR=a;chunkIdx++;wordBase=syncCounts.slice(0,chunkIdx).reduce((x,y)=>x+y,0);}\n"
+  + "      if(chunkIdx<0||chunkIdx>=syncTimes.length){clearInterval(timer);clearHL();return;}\n"
+  + "      const times=syncTimes[chunkIdx],t=a.currentTime||0;\n"
+  + "      let idx=-1;for(let i=0;i<times.length;i++){if(t>=times[i][0])idx=i;else break;}\n"
+  + "      if(idx>=0)mark(wordBase+idx);\n"
+  + "      if(a.ended&&chunkIdx===syncTimes.length-1){clearInterval(timer);clearHL();}\n"
+  + "    },45);\n"
+  + "    edSpeakNatural(spoken,slow?.65:.9,{lang:S.accent==='UK'?'en-GB':'en-US'},()=>{clearInterval(timer);clearHL();edVoiceToast();});\n"
+  + "    myToken=window.__edAudioToken;\n"
+  + "  }else{\n"
+  + "    fallback(total/(14*(slow?.65:.9))*1000);\n"
+  + "    edSpeakNatural(spoken,slow?.65:.9,{lang:S.accent==='UK'?'en-GB':'en-US'},()=>{clearInterval(timer);clearHL();edVoiceToast();});\n"
+  + "  }\n"
   + "}",
   'dialogue player natural voice only');
 // Intermediate speak() override (later overwritten, but keep it consistent
@@ -1701,7 +1731,7 @@ function say(t,slow,voice){
 }
 var ov=null,curSec=null,curLv=null;
 try{var _st=document.createElement('style');_st.textContent='.wpop{z-index:100010!important}#edCurrOv [data-grammar-interactive] .wd{cursor:pointer;border-radius:4px}#edCurrOv [data-grammar-interactive]{-webkit-touch-callout:none}';document.head.appendChild(_st);}catch(e){}
-function close(){try{if(window.__edAM)window.__edAM.stop();}catch(e){}if(ov){ov.remove();ov=null;}}
+function close(){try{if(typeof edSyncStop==='function')edSyncStop();}catch(e){}try{if(window.__edAM)window.__edAM.stop();}catch(e){}if(ov){ov.remove();ov=null;}}
 function shell(title,body){
  close();
  ov=document.createElement('div');ov.id='edCurrOv';
@@ -2018,124 +2048,43 @@ function wordRows(l){
    '<button type="button" class="dsbtn" data-fav="'+esc(w[0])+'" aria-label="مفضلة">'+(isFav?'⭐':'☆')+'</button></div>';
  }).join('');
 }
-/* Exact synchronized word highlighting PILOT (2026-12-26, Mohammed):
-   ONE lesson only (cur-listening-c2-12). Word timings were measured by
-   forced alignment (Vosk/Kaldi, grammar constrained to the exact line
-   text) on the actual stored Polly MP3 each line plays, cross-checked
-   against Whisper word timestamps. Highlight is driven by the audio
-   element's own currentTime via requestAnimationFrame, so pause/resume
-   stays exact. Do NOT roll out to other lessons without Mohammed's
-   approval after he tests this one. */
-var ED_SYNC_PILOT_ID='cur-listening-c2-12';
-var ED_SYNC_TIMINGS=[[[0.02,0.29],[0.29,0.74],[0.74,1.19],[1.19,2.06],[2.3,2.63],[2.69,3.05],[3.05,3.56],[3.59,3.83],[3.83,4.43],[4.52,4.67],[4.67,4.73],[4.73,5.06],[5.06,5.18],[5.18,5.6]],[[0.14,0.23],[0.23,0.95],[0.95,1.43],[1.7,2.24],[2.24,2.3],[2.3,2.84],[2.84,3.17],[3.17,3.65],[3.65,4.28],[4.28,4.88],[4.88,5.36]],[[0.11,0.86],[1.01,1.67],[1.88,2.54],[2.54,2.69],[2.69,3.38],[3.98,4.13],[4.13,4.96],[4.97,5.33],[5.36,5.81],[5.81,6.05],[6.05,6.14],[6.14,6.98]],[[0.11,0.26],[0.26,0.68],[0.68,1.28],[1.28,1.94],[1.94,2.15],[2.15,2.69],[2.93,3.47],[3.47,3.98],[3.98,4.16],[4.16,4.82]],[[0.11,0.32],[0.32,0.83],[0.83,1.28],[1.28,1.49],[1.49,1.58],[1.58,2.21],[2.42,2.81],[2.81,3.44],[3.44,3.89],[3.89,3.98],[3.98,4.7]],[[0.11,0.92],[1.16,1.34],[1.34,1.67],[1.67,2.45],[2.45,3.02],[3.02,3.41],[3.41,3.65],[3.65,3.83],[3.83,4.34],[4.34,4.46],[4.46,4.97]],[[0.11,0.74],[0.74,1.13],[1.13,1.37],[1.37,1.94],[2.27,2.72],[2.72,2.93],[2.96,3.23],[3.23,3.83],[3.86,4.07],[4.07,4.16],[4.16,4.7]],[[0.11,0.92],[0.92,1.1],[1.1,1.88],[1.88,2.09],[2.09,2.33],[2.33,2.48],[2.48,3.11],[3.41,4.04],[4.04,4.19],[4.19,4.67],[4.67,4.79],[4.79,5.42]],[[0.11,0.47],[0.47,0.83],[0.83,1.46],[1.46,1.79],[1.79,2.54],[2.84,3.38],[3.38,3.56],[3.56,3.83],[3.83,4.55],[4.55,4.73],[4.73,5.36]],[[0.11,0.29],[0.29,0.83],[0.83,1.46],[1.46,1.76],[1.76,2.18],[2.18,2.96],[3.26,3.35],[3.35,3.89],[3.89,4.67]],[[0.11,0.59],[0.59,0.83],[0.83,1.16],[1.16,1.55],[1.55,1.85],[1.85,2.45],[2.78,3.35],[3.35,3.47],[3.47,3.77],[3.77,4.28]],[[0.11,0.38],[0.44,1.16],[1.16,1.46],[1.46,1.97],[1.97,2.18],[2.18,2.3],[2.3,2.9],[3.08,3.62],[3.62,3.89],[3.89,4.52]],[[0.11,0.41],[0.41,0.56],[0.56,0.92],[0.95,1.16],[1.16,1.52],[1.52,1.88],[1.88,2.57],[2.66,2.87],[2.87,3.05],[3.05,4.01]],[[0.02,0.29],[0.29,0.44],[0.44,0.71],[0.71,1.07],[1.07,1.55],[1.55,2.18],[2.66,2.99],[2.99,3.11],[3.11,3.41],[3.41,3.8],[3.89,4.04],[4.04,4.19],[4.19,4.61]],[[0.11,0.53],[0.53,0.92],[0.92,1.04],[1.04,1.76],[1.85,2.36],[2.51,3.32],[3.32,3.5],[3.5,3.56],[3.56,4.01]],[[0.11,0.62],[0.62,0.98],[1.67,1.79],[1.79,2.51],[2.51,2.66],[2.66,2.99],[2.99,3.32],[3.32,3.41],[3.41,3.8]]];
-var edSync={audio:null,line:-1,word:-1,raf:0,state:'idle',urls:{},els:null,btns:null,gen:0};
+/* Exact synchronized word highlighting, ALL curriculum lessons with lines
+   (generalized 2026-12-27 from the cur-listening-c2-12 pilot): word
+   timings come from ED_SYNC_ALL (window.__edSyncAll, embedded by
+   patch-html.mjs from build-patches/timings.json, keyed by hash of
+   voice+chunk text, measured on the stored audio each chunk plays).
+   Highlight is driven by the audio element's currentTime. Lines whose
+   timings are not injected yet still play with pause/resume/restart/
+   stop/tap-word-seek and a duration-proportional highlight fallback
+   inside the shared player. */
+var edSyncPlayer=null;
 function edSyncLineHtml(ln,li){
  return '<p dir="ltr" style="flex:1;text-align:left;margin:0;line-height:1.9">'+
-  ln[1].split(' ').map(function(w,wi){
+  ln[1].trim().split(/\\s+/).map(function(w,wi){
    return '<span class="edSyncW" data-sync-line="'+li+'" data-sync-word="'+wi+'" style="border-radius:5px;padding:1px 2px;cursor:pointer;transition:background .05s">'+esc(w)+'</span>';
   }).join(' ')+'</p>';
 }
-function edSyncClear(){
- if(edSync.els)edSync.els.forEach(function(e){e.style.background='';e.style.color='';e.style.fontWeight='';});
- edSync.word=-1;
-}
-function edSyncSetBtns(){
- var b=edSync.btns;if(!b)return;
- b.play.textContent=edSync.state==='playing'?'⏸ إيقاف مؤقت':(edSync.state==='paused'?'▶ استئناف':'▶ تشغيل الكل مع التظليل');
- b.stop.style.display=(edSync.state==='idle')?'none':'';
-}
-function edSyncStop(){
- edSync.gen++;cancelAnimationFrame(edSync.raf);
- if(edSync.audio){try{edSync.audio.pause();}catch(e){}}
- edSync.audio=null;edSync.line=-1;edSync.state='idle';edSyncClear();edSyncSetBtns();
-}
-function edSyncUrl(text,voice){
- if(typeof edTtsUrl==='function')return edTtsUrl(text,'en-US',0.9,voice);
- var cfg=(window.SUPABASE_CONFIG&&window.SUPABASE_CONFIG.url)||'https://seerwlfzfbiunhghynch.supabase.co';
- return cfg.replace(/\\/$/,'')+'/functions/v1/tts?lang=en-US&rate=0.9&voice='+voice+'&v=7&text='+encodeURIComponent(text);
-}
-function edSyncFetch(l,li){
- var key=li;
- if(edSync.urls[key])return Promise.resolve(edSync.urls[key]);
- var ln=l.lines[li];
- return fetch(edSyncUrl(ln[1],edLineVoice(l,ln)),{cache:'force-cache'}).then(function(r){
-  if(!r.ok)throw new Error('tts '+r.status);return r.blob();
- }).then(function(blob){
-  var u=URL.createObjectURL(blob);edSync.urls[key]=u;return u;
- });
-}
-function edSyncTick(){
- if(edSync.state!=='playing'||!edSync.audio)return;
- var t=edSync.audio.currentTime,times=ED_SYNC_TIMINGS[edSync.line]||[],idx=-1;
- for(var i=0;i<times.length;i++){if(t>=times[i][0])idx=i;else break;}
- if(idx!==edSync.word){
-  edSyncClear();edSync.word=idx;
-  if(idx>=0&&edSync.els){
-   var el=edSync.els.filter(function(e){return +e.dataset.syncLine===edSync.line&&+e.dataset.syncWord===idx;})[0];
-   if(el){el.style.background='#f59e0b';el.style.color='#111827';el.style.fontWeight='700';
-    if(idx===0){try{el.scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){}}}
-  }
- }
- edSync.raf=requestAnimationFrame(edSyncTick);
-}
-function edSyncPlayLine(l,li,seekTo){
- var gen=++edSync.gen;
- edSyncFetch(l,li).then(function(url){
-  if(gen!==edSync.gen)return;
-  if(edSync.audio){try{edSync.audio.pause();}catch(e){}}
-  var a=new Audio();a.preload='auto';a.src=url;
-  edSync.audio=a;edSync.line=li;edSync.word=-1;edSync.state='playing';
-  try{CUR=a;}catch(e){}
-  a.onended=function(){
-   if(gen!==edSync.gen)return;
-   if(li+1<l.lines.length)edSyncPlayLine(l,li+1,0);
-   else{edSync.state='idle';edSync.line=-1;edSyncClear();edSyncSetBtns();}
-  };
-  a.onerror=function(){if(gen===edSync.gen){edSyncStop();try{if(typeof edVoiceToast==='function')edVoiceToast();}catch(e){}}};
-  if(seekTo>0)a.addEventListener('loadedmetadata',function(){try{a.currentTime=seekTo;}catch(e){}},{once:true});
-  edSyncSetBtns();
-  var p=a.play();if(p&&p.catch)p.catch(function(){if(gen===edSync.gen)edSyncStop();});
-  cancelAnimationFrame(edSync.raf);edSync.raf=requestAnimationFrame(edSyncTick);
-  if(li+1<l.lines.length)edSyncFetch(l,li+1).catch(function(){});
- }).catch(function(){
-  if(gen!==edSync.gen)return;
-  edSyncStop();try{if(typeof edVoiceToast==='function')edVoiceToast();}catch(e){}
- });
-}
+function edSyncStop(){if(edSyncPlayer){try{edSyncPlayer.stop();}catch(e){}}}
 function edSyncBind(l,el){
- edSyncStop();edSync.urls={};
- edSync.els=Array.prototype.slice.call(el.querySelectorAll('.edSyncW'));
- edSync.btns={play:el.querySelector('#edCurrPlayAll'),stop:el.querySelector('#edSyncStop')};
- el.querySelectorAll('[data-say]').forEach(function(b){b.addEventListener('click',function(){edSyncStop();},true);});
- if(!edSync.watch)edSync.watch=setInterval(function(){if(edSync.state!=='idle'&&edSync.els&&edSync.els[0]&&!edSync.els[0].isConnected)edSyncStop();},1000);
- var restart=el.querySelector('#edSyncRestart');
- edSyncSetBtns();
- if(edSync.btns.play)edSync.btns.play.onclick=function(){
-  if(edSync.state==='playing'&&edSync.audio){
-   edSync.audio.pause();edSync.state='paused';cancelAnimationFrame(edSync.raf);edSyncSetBtns();return;
-  }
-  if(edSync.state==='paused'&&edSync.audio){
-   edSync.state='playing';edSyncSetBtns();
-   var p=edSync.audio.play();if(p&&p.catch)p.catch(function(){edSyncStop();});
-   edSync.raf=requestAnimationFrame(edSyncTick);return;
-  }
-  try{if(window.__edAM)window.__edAM.stop();}catch(e){}
-  try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}
-  edSyncPlayLine(l,0,0);
- };
- if(edSync.btns.stop)edSync.btns.stop.onclick=function(){edSyncStop();};
- if(restart)restart.onclick=function(){
-  try{if(window.__edAM)window.__edAM.stop();}catch(e){}
-  edSyncPlayLine(l,0,0);
- };
- edSync.els.forEach(function(w){
-  w.onclick=function(){
-   var li=+w.dataset.syncLine,wi=+w.dataset.syncWord;
-   var t=(ED_SYNC_TIMINGS[li]&&ED_SYNC_TIMINGS[li][wi])?ED_SYNC_TIMINGS[li][wi][0]:0;
-   try{if(window.__edAM)window.__edAM.stop();}catch(e){}
-   edSyncPlayLine(l,li,Math.max(0,t-0.03));
+ edSyncStop();
+ el.querySelectorAll('[data-say],[data-slow]').forEach(function(b){b.addEventListener('click',function(){edSyncStop();},true);});
+ var playBtn=el.querySelector('#edCurrPlayAll');
+ if(window.__edSyncAll){
+  var parts=l.lines.map(function(ln,li){
+   return {text:ln[1],voice:edLineVoice(l,ln),
+    els:Array.prototype.slice.call(el.querySelectorAll('.edSyncW[data-sync-line="'+li+'"]'))};
+  });
+  edSyncPlayer=window.__edSyncAll.createPlayer({
+   parts:parts,playBtn:playBtn,
+   restartBtn:el.querySelector('#edSyncRestart'),
+   stopBtn:el.querySelector('#edSyncStop')});
+ }else if(playBtn){
+  /* Sync core missing (should not happen): previous play-all behaviour. */
+  playBtn.onclick=function(){
+   if(window.__edAM){window.__edAM.playPassage(l.lines.map(function(ln){return {text:ln[1],voice:edLineVoice(l,ln)};}));return;}
+   var i=0;function next(){if(i>=l.lines.length)return;var ln=l.lines[i++];say(ln[1],false,edLineVoice(l,ln));setTimeout(next,Math.max(1600,ln[1].length*85));}next();
   };
- });
+ }
 }
 
 function openLesson(l){
@@ -2152,16 +2101,15 @@ function openLesson(l){
    (l.ar?'<p id="edCurrArTxt" hidden style="line-height:1.9">'+esc(l.ar)+'</p>':'')+'</div>';
  }
  if(l.lines&&l.lines.length){
-  var isSyncPilot=(l.id===ED_SYNC_PILOT_ID);
   body+='<div class="card" style="margin-top:10px"><h3>'+(l.section==='pronunciation'?'جمل التدريب':'الحوار')+'</h3>'+
-   (isSyncPilot?'<p style="margin:4px 0 8px;opacity:.85">✨ تجربة التظليل المتزامن: الكلمة تُظلَّل مع نطقها بالضبط. اضغط أي كلمة ليبدأ الصوت منها.</p>':'')+
+   '<p style="margin:4px 0 8px;opacity:.85">✨ الكلمة تُظلَّل مع نطقها. اضغط أي كلمة ليبدأ الصوت منها.</p>'+
    l.lines.map(function(ln,li){
     return '<div style="display:flex;gap:8px;align-items:flex-start;margin:8px 0"><b>'+esc(ln[0])+'</b>'+
-     (isSyncPilot?edSyncLineHtml(ln,li):'<p dir="ltr" data-grammar-interactive="true" style="flex:1;text-align:left;margin:0;line-height:1.8">'+esc(ln[1])+'</p>')+
+     edSyncLineHtml(ln,li)+
      '<button type="button" class="dsbtn" data-say="'+esc(ln[1])+'" data-voice="'+edLineVoice(l,ln)+'">🔊</button></div>';
    }).join('')+
-   '<button type="button" class="dsbtn" id="edCurrPlayAll">'+(isSyncPilot?'▶ تشغيل الكل مع التظليل':'▶ تشغيل الكل')+'</button>'+
-   (isSyncPilot?' <button type="button" class="dsbtn" id="edSyncRestart">🔁 من البداية</button> <button type="button" class="dsbtn" id="edSyncStop" style="display:none">⏹ إيقاف</button>':'')+
+   '<button type="button" class="dsbtn" id="edCurrPlayAll">▶ تشغيل الكل مع التظليل</button>'+
+   ' <button type="button" class="dsbtn" id="edSyncRestart">🔁 من البداية</button> <button type="button" class="dsbtn" id="edSyncStop" style="display:none">⏹ إيقاف</button>'+
    (l.ar?'<p style="line-height:1.9;opacity:.85">'+esc(l.ar)+'</p>':'')+'</div>';
  }
  if(l.words&&l.words.length)body+='<div class="card" style="margin-top:10px"><h3>كلمات الدرس</h3>'+wordRows(l)+'</div>';
@@ -2198,12 +2146,7 @@ function openLesson(l){
   if(i>=0)c.fav.splice(i,1);else c.fav.push(b.dataset.fav);
   persist();b.textContent=i>=0?'☆':'⭐';
  };});
- var playAll=el.querySelector('#edCurrPlayAll');
- if(l.id===ED_SYNC_PILOT_ID)edSyncBind(l,el);
- else if(playAll)playAll.onclick=function(){
-  if(window.__edAM){window.__edAM.playPassage(l.lines.map(function(ln){return {text:ln[1],voice:edLineVoice(l,ln)};}));return;}
-  var i=0;function next(){if(i>=l.lines.length)return;var ln=l.lines[i++];say(ln[1],false,edLineVoice(l,ln));setTimeout(next,Math.max(1600,ln[1].length*85));}next();
- };
+ if(l.lines&&l.lines.length)edSyncBind(l,el);
  var draftEl=el.querySelector('#edCurrDraft');
  if(draftEl){
   var wc=el.querySelector('#edCurrWc');
@@ -4313,9 +4256,12 @@ function renderExt(ex,host,prev,cb){
    '<button type="button" id="ext-play" style="display:block;width:100%;margin:10px 0;padding:14px;border-radius:14px;border:none;background:#0a7d5c;color:#fff;font-size:17px;font-weight:700;cursor:pointer">▶️ تشغيل الحوار كاملاً</button>'+
    '<div id="ext-text" dir="ltr" style="display:none;text-align:left;background:#f4faf7;border-radius:12px;padding:12px;line-height:1.7"></div>';
  }else{
-  body='<p style="color:#33505f;margin:6px 0">📖 اقرأ النص الإنجليزي كاملاً بدون ترجمة، ثم أجب. اضغط أي كلمة لنطقها، واضغط مطولاً لمعناها.</p>'+
-   '<div dir="ltr" data-grammar-interactive style="text-align:left;background:#f4faf7;border-radius:12px;padding:14px;line-height:1.8;font-size:17px">'+esc(p.text)+'</div>'+
-   '<button type="button" id="ext-play" style="display:block;width:100%;margin:10px 0;padding:12px;border-radius:14px;border:2px solid #0a7d5c;background:#fff;color:#0a7d5c;font-size:16px;font-weight:700;cursor:pointer">🔊 استمع للنص</button>';
+  body='<p style="color:#33505f;margin:6px 0">📖 اقرأ النص الإنجليزي كاملاً بدون ترجمة، ثم أجب. الكلمة تُظلَّل مع نطقها، واضغط أي كلمة ليبدأ الصوت منها.</p>'+
+   '<div dir="ltr" style="text-align:left;background:#f4faf7;border-radius:12px;padding:14px;line-height:1.9;font-size:17px">'+
+    p.text.trim().split(/\s+/).map(function(w){return '<span class="edSyncW" style="border-radius:5px;padding:1px 2px;cursor:pointer;transition:background .05s">'+esc(w)+'</span>';}).join(' ')+'</div>'+
+   '<button type="button" id="ext-play" style="display:block;width:100%;margin:10px 0;padding:12px;border-radius:14px;border:2px solid #0a7d5c;background:#fff;color:#0a7d5c;font-size:16px;font-weight:700;cursor:pointer">▶ تشغيل مع التظليل</button>'+
+   '<div style="display:flex;gap:8px"><button type="button" id="ext-restart" style="flex:1;padding:10px;border-radius:12px;border:2px solid #cfe3da;background:#fff;color:#33505f;font-size:15px;cursor:pointer">🔁 من البداية</button>'+
+   '<button type="button" id="ext-stop" style="display:none;flex:1;padding:10px;border-radius:12px;border:2px solid #cfe3da;background:#fff;color:#33505f;font-size:15px;cursor:pointer">⏹ إيقاف</button></div>';
  }
  var qs=p.q.map(function(q,qi){
   return '<div style="margin:16px 0"><div dir="ltr" style="text-align:left;font-weight:700">'+(qi+1)+'. '+esc(q[0])+'</div>'+
@@ -4333,14 +4279,25 @@ function renderExt(ex,host,prev,cb){
     CUR.paused, which was already true for the previous/not-yet-started
     audio and skipped lines or overlapped them; the old 30s timeout
     also cleared the poll without advancing, leaving the button stuck. */
- var playSeq=0;
+ var playSeq=0,extPlayer=null;
+ /* Reading piece: shared exact-highlight player (ED_SYNC_ALL timings,
+    proportional fallback). Listening piece keeps its text hidden until
+    answered, so its highlight player is bound to the transcript replay
+    in finish() instead of leaking the text during the test. */
+ if(!isListen&&window.__edSyncAll){
+  extPlayer=window.__edSyncAll.createPlayer({
+   parts:[{text:p.text,voice:'female',els:Array.prototype.slice.call(host.querySelectorAll('.edSyncW'))}],
+   playBtn:playBtn,restartBtn:host.querySelector('#ext-restart'),stopBtn:host.querySelector('#ext-stop'),
+   playLabel:'▶ تشغيل مع التظليل'});
+ }
  function stopPlay(){
   playSeq++;
+  if(extPlayer){try{extPlayer.stop();}catch(e){}}
   try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}
   if(playBtn&&isListen&&playBtn.disabled){playBtn.disabled=false;playBtn.textContent='▶️ تشغيل الحوار كاملاً';}
  }
- if(playBtn)playBtn.onclick=async function(){
-  if(!isListen){sayLine(p.text,'female');return;}
+ if(playBtn&&!isListen&&!extPlayer)playBtn.onclick=function(){sayLine(p.text,'female');};
+ if(playBtn&&isListen)playBtn.onclick=async function(){
   var my=++playSeq,lines=p.lines||[];
   playBtn.disabled=true;playBtn.textContent='🎧 جارٍ التشغيل…';
   for(var i=0;i<lines.length;i++){
@@ -4369,8 +4326,26 @@ function renderExt(ex,host,prev,cb){
   persist();
   if(isListen){
    var t=host.querySelector('#ext-text');
-   if(t){t.style.display='block';t.innerHTML=(p.lines||[]).map(function(ln){
-    return '<div><b>'+esc(ln[0])+':</b> '+esc(ln[1])+'</div>';}).join('');}
+   if(t){
+    t.style.display='block';
+    t.innerHTML=(p.lines||[]).map(function(ln,li){
+     return '<div style="margin:6px 0"><b>'+esc(ln[0])+':</b> '+
+      ln[1].trim().split(/\s+/).map(function(w){return '<span class="edSyncW" data-sync-line="'+li+'" style="border-radius:5px;padding:1px 2px;cursor:pointer;transition:background .05s">'+esc(w)+'</span>';}).join(' ')+'</div>';
+    }).join('')+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'+
+    '<button type="button" id="ext-replay" style="flex:1;padding:10px;border-radius:12px;border:2px solid #0a7d5c;background:#fff;color:#0a7d5c;font-weight:700;cursor:pointer">▶ إعادة مع التظليل</button>'+
+    '<button type="button" id="ext-replay-restart" style="padding:10px;border-radius:12px;border:2px solid #cfe3da;background:#fff;color:#33505f;cursor:pointer">🔁 من البداية</button>'+
+    '<button type="button" id="ext-replay-stop" style="display:none;padding:10px;border-radius:12px;border:2px solid #cfe3da;background:#fff;color:#33505f;cursor:pointer">⏹ إيقاف</button></div>';
+    if(window.__edSyncAll){
+     extPlayer=window.__edSyncAll.createPlayer({
+      parts:(p.lines||[]).map(function(ln,li){
+       return {text:ln[1],voice:ln[0]==='B'?'male':'female',
+        els:Array.prototype.slice.call(t.querySelectorAll('.edSyncW[data-sync-line="'+li+'"]'))};
+      }),
+      playBtn:t.querySelector('#ext-replay'),restartBtn:t.querySelector('#ext-replay-restart'),
+      stopBtn:t.querySelector('#ext-replay-stop'),playLabel:'▶ إعادة مع التظليل'});
+    }
+   }
   }
   var r=host.querySelector('#ext-result');
   r.style.display='block';
@@ -5149,6 +5124,249 @@ window.__edPlan={open:openPlan,state:state,HOURS:HOURS,levelStats:levelStats,wee
     mf.short_name='ديبلوما';
     fs.writeFileSync('www/manifest.webmanifest',JSON.stringify(mf,null,2)+'\n','utf8');
   }catch(e){}
+})();
+
+
+/* Exact synchronized highlighting core + ED_SYNC_ALL timings map
+   (2026-12-27, generalized from the cur-listening-c2-12 pilot).
+   Timings are read at build time from build-patches/timings.json
+   (compact map keyed by hash of voice+chunk text; regenerate it from
+   raw forced-alignment data with build-patches/make-timings.mjs, or
+   point ED_SYNC_TIMINGS_FILE at another timings.json). A missing or
+   partial file is safe: an empty/partial map is embedded and every
+   consumer falls back to proportional highlighting. Injected last,
+   before </body>: consumers (core say(), curriculum, extended) only
+   call window.__edSyncAll at interaction time, and keeping the map
+   out of <head> avoids delaying first paint when it grows. */
+(function(){
+  const candidates=[
+    process.env.ED_SYNC_TIMINGS_FILE,
+    decodeURIComponent(new URL('./timings.json', import.meta.url).pathname),
+    'build-patches/timings.json',
+    'timings.json'
+  ].filter(Boolean);
+  let map={}, found=null;
+  for(const c of candidates){
+    try{
+      const j=JSON.parse(fs.readFileSync(c,'utf8'));
+      map=(j&&j.map)||j||{};
+      found=c;break;
+    }catch(e){}
+  }
+  console.log('ED_SYNC_ALL: '+(found
+    ? Object.keys(map).length+' timing entries from '+found
+    : 'no timings.json found, embedding empty map (proportional fallback)'));
+  const client=String.raw`(function(){
+'use strict';
+/* ED_SYNC_ALL: exact word timings keyed by FNV-1a hash of voice+"\n"+text
+   (one entry per TTS chunk). Values are base36 centisecond deltas of word
+   starts plus the last word's duration, "."-joined; see
+   build-patches/make-timings.mjs. Injected by patch-html.mjs from
+   build-patches/timings.json; empty/partial data is safe: every consumer
+   falls back to proportional highlighting. */
+var ED_SYNC_ALL=__ED_SYNC_ALL_MAP__;
+var cache={};
+function normText(t){return String(t||'').replace(/\s+/g,' ').trim();}
+function key(voice,text){
+ var s=(voice||'female')+'\n'+normText(text),h=0x811c9dc5;
+ for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}
+ return ('0000000'+h.toString(16)).slice(-8);
+}
+function timings(voice,text){
+ var k=key(voice,text);
+ if(k in cache)return cache[k];
+ var enc=ED_SYNC_ALL[k],out=null;
+ if(enc){
+  var parts=String(enc).split('.'),starts=[],acc=0;
+  for(var i=0;i<parts.length-1;i++){acc+=parseInt(parts[i],36)||0;starts.push(acc/100);}
+  var lastEnd=(acc+(parseInt(parts[parts.length-1],36)||0))/100;
+  out=starts.map(function(s,i){return [s,i+1<starts.length?starts[i+1]:lastEnd];});
+ }
+ cache[k]=out;return out;
+}
+function chunkText(text){
+ if(typeof edTtsChunks==='function'){var c=edTtsChunks(text);if(c&&c.length)return c;}
+ var clean=normText(text);return clean?[clean]:[];
+}
+/* parts: [{text,voice,els}] where els are one word element per
+   whitespace-separated word. Long parts are split into the same TTS
+   chunks the audio pipeline requests, els sliced per chunk. */
+function segmentsFor(parts){
+ var segs=[];
+ (parts||[]).forEach(function(part){
+  var text=normText(part.text);if(!text)return;
+  var els=part.els||[],voice=part.voice||'female';
+  /* Whole-part timings (e.g. pilot lines measured as one recording)
+     win when present and the part fits the TTS request limit, so the
+     audio request matches how those timings were measured. Otherwise
+     split into TTS chunks and use per-chunk timings. */
+  var whole=timings(voice,text);
+  if(whole&&whole.length===els.length&&text.length<=200){
+   segs.push({text:text,voice:voice,els:els});return;
+  }
+  var chunks=chunkText(text);
+  var counts=chunks.map(function(c){return c.split(' ').length;});
+  var total=counts.reduce(function(a,b){return a+b;},0);
+  if(total!==els.length){segs.push({text:text,voice:voice,els:els});return;}
+  var off=0;
+  chunks.forEach(function(c,i){
+   segs.push({text:c,voice:voice,els:els.slice(off,off+counts[i])});
+   off+=counts[i];
+  });
+ });
+ return segs;
+}
+function ttsUrl(text,voice){
+ if(typeof edTtsUrl==='function')return edTtsUrl(text,'en-US',0.9,voice);
+ var cfg=(window.SUPABASE_CONFIG&&window.SUPABASE_CONFIG.url)||'https://seerwlfzfbiunhghynch.supabase.co';
+ return cfg.replace(/\/$/,'')+'/functions/v1/tts?lang=en-US&rate=0.9&voice='+voice+'&v=7&text='+encodeURIComponent(text);
+}
+/* Shared line/passage player: play all with highlight, pause/resume,
+   restart, stop, tap a word to seek to it. One audio at a time: starting
+   stops the Audio Manager and any natural audio; if something else stops
+   this player's audio via edStopAudio (CUR.__edStop) the player resets.
+   Stops itself when its word elements leave the DOM (lesson closed). */
+function createPlayer(cfg){
+ cfg=cfg||{};
+ var segs=segmentsFor(cfg.parts||[]);
+ var playBtn=cfg.playBtn||null,restartBtn=cfg.restartBtn||null,stopBtn=cfg.stopBtn||null;
+ var P={state:'idle',seg:-1,word:-1,audio:null,gen:0,raf:0,urls:{},starts:[],starting:false};
+ function clearHL(){
+  segs.forEach(function(s){s.els.forEach(function(e){
+   e.style.background='';e.style.color='';e.style.fontWeight='';
+  });});
+  P.word=-1;
+ }
+ function setBtns(){
+  if(playBtn)playBtn.textContent=
+   P.state==='playing'?'⏸ إيقاف مؤقت':
+   P.state==='paused'?'▶ استئناف':
+   P.state==='loading'?'⏳ جارٍ التحميل…':
+   (cfg.playLabel||'▶ تشغيل الكل مع التظليل');
+  if(stopBtn)stopBtn.style.display=P.state==='idle'?'none':'';
+ }
+ function stopOthers(){
+  P.starting=true;
+  try{if(window.__edAM)window.__edAM.stop();}catch(e){}
+  try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}
+  P.starting=false;
+ }
+ function fetchSeg(i){
+  if(P.urls[i])return Promise.resolve(P.urls[i]);
+  var s=segs[i];
+  return fetch(ttsUrl(s.text,s.voice),{cache:'force-cache'}).then(function(r){
+   if(!r.ok)throw new Error('tts '+r.status);return r.blob();
+  }).then(function(blob){
+   var u=URL.createObjectURL(blob);P.urls[i]=u;return u;
+  });
+ }
+ function startsFor(s,a){
+  var t=timings(s.voice,s.text);
+  if(t&&t.length===s.els.length)return t.map(function(w){return w[0];});
+  /* No exact timings for this chunk yet: proportional by word character
+     offset over the audio's real duration once metadata is known. */
+  var dur=(a&&isFinite(a.duration)&&a.duration>0)?a.duration:Math.max(1,s.text.length/12.6);
+  var words=s.text.split(' '),total=s.text.length||1,acc=0,out=[];
+  words.forEach(function(w){out.push(dur*acc/total);acc+=w.length+1;});
+  return out;
+ }
+ function tick(){
+  if(P.state!=='playing'||!P.audio)return;
+  var s=segs[P.seg];if(!s)return;
+  var starts=P.starts||[],t=P.audio.currentTime||0,idx=-1;
+  for(var i=0;i<starts.length;i++){if(t>=starts[i])idx=i;else break;}
+  if(idx!==P.word){
+   clearHL();P.word=idx;
+   if(idx>=0&&s.els[idx]){
+    var el=s.els[idx];
+    el.style.background='#f59e0b';el.style.color='#111827';el.style.fontWeight='700';
+    if(idx===0){try{el.scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){}}
+   }
+  }
+  P.raf=requestAnimationFrame(tick);
+ }
+ function playSeg(i,seekWord){
+  if(i<0||i>=segs.length){P.stop();return;}
+  var gen=++P.gen;
+  stopOthers();
+  if(P.audio){try{P.audio.pause();}catch(e){}}
+  P.state='loading';setBtns();
+  fetchSeg(i).then(function(url){
+   if(gen!==P.gen)return;
+   var a=new Audio();a.preload='auto';a.src=url;
+   P.audio=a;P.seg=i;P.word=-1;P.state='playing';P.starts=startsFor(segs[i],a);
+   try{CUR=a;}catch(e){}
+   a.__edStop=function(){if(P.audio===a&&!P.starting)P.stop();};
+   function applySeek(){
+    if(gen!==P.gen)return;
+    P.starts=startsFor(segs[i],a);
+    if(seekWord>0&&P.starts[seekWord]!=null){
+     try{a.currentTime=Math.max(0,P.starts[seekWord]-0.03);}catch(e){}
+    }
+   }
+   if(a.readyState>=1)applySeek();
+   else a.addEventListener('loadedmetadata',applySeek,{once:true});
+   a.onended=function(){
+    if(gen!==P.gen)return;
+    if(i+1<segs.length)playSeg(i+1,0);
+    else{P.state='idle';P.seg=-1;P.audio=null;clearHL();setBtns();}
+   };
+   a.onerror=function(){
+    if(gen===P.gen){P.stop();try{if(typeof edVoiceToast==='function')edVoiceToast();}catch(e){}}
+   };
+   setBtns();
+   var p=a.play();if(p&&p.catch)p.catch(function(){if(gen===P.gen)P.stop();});
+   cancelAnimationFrame(P.raf);P.raf=requestAnimationFrame(tick);
+   if(i+1<segs.length)fetchSeg(i+1).catch(function(){});
+  }).catch(function(){
+   if(gen!==P.gen)return;
+   P.stop();try{if(typeof edVoiceToast==='function')edVoiceToast();}catch(e){}
+  });
+ }
+ P.stop=function(){
+  P.gen++;cancelAnimationFrame(P.raf);
+  if(P.audio){try{P.audio.pause();}catch(e){}}
+  P.audio=null;P.seg=-1;P.state='idle';clearHL();setBtns();
+ };
+ P.play=function(){playSeg(0,0);};
+ var firstEl=segs.length&&segs[0].els[0];
+ if(firstEl){
+  var watch=setInterval(function(){
+   if(!firstEl.isConnected){clearInterval(watch);if(P.state!=='idle')P.stop();}
+  },1000);
+ }
+ if(playBtn)playBtn.onclick=function(){
+  if(P.state==='loading'){P.stop();return;}
+  if(P.state==='playing'&&P.audio){
+   P.audio.pause();P.state='paused';cancelAnimationFrame(P.raf);setBtns();return;
+  }
+  if(P.state==='paused'&&P.audio){
+   P.state='playing';setBtns();
+   var p=P.audio.play();if(p&&p.catch)p.catch(function(){P.stop();});
+   P.raf=requestAnimationFrame(tick);return;
+  }
+  playSeg(0,0);
+ };
+ if(restartBtn)restartBtn.onclick=function(){playSeg(0,0);};
+ if(stopBtn)stopBtn.onclick=function(){P.stop();};
+ segs.forEach(function(s,i){
+  s.els.forEach(function(el,wi){
+   el.onclick=function(ev){if(ev)ev.stopPropagation();playSeg(i,wi);};
+  });
+ });
+ setBtns();
+ return P;
+}
+window.__edSyncAll={data:ED_SYNC_ALL,key:key,timings:timings,
+ segmentsFor:segmentsFor,createPlayer:createPlayer,normText:normText};
+})();`
+    .replace('__ED_SYNC_ALL_MAP__', JSON.stringify(map));
+  const block='<script id="english-diploma-sync-all">\n'+client+'\n</'+'script>';
+  if(html.includes('english-diploma-sync-all')){
+    html=html.replace(/<script id="english-diploma-sync-all">[\s\S]*?<\/script>/, ()=>block);
+  }else{
+    html=html.replace('</body>', ()=>block+'\n</body>');
+  }
 })();
 
 fs.writeFileSync(file, html, 'utf8');
