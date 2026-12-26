@@ -15852,6 +15852,15 @@ function syncHeaderTitle(){
 function applyNav(){
   syncHeaderTitle();
   var nav=document.getElementById('dsNav');if(!nav)return;
+  /* After finishing a lesson the legacy shell can leave
+     body[data-view=lesson] behind while the redesign home/map is shown,
+     and the shell CSS hides #dsNav in lesson/exam view. Home and map are
+     not lesson view: clear the stale state so the bottom navigation
+     (home / leaderboard / practice / profile) always returns. */
+  if(mode==='home'||mode==='map'){
+    document.body.setAttribute('data-view','own');
+    nav.style.removeProperty('display');
+  }
   var labels=tabLabels();
   nav.querySelectorAll('[data-tab]').forEach(function(b){
     var id=b.getAttribute('data-tab');
@@ -15942,7 +15951,7 @@ document.addEventListener('click',function(e){
 },true);
 var css=document.createElement('style');css.id='ed-redesign-css';
 css.textContent=
-'body.edr-home #dsTop,body.edr-home #edHud,body.edr-home .fnd-banner,[data-edr-home] .fnd-banner,'+
+'body.edr-home #dsNav,body.edr-map #dsNav{display:flex!important}'+'body.edr-home #dsTop,body.edr-home #edHud,body.edr-home .fnd-banner,[data-edr-home] .fnd-banner,'+
 'body.edr-map #dsTop,body.edr-map #edHud,body.edr-map .fnd-banner,[data-edr-map] .fnd-banner{display:none!important}'+
 '#dsNav .nb[aria-current="page"]{color:#0f766e!important}'+
 '.edr-page{width:100%;max-width:760px;margin-inline:auto;box-sizing:border-box;background:#fff;color:#0f172a;border-radius:24px;padding:18px 16px 28px;box-shadow:0 8px 30px rgba(15,118,110,.08)}'+
