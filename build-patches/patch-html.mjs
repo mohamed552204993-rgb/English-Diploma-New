@@ -780,11 +780,53 @@ certReplace(
   'issue preview');
 certReplace(
   `/* certificate artwork drawn on a canvas (2000 x 1414, A4 landscape ratio) */`,
-  `function certDownload(blob,filename){
-  var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;
-  document.body.appendChild(a);a.click();
-  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},800);
-  try{toast(T('تم تنزيل الشهادة','Certificate downloaded'));}catch(_){}
+  `function certNative(){try{return window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.NativeFile;}catch(_){return null;}}
+function certB64(blob){return blob.arrayBuffer().then(function(buf){var u=new Uint8Array(buf),bin='',CH=32768;for(var i=0;i<u.length;i+=CH)bin+=String.fromCharCode.apply(null,u.subarray(i,i+CH));return btoa(bin);});}
+function certDownload(blob,filename){
+  var mime=blob.type||'application/pdf',nf=certNative();
+  var fsP=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Filesystem;
+  if(!nf&&fsP&&fsP.writeFile){
+    return certB64(blob).then(function(data){return fsP.writeFile({path:filename,data:data,directory:'DOCUMENTS',recursive:true});})
+      .then(function(){try{toast(T('تم حفظ الشهادة في المستندات: ','Certificate saved to Documents: ')+filename);}catch(_){}return true;})
+      .catch(function(e){try{toast(T('تعذّر حفظ الشهادة: ','Could not save certificate: ')+((e&&e.message)||e));}catch(_){}return false;});
+  }
+  if(nf&&nf.save){
+    return certB64(blob).then(function(data){return nf.save({filename:filename,mime:mime,data:data});})
+      .then(function(r){try{toast(T('تم حفظ الشهادة في التنزيلات: ','Certificate saved to Downloads: ')+((r&&r.filename)||filename));}catch(_){}return true;})
+      .catch(function(e){try{toast(T('تعذّر حفظ الشهادة: ','Could not save certificate: ')+((e&&e.message)||e));}catch(_){}return false;});
+  }
+  try{
+    var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;
+    document.body.appendChild(a);a.click();
+    setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},4000);
+    try{toast(T('بدأ تنزيل الشهادة — تحقق من مجلد التنزيلات','Certificate download started — check your Downloads folder'));}catch(_){}
+    return Promise.resolve(true);
+  }catch(e){try{toast(T('تعذّر تنزيل الشهادة: ','Could not download certificate: ')+((e&&e.message)||e));}catch(_){}return Promise.resolve(false);}
+}
+function certShareFile(blob,filename){
+  var mime=blob.type||'application/pdf',nf=certNative();
+  var fsP2=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Filesystem;
+  var shP=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Share;
+  if(!nf&&fsP2&&shP&&fsP2.writeFile&&shP.share){
+    return certB64(blob).then(function(data){return fsP2.writeFile({path:filename,data:data,directory:'CACHE',recursive:true});})
+      .then(function(r){return shP.share({title:'English Diploma Certificate',text:T('شهادتي من English Diploma','My English Diploma certificate'),files:[r.uri],dialogTitle:filename});})
+      .then(function(){return true;})
+      .catch(function(e){try{toast(T('تعذّرت المشاركة: ','Sharing failed: ')+((e&&e.message)||e));}catch(_){}return false;});
+  }
+  if(nf&&nf.share){
+    return certB64(blob).then(function(data){return nf.share({filename:filename,mime:mime,data:data,text:T('شهادتي من English Diploma','My English Diploma certificate')});})
+      .then(function(){return true;})
+      .catch(function(e){try{toast(T('تعذّرت المشاركة: ','Sharing failed: ')+((e&&e.message)||e));}catch(_){}return false;});
+  }
+  var f;try{f=new File([blob],filename,{type:mime});}catch(_){}
+  if(f&&navigator.canShare&&navigator.canShare({files:[f]})){
+    return navigator.share({files:[f],title:'English Diploma Certificate',text:T('شهادتي من English Diploma','My English Diploma certificate')})
+      .then(function(){return true;})
+      .catch(function(e){if(e&&e.name==='AbortError')return false;try{toast(T('تعذّرت المشاركة: ','Sharing failed: ')+((e&&e.message)||e));}catch(_){}return false;});
+  }
+  return certDownload(blob,filename).then(function(ok){
+    if(ok)try{toast(T('حُفظت الشهادة — افتح واتساب وأرفق الملف من التنزيلات','Certificate saved — open WhatsApp and attach the file from Downloads'));}catch(_){}
+    return ok;});
 }
 function certPdf(canvas){
   return new Promise(function(res){
@@ -834,11 +876,7 @@ function previewCert(lv,canvas,cert){
   ov.querySelector('#edCertPdf').addEventListener('click',function(){
     certPdf(canvas).then(function(b){certDownload(b,'English-Diploma-'+lv+'-certificate.pdf');});});
   ov.querySelector('#edCertShare').addEventListener('click',function(){
-    canvas.toBlob(function(b){
-      var f=new File([b],'English-Diploma-'+lv+'-certificate.png',{type:'image/png'});
-      if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f],title:'English Diploma Certificate'});
-      else certDownload(b,'English-Diploma-'+lv+'-certificate.png');
-    },'image/png');});
+    canvas.toBlob(function(b){certShareFile(b,'English-Diploma-'+lv+'-certificate.png');},'image/png');});
   var arBtn=ov.querySelector('#edCertAr'),showingAr=false;
   arBtn.addEventListener('click',function(){
     if(!cert)return;showingAr=!showingAr;
@@ -1241,6 +1279,8 @@ else html = html.replace('</body>', edLocalNotif + '\n</body>');
 const pkg2 = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 pkg2.dependencies = pkg2.dependencies || {};
 pkg2.dependencies['@capacitor/local-notifications'] = '^7.0.0';
+pkg2.dependencies['@capacitor/filesystem'] = '^7.0.0';
+pkg2.dependencies['@capacitor/share'] = '^7.0.0';
 fs.writeFileSync('package.json', JSON.stringify(pkg2, null, 2) + '\n', 'utf8');
 
 
@@ -2556,7 +2596,7 @@ try{
       "'<button type=\"button\" class=\"dsbtn\" id=\"edCertShare\">'+T('مشاركة','Share')+'</button>'+\n    '<button type=\"button\" class=\"dsbtn\" id=\"edCertWhats\">'+T('مشاركة واتساب','WhatsApp share')+'</button>'+",
       'cert whatsapp button');
   rep("var arBtn=ov.querySelector('#edCertAr'),showingAr=false;",
-      "var waBtn=ov.querySelector('#edCertWhats');\n  if(waBtn)waBtn.addEventListener('click',function(){\n    certPdf(canvas).then(function(b){\n      var fn='English-Diploma-'+lv+'-'+(String(S.certName||'student').trim().replace(/[^A-Za-z0-9\\u0600-\\u06FF]+/g,'-').replace(/^-+|-+$/g,'')||'student')+'.pdf';\n      var f=new File([b],fn,{type:'application/pdf'});\n      if(navigator.canShare&&navigator.canShare({files:[f]})){\n        navigator.share({files:[f],title:'English Diploma Certificate',text:T('شهادتي من English Diploma','My English Diploma certificate')}).catch(function(){});\n      }else{\n        certDownload(b,fn);\n        try{toast(T('تم تنزيل الشهادة PDF — افتح واتساب وأرفق الملف من التنزيلات لمشاركتها','Certificate PDF downloaded — open WhatsApp and attach it from Downloads to share'));}catch(_){}\n      }\n    });});\n  var arBtn=ov.querySelector('#edCertAr'),showingAr=false;",
+      "var waBtn=ov.querySelector('#edCertWhats');\\n  if(waBtn)waBtn.addEventListener('click',function(){\\n    certPdf(canvas).then(function(b){\\n      var fn='English-Diploma-'+lv+'-'+(String(S.certName||'student').trim().replace(/[^A-Za-z0-9\\\\u0600-\\\\u06FF]+/g,'-').replace(/^-+|-+$/g,'')||'student')+'.pdf';\\n      certShareFile(b,fn);\\n    }).catch(function(e){try{toast(T('تعذّر إنشاء الشهادة: ','Could not create certificate: ')+((e&&e.message)||e));}catch(_){}});});\\n  var arBtn=ov.querySelector('#edCertAr'),showingAr=false;",
       'cert whatsapp handler');
   /* curriculum quiz: mark chosen wrong red, correct green (radio circles) */
   rep("  l.q.forEach(function(q,i){\n   var sel=el.querySelector('input[name=\"cq'+i+'\"]:checked');\n   if(sel&&+sel.value===q[2])correct++;\n  });",
@@ -2594,7 +2634,7 @@ button[data-opt].ed-q-wrong{border:2px solid #dc2626!important;background:rgba(2
 .edlb-tabs button[aria-selected=true]{background:#0f766e;color:#fff;border-color:#0f766e}
 .edlb-podium{display:flex;align-items:flex-end;gap:10px;justify-content:center;margin:18px 0 6px;text-align:center}
 .edlb-pod{flex:1;max-width:190px;border-radius:16px;padding:14px 8px;background:rgba(245,158,11,.14);border:1.5px solid rgba(245,158,11,.5)}
-.edlb-pod .cup{font-size:2.1rem;line-height:1}.edlb-pod b{display:block;margin:6px 0 2px;word-break:break-word}.edlb-pod small{opacity:.8}
+.edlb-pod .cup{font-size:2.1rem;line-height:1}.edlb-goldcup{position:relative;display:inline-block;width:64px;height:64px}.edlb-goldcup svg{width:64px;height:64px;display:block}.edlb-goldcup img{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);width:24px;height:24px;border-radius:50%;object-fit:cover;background:#fff}.edlb-goldcup.sm{width:30px;height:30px;vertical-align:-7px}.edlb-goldcup.sm svg{width:30px;height:30px}.edlb-goldcup.sm img{width:11px;height:11px}.edlb-pod b{display:block;margin:6px 0 2px;word-break:break-word}.edlb-pod small{opacity:.8}
 .edlb-pod.p1{padding-top:26px;padding-bottom:26px;background:rgba(245,158,11,.24)}
 .edlb-search{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1.5px solid rgba(128,128,128,.4);background:transparent;color:inherit;font:inherit;margin:10px 0}
 .edlb-row{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:14px;border:1px solid rgba(128,128,128,.25);margin:7px 0}
@@ -2760,9 +2800,19 @@ function arrowHtml(r,zone){
   if(zone==='down')return'<span class="edlb-arrow" style="color:#dc2626" title="منطقة الهبوط">▼</span>';
   return'<span class="edlb-arrow" style="opacity:.55" title="منطقة آمنة">➖</span>';
 }
+function goldCupHtml(sm){
+  return '<span class="edlb-goldcup'+(sm?' sm':'')+'" role="img" aria-label="كأس المركز الأول الذهبي">'+
+  '<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="edGold'+(sm?'S':'L')+'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset=".45" stop-color="#f5b301"/><stop offset="1" stop-color="#c47f02"/></linearGradient></defs>'+
+  '<path d="M14 6h36v10c0 12-8 20-18 20S14 28 14 16V6z" fill="url(#edGold'+(sm?'S':'L')+')" stroke="#9a6200" stroke-width="1.6"/>'+
+  '<path d="M14 10H6c0 10 4 16 11 18M50 10h8c0 10-4 16-11 18" fill="none" stroke="#d99a06" stroke-width="4" stroke-linecap="round"/>'+
+  '<path d="M28 36h8l2 10H26l2-10z" fill="#e8a80c" stroke="#9a6200" stroke-width="1.2"/>'+
+  '<rect x="20" y="46" width="24" height="6" rx="2" fill="url(#edGold'+(sm?'S':'L')+')" stroke="#9a6200" stroke-width="1.2"/>'+
+  '<rect x="16" y="52" width="32" height="6" rx="2" fill="#8a5a00"/></svg>'+
+  '<img src="./icon-192.png" alt=""></span>';
+}
 function rowHtml(r,total,zoned){
   var z=zoned?zoneOf(r.rank,total):'mid';
-  var cup=r.rank===1?'🏆':r.rank===2?'🥈':r.rank===3?'🥉':'';
+  var cup=r.rank===1?goldCupHtml(true):r.rank===2?'🥈':r.rank===3?'🥉':'';
   return '<div class="edlb-row'+(zoned?' edlb-zone-'+z:'')+(r.me?' me':'')+'">'+
     '<span class="rk">'+(cup||r.rank)+'</span>'+
     '<span class="nm">'+esc(r.name)+(r.me?' <b>(أنت)</b>':'')+'</span>'+
@@ -2772,7 +2822,7 @@ function rowHtml(r,total,zoned){
 function podiumHtml(rows){
   if(!rows.length)return'';
   var top=rows.slice(0,3),order=top.length===3?[top[1],top[0],top[2]]:top;
-  var cups={1:'🏆',2:'🥈',3:'🥉'};
+  var cups={1:goldCupHtml(false),2:'🥈',3:'🥉'};
   return '<div class="edlb-podium">'+order.map(function(r){
     return '<div class="edlb-pod p'+r.rank+'"><span class="cup">'+(cups[r.rank]||'🏅')+'</span>'+
       '<b>'+esc(r.name)+'</b><small>المركز '+r.rank+' · ⚡ '+r.xp+' XP</small></div>';}).join('')+'</div>';
