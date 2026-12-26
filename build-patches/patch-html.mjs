@@ -1981,6 +1981,124 @@ function wordRows(l){
    '<button type="button" class="dsbtn" data-fav="'+esc(w[0])+'" aria-label="مفضلة">'+(isFav?'⭐':'☆')+'</button></div>';
  }).join('');
 }
+/* Exact synchronized word highlighting PILOT (2026-12-26, Mohammed):
+   ONE lesson only (cur-listening-c2-12). Word timings were measured by
+   forced alignment (Vosk/Kaldi, grammar constrained to the exact line
+   text) on the actual stored Polly MP3 each line plays, cross-checked
+   against Whisper word timestamps. Highlight is driven by the audio
+   element's own currentTime via requestAnimationFrame, so pause/resume
+   stays exact. Do NOT roll out to other lessons without Mohammed's
+   approval after he tests this one. */
+var ED_SYNC_PILOT_ID='cur-listening-c2-12';
+var ED_SYNC_TIMINGS=[[[0.02,0.29],[0.29,0.74],[0.74,1.19],[1.19,2.06],[2.3,2.63],[2.69,3.05],[3.05,3.56],[3.59,3.83],[3.83,4.43],[4.52,4.67],[4.67,4.73],[4.73,5.06],[5.06,5.18],[5.18,5.6]],[[0.14,0.23],[0.23,0.95],[0.95,1.43],[1.7,2.24],[2.24,2.3],[2.3,2.84],[2.84,3.17],[3.17,3.65],[3.65,4.28],[4.28,4.88],[4.88,5.36]],[[0.11,0.86],[1.01,1.67],[1.88,2.54],[2.54,2.69],[2.69,3.38],[3.98,4.13],[4.13,4.96],[4.97,5.33],[5.36,5.81],[5.81,6.05],[6.05,6.14],[6.14,6.98]],[[0.11,0.26],[0.26,0.68],[0.68,1.28],[1.28,1.94],[1.94,2.15],[2.15,2.69],[2.93,3.47],[3.47,3.98],[3.98,4.16],[4.16,4.82]],[[0.11,0.32],[0.32,0.83],[0.83,1.28],[1.28,1.49],[1.49,1.58],[1.58,2.21],[2.42,2.81],[2.81,3.44],[3.44,3.89],[3.89,3.98],[3.98,4.7]],[[0.11,0.92],[1.16,1.34],[1.34,1.67],[1.67,2.45],[2.45,3.02],[3.02,3.41],[3.41,3.65],[3.65,3.83],[3.83,4.34],[4.34,4.46],[4.46,4.97]],[[0.11,0.74],[0.74,1.13],[1.13,1.37],[1.37,1.94],[2.27,2.72],[2.72,2.93],[2.96,3.23],[3.23,3.83],[3.86,4.07],[4.07,4.16],[4.16,4.7]],[[0.11,0.92],[0.92,1.1],[1.1,1.88],[1.88,2.09],[2.09,2.33],[2.33,2.48],[2.48,3.11],[3.41,4.04],[4.04,4.19],[4.19,4.67],[4.67,4.79],[4.79,5.42]],[[0.11,0.47],[0.47,0.83],[0.83,1.46],[1.46,1.79],[1.79,2.54],[2.84,3.38],[3.38,3.56],[3.56,3.83],[3.83,4.55],[4.55,4.73],[4.73,5.36]],[[0.11,0.29],[0.29,0.83],[0.83,1.46],[1.46,1.76],[1.76,2.18],[2.18,2.96],[3.26,3.35],[3.35,3.89],[3.89,4.67]],[[0.11,0.59],[0.59,0.83],[0.83,1.16],[1.16,1.55],[1.55,1.85],[1.85,2.45],[2.78,3.35],[3.35,3.47],[3.47,3.77],[3.77,4.28]],[[0.11,0.38],[0.44,1.16],[1.16,1.46],[1.46,1.97],[1.97,2.18],[2.18,2.3],[2.3,2.9],[3.08,3.62],[3.62,3.89],[3.89,4.52]],[[0.11,0.41],[0.41,0.56],[0.56,0.92],[0.95,1.16],[1.16,1.52],[1.52,1.88],[1.88,2.57],[2.66,2.87],[2.87,3.05],[3.05,4.01]],[[0.02,0.29],[0.29,0.44],[0.44,0.71],[0.71,1.07],[1.07,1.55],[1.55,2.18],[2.66,2.99],[2.99,3.11],[3.11,3.41],[3.41,3.8],[3.89,4.04],[4.04,4.19],[4.19,4.61]],[[0.11,0.53],[0.53,0.92],[0.92,1.04],[1.04,1.76],[1.85,2.36],[2.51,3.32],[3.32,3.5],[3.5,3.56],[3.56,4.01]],[[0.11,0.62],[0.62,0.98],[1.67,1.79],[1.79,2.51],[2.51,2.66],[2.66,2.99],[2.99,3.32],[3.32,3.41],[3.41,3.8]]];
+var edSync={audio:null,line:-1,word:-1,raf:0,state:'idle',urls:{},els:null,btns:null,gen:0};
+function edSyncLineHtml(ln,li){
+ return '<p dir="ltr" style="flex:1;text-align:left;margin:0;line-height:1.9">'+
+  ln[1].split(' ').map(function(w,wi){
+   return '<span class="edSyncW" data-sync-line="'+li+'" data-sync-word="'+wi+'" style="border-radius:5px;padding:1px 2px;cursor:pointer;transition:background .05s">'+esc(w)+'</span>';
+  }).join(' ')+'</p>';
+}
+function edSyncClear(){
+ if(edSync.els)edSync.els.forEach(function(e){e.style.background='';e.style.color='';e.style.fontWeight='';});
+ edSync.word=-1;
+}
+function edSyncSetBtns(){
+ var b=edSync.btns;if(!b)return;
+ b.play.textContent=edSync.state==='playing'?'⏸ إيقاف مؤقت':(edSync.state==='paused'?'▶ استئناف':'▶ تشغيل الكل مع التظليل');
+ b.stop.style.display=(edSync.state==='idle')?'none':'';
+}
+function edSyncStop(){
+ edSync.gen++;cancelAnimationFrame(edSync.raf);
+ if(edSync.audio){try{edSync.audio.pause();}catch(e){}}
+ edSync.audio=null;edSync.line=-1;edSync.state='idle';edSyncClear();edSyncSetBtns();
+}
+function edSyncUrl(text,voice){
+ if(typeof edTtsUrl==='function')return edTtsUrl(text,'en-US',0.9,voice);
+ var cfg=(window.SUPABASE_CONFIG&&window.SUPABASE_CONFIG.url)||'https://seerwlfzfbiunhghynch.supabase.co';
+ return cfg.replace(/\\/$/,'')+'/functions/v1/tts?lang=en-US&rate=0.9&voice='+voice+'&v=7&text='+encodeURIComponent(text);
+}
+function edSyncFetch(l,li){
+ var key=li;
+ if(edSync.urls[key])return Promise.resolve(edSync.urls[key]);
+ var ln=l.lines[li];
+ return fetch(edSyncUrl(ln[1],edLineVoice(l,ln)),{cache:'force-cache'}).then(function(r){
+  if(!r.ok)throw new Error('tts '+r.status);return r.blob();
+ }).then(function(blob){
+  var u=URL.createObjectURL(blob);edSync.urls[key]=u;return u;
+ });
+}
+function edSyncTick(){
+ if(edSync.state!=='playing'||!edSync.audio)return;
+ var t=edSync.audio.currentTime,times=ED_SYNC_TIMINGS[edSync.line]||[],idx=-1;
+ for(var i=0;i<times.length;i++){if(t>=times[i][0])idx=i;else break;}
+ if(idx!==edSync.word){
+  edSyncClear();edSync.word=idx;
+  if(idx>=0&&edSync.els){
+   var el=edSync.els.filter(function(e){return +e.dataset.syncLine===edSync.line&&+e.dataset.syncWord===idx;})[0];
+   if(el){el.style.background='#f59e0b';el.style.color='#111827';el.style.fontWeight='700';
+    if(idx===0){try{el.scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){}}}
+  }
+ }
+ edSync.raf=requestAnimationFrame(edSyncTick);
+}
+function edSyncPlayLine(l,li,seekTo){
+ var gen=++edSync.gen;
+ edSyncFetch(l,li).then(function(url){
+  if(gen!==edSync.gen)return;
+  if(edSync.audio){try{edSync.audio.pause();}catch(e){}}
+  var a=new Audio();a.preload='auto';a.src=url;
+  edSync.audio=a;edSync.line=li;edSync.word=-1;edSync.state='playing';
+  try{CUR=a;}catch(e){}
+  a.onended=function(){
+   if(gen!==edSync.gen)return;
+   if(li+1<l.lines.length)edSyncPlayLine(l,li+1,0);
+   else{edSync.state='idle';edSync.line=-1;edSyncClear();edSyncSetBtns();}
+  };
+  a.onerror=function(){if(gen===edSync.gen){edSyncStop();try{if(typeof edVoiceToast==='function')edVoiceToast();}catch(e){}}};
+  if(seekTo>0)a.addEventListener('loadedmetadata',function(){try{a.currentTime=seekTo;}catch(e){}},{once:true});
+  edSyncSetBtns();
+  var p=a.play();if(p&&p.catch)p.catch(function(){if(gen===edSync.gen)edSyncStop();});
+  cancelAnimationFrame(edSync.raf);edSync.raf=requestAnimationFrame(edSyncTick);
+  if(li+1<l.lines.length)edSyncFetch(l,li+1).catch(function(){});
+ }).catch(function(){
+  if(gen!==edSync.gen)return;
+  edSyncStop();try{if(typeof edVoiceToast==='function')edVoiceToast();}catch(e){}
+ });
+}
+function edSyncBind(l,el){
+ edSyncStop();edSync.urls={};
+ edSync.els=Array.prototype.slice.call(el.querySelectorAll('.edSyncW'));
+ edSync.btns={play:el.querySelector('#edCurrPlayAll'),stop:el.querySelector('#edSyncStop')};
+ var restart=el.querySelector('#edSyncRestart');
+ edSyncSetBtns();
+ if(edSync.btns.play)edSync.btns.play.onclick=function(){
+  if(edSync.state==='playing'&&edSync.audio){
+   edSync.audio.pause();edSync.state='paused';cancelAnimationFrame(edSync.raf);edSyncSetBtns();return;
+  }
+  if(edSync.state==='paused'&&edSync.audio){
+   edSync.state='playing';edSyncSetBtns();
+   var p=edSync.audio.play();if(p&&p.catch)p.catch(function(){edSyncStop();});
+   edSync.raf=requestAnimationFrame(edSyncTick);return;
+  }
+  try{if(window.__edAM)window.__edAM.stop();}catch(e){}
+  try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}
+  edSyncPlayLine(l,0,0);
+ };
+ if(edSync.btns.stop)edSync.btns.stop.onclick=function(){edSyncStop();};
+ if(restart)restart.onclick=function(){
+  try{if(window.__edAM)window.__edAM.stop();}catch(e){}
+  edSyncPlayLine(l,0,0);
+ };
+ edSync.els.forEach(function(w){
+  w.onclick=function(){
+   var li=+w.dataset.syncLine,wi=+w.dataset.syncWord;
+   var t=(ED_SYNC_TIMINGS[li]&&ED_SYNC_TIMINGS[li][wi])?ED_SYNC_TIMINGS[li][wi][0]:0;
+   try{if(window.__edAM)window.__edAM.stop();}catch(e){}
+   edSyncPlayLine(l,li,Math.max(0,t-0.03));
+  };
+ });
+}
+
 function openLesson(l){
  var meta=SECS[l.section];
  var body='<div class="card"><b>'+esc(l.title)+'</b><div dir="ltr" style="text-align:left;opacity:.75">'+esc(l.en||'')+' · '+l.level+'</div>'+
@@ -1995,13 +2113,16 @@ function openLesson(l){
    (l.ar?'<p id="edCurrArTxt" hidden style="line-height:1.9">'+esc(l.ar)+'</p>':'')+'</div>';
  }
  if(l.lines&&l.lines.length){
+  var isSyncPilot=(l.id===ED_SYNC_PILOT_ID);
   body+='<div class="card" style="margin-top:10px"><h3>'+(l.section==='pronunciation'?'جمل التدريب':'الحوار')+'</h3>'+
-   l.lines.map(function(ln){
+   (isSyncPilot?'<p style="margin:4px 0 8px;opacity:.85">✨ تجربة التظليل المتزامن: الكلمة تُظلَّل مع نطقها بالضبط. اضغط أي كلمة ليبدأ الصوت منها.</p>':'')+
+   l.lines.map(function(ln,li){
     return '<div style="display:flex;gap:8px;align-items:flex-start;margin:8px 0"><b>'+esc(ln[0])+'</b>'+
-     '<p dir="ltr" data-grammar-interactive="true" style="flex:1;text-align:left;margin:0;line-height:1.8">'+esc(ln[1])+'</p>'+
+     (isSyncPilot?edSyncLineHtml(ln,li):'<p dir="ltr" data-grammar-interactive="true" style="flex:1;text-align:left;margin:0;line-height:1.8">'+esc(ln[1])+'</p>')+
      '<button type="button" class="dsbtn" data-say="'+esc(ln[1])+'" data-voice="'+edLineVoice(l,ln)+'">🔊</button></div>';
    }).join('')+
-   '<button type="button" class="dsbtn" id="edCurrPlayAll">▶ تشغيل الكل</button>'+
+   '<button type="button" class="dsbtn" id="edCurrPlayAll">'+(isSyncPilot?'▶ تشغيل الكل مع التظليل':'▶ تشغيل الكل')+'</button>'+
+   (isSyncPilot?' <button type="button" class="dsbtn" id="edSyncRestart">🔁 من البداية</button> <button type="button" class="dsbtn" id="edSyncStop" style="display:none">⏹ إيقاف</button>':'')+
    (l.ar?'<p style="line-height:1.9;opacity:.85">'+esc(l.ar)+'</p>':'')+'</div>';
  }
  if(l.words&&l.words.length)body+='<div class="card" style="margin-top:10px"><h3>كلمات الدرس</h3>'+wordRows(l)+'</div>';
@@ -2039,7 +2160,8 @@ function openLesson(l){
   persist();b.textContent=i>=0?'☆':'⭐';
  };});
  var playAll=el.querySelector('#edCurrPlayAll');
- if(playAll)playAll.onclick=function(){
+ if(l.id===ED_SYNC_PILOT_ID)edSyncBind(l,el);
+ else if(playAll)playAll.onclick=function(){
   if(window.__edAM){window.__edAM.playPassage(l.lines.map(function(ln){return {text:ln[1],voice:edLineVoice(l,ln)};}));return;}
   var i=0;function next(){if(i>=l.lines.length)return;var ln=l.lines[i++];say(ln[1],false,edLineVoice(l,ln));setTimeout(next,Math.max(1600,ln[1].length*85));}next();
  };
