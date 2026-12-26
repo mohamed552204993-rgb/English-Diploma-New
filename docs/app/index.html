@@ -18431,4 +18431,247 @@ window.__edExtended={data:DATA,pieceFor:pieceFor,renderExt:renderExt};
 })();
 
 </script>
+<script id="english-diploma-writing-production">
+/* ===== Writing production in every core lesson (2026-12-26) ===== */
+(function(){
+'use strict';
+if(window.__edWriteProd)return;
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function wordsOf(t){return String(t||'').toLowerCase().replace(/[^a-z0-9'\s]/g,' ').split(/\s+/).filter(Boolean);}
+function hash(s){var n=0;for(var i=0;i<String(s).length;i++)n=(n*31+String(s).charCodeAt(i))>>>0;return n;}
+function store(){try{if(typeof S!=='undefined'){if(!S.writeProd||typeof S.writeProd!=='object')S.writeProd={};return S.writeProd;}}catch(e){}return {};}
+function persist(){try{if(typeof save==='function')save();}catch(e){}}
+var GRADE={
+ A1:{kind:'sentences',kindAr:'جمل قصيرة',min:30,max:50,guide:'اكتب ٤–٦ جمل قصيرة. ابدأ كل جملة بحرف كبير واختمها بنقطة.'},
+ A2:{kind:'paragraph',kindAr:'فقرة واحدة',min:60,max:90,guide:'اكتب فقرة واحدة: جملة افتتاحية، ثم تفاصيل، ثم جملة ختامية. استخدم and / but / because.'},
+ B1:{kind:'paragraph',kindAr:'فقرة مطوّلة',min:100,max:140,guide:'اكتب فقرة مطوّلة برأيك وأسبابك ومثال واحد. استخدم however / for example / in my opinion.'},
+ B2:{kind:'essay',kindAr:'مقال قصير',min:150,max:200,guide:'اكتب مقالاً قصيراً: مقدمة، وجهتا نظر، وخاتمة برأيك. افصل بين الفقرات بسطر فارغ.'},
+ C1:{kind:'essay',kindAr:'مقال',min:200,max:260,guide:'اكتب مقالاً من ٣–٤ فقرات: أطروحة واضحة، حجج مدعومة، اعتراض وردّ عليه، وخاتمة.'},
+ C2:{kind:'essay',kindAr:'مقال متقدم',min:250,max:320,guide:'اكتب مقالاً متقدماً بأسلوب دقيق: أطروحة محددة، تحليل من زاويتين، تأهيل للحكم، وخاتمة قوية.'}
+};
+var TOPICS={
+ A1:['Write about yourself and {en}.','Write about your day and {en}.','Write about your family and {en}.','Write about what you like in {en}.'],
+ A2:['Write a paragraph about a day you remember and {en}.','Write a paragraph about your plans and {en}.','Write a paragraph describing a place and {en}.','Write a paragraph about a problem with {en} and how you solved it.'],
+ B1:['Write about your opinion of {en}. Give reasons and one example.','Write about how {en} has changed your life or your town.','Write about an experience with {en} and what you learned from it.','Write about the advantages and disadvantages of {en}.'],
+ B2:['Write a short essay: is {en} more helpful or more harmful today?','Write a short essay about the long-term effects of {en}.','Write a short essay comparing {en} in the past and today.','Write a short essay: should everyone learn about {en}? Why?'],
+ C1:['Write an essay critically evaluating {en}: strengths, limits, and hidden assumptions.','Write an essay on whether {en} is a matter of choice or circumstance.','Write an essay presenting a nuanced argument about {en}, answering the strongest counter-argument.','Write an essay on how {en} may develop over the next decade.'],
+ C2:['Write an essay defending a precise thesis about {en} and rebutting the obvious objection.','Write an essay analysing {en} from two perspectives and judging which is more convincing.','Write an essay on what a sceptic would say about {en}, and your response.','Write an essay making the strongest case about {en}, then qualifying it honestly.']
+};
+function taskFor(L){
+ var level=(L&&L.level)||'A1';
+ var g=GRADE[level]||GRADE.A1;
+ var same=(typeof LESSONS!=='undefined'?LESSONS:[]).filter(function(x){return x.level===level;});
+ var idx=same.findIndex(function(x){return L&&x.id===L.id;});
+ if(idx<0)idx=0;
+ var frac=same.length>1?idx/(same.length-1):0;
+ var min=Math.round(g.min+(g.max-g.min)*frac/2);
+ var vocab=((L&&L.vocab)||[]).filter(function(v){return v&&v.en;});
+ var w1=vocab.length?String(vocab[0].en):'English';
+ var w2=vocab.length>2?String(vocab[2].en):w1;
+ var tpl=(TOPICS[level]||TOPICS.A1)[hash((L&&L.id)||'x')%4];
+ return {level:level,kind:g.kind,kindAr:g.kindAr,min:min,max:g.max,guide:g.guide,
+  prompt:tpl.replace('{en}',String((L&&L.en)||'this topic')),words:[w1,w2]};
+}
+var SPELL={studint:'student',techer:'teacher',becouse:'because',becuase:'because',freind:'friend',wich:'which',thier:'their',recieve:'receive',adress:'address',enviroment:'environment',goverment:'government',seperate:'separate',occured:'occurred',writting:'writing',langage:'language',exampel:'example',importent:'important',diffrent:'different',peopel:'people',childrens:'children',informations:'information',advices:'advice',peoples:'people',childs:'children'};
+var GRAMMAR=[
+ [/\bi (goes|does|has|is|was)\b/,'مع I لا نضيف s للفعل: I go / I do / I have.'],
+ [/\b(he|she|it) (go|do|have|play|work|live|study)\b/,'مع he/she/it نضيف s للفعل في المضارع البسيط.'],
+ [/\bdid (went|came|saw|took|ate|gave|wrote)\b/,'بعد did نستخدم الفعل الأصلي: did go، لا did went.'],
+ [/\bmore (better|easier|faster|bigger)\b/,'لا تجمع more مع صيغة المقارنة: better وحدها تكفي.'],
+ [/\b(can|must|will) to\b/,'بعد can / must / will يأتي الفعل الأصلي بلا to.'],
+ [/\bi am agree\b/,'الصواب: I agree بلا am.'],
+ [/\b(\w+) \1\b/,'كلمة مكررة مرتين متتاليتين؛ احذف واحدة.'],
+ [/\ba ([aeiou]\w+)/,'قبل صوت متحرك نستخدم an لا a.'],
+ [/\bmy name [A-Z]/,'بعد My name نضع is قبل الاسم.'],
+ [/\bi from\b/,'قل I am from وليس I from؛ تحتاج فعل am.']
+];
+function localCheck(text,task){
+ var notes=[],fixed=String(text||'').trim();
+ var w=wordsOf(fixed);
+ Object.keys(SPELL).forEach(function(k){
+  var re=new RegExp('\\b'+k+'\\b','gi');
+  if(re.test(fixed)){fixed=fixed.replace(re,SPELL[k]);notes.push('إملاء: '+k+' ← '+SPELL[k]);}
+ });
+ if(fixed&&!/^[A-Z]/.test(fixed)){fixed=fixed.charAt(0).toUpperCase()+fixed.slice(1);notes.push('ابدأ أول جملة بحرف كبير.');}
+ fixed=fixed.replace(/([.!?]\s+)([a-z])/g,function(m,a,b){notes.push('ابدأ الجملة بعد النقطة بحرف كبير.');return a+b.toUpperCase();});
+ fixed=fixed.replace(/\bi\b/g,'I');
+ if(fixed&&!/[.!?]$/.test(fixed)){fixed+='.';notes.push('ضع نقطة في نهاية آخر جملة.');}
+ var low=' '+fixed.toLowerCase()+' ',hits=0;
+ GRAMMAR.forEach(function(g){if(g[0].test(low)){notes.push(g[1]);hits++;}});
+ var used=task.words.filter(function(t){
+  var tw=wordsOf(t);return tw.length&&tw.every(function(x){return w.indexOf(x)>=0;});
+ });
+ if(w.length<task.min)notes.push('نصك '+w.length+' كلمة، والهدف '+task.min+' كلمة على الأقل في مستواك. وسّع أفكارك.');
+ else notes.push('طول نصك مناسب لمستواك ('+w.length+' كلمة) ✅');
+ if(used.length)notes.push('استخدمت كلمة الدرس: '+used.join('، ')+' ✅');
+ var missing=task.words.filter(function(t){return used.indexOf(t)<0;});
+ if(missing.length)notes.push('لم تستخدم: '+missing.join('، ')+' — أدخلها في نصك.');
+ if(task.kind==='essay'){
+  var paras=fixed.split(/\n\s*\n/).filter(function(p){return p.trim();}).length;
+  if(paras<3)notes.push('المقال يحتاج ٣ فقرات على الأقل (مقدمة، متن، خاتمة) يفصل بينها سطر فارغ. عندك '+paras+'.');
+  else notes.push('بنية الفقرات موجودة ('+paras+' فقرات) ✅');
+ }
+ var score=Math.round(40*Math.min(1,w.length/task.min))+
+  Math.round(30*(task.words.length?used.length/task.words.length:1))+
+  Math.max(0,30-hits*10-notes.filter(function(n){return n.indexOf('إملاء')===0;}).length*3);
+ score=Math.max(0,Math.min(100,score));
+ return {score:score,notes:notes.filter(function(n,i){return notes.indexOf(n)===i;}),fixed:fixed,wordCount:w.length,used:used};
+}
+function renderWrite(ex,host,prev,cb){
+ host.innerHTML='';
+ var L=null;try{L=byId[ex.lid];}catch(e){}
+ var task=ex.task||taskFor(L||{id:ex.lid,en:'',level:'A1',vocab:[]});
+ var rec=store()[ex.lid]||null;
+ var wrap=document.createElement('div');
+ wrap.innerHTML=
+  '<style>.edwp-card{border:1px solid var(--line,#ddd);border-radius:16px;padding:14px;margin:12px 0;background:var(--paper,#fff)}'+
+  '.edwp-en{font-size:1.1rem;line-height:1.8;text-align:left}.edwp-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}'+
+  '.edwp-fb{margin-top:10px;line-height:1.9}.edwp-ta{width:100%;box-sizing:border-box;border:2px solid #cfe3da;border-radius:12px;padding:12px;font-size:16px;line-height:1.8}</style>'+
+  '<h2>✍️ اكتب بنفسك</h2>'+
+  '<p class="note">خطوة كتابة منتجة في كل درس أساسي (مجانية): '+esc(task.kindAr)+' من '+task.min+' كلمة على الأقل في مستوى '+esc(task.level)+'. '+
+  'مسودتك تُحفظ تلقائياً وتتزامن مع تقدمك. الفحص المحلي مجاني دائماً، وتصحيح المدرس الذكي الكامل ميزة احترافية ⭐</p>'+
+  (rec&&rec.done?'<p class="note">✅ أنجزت كتابة هذا الدرس من قبل ('+esc(rec.score)+'٪). يمكنك التحسين وإعادة الفحص.</p>':'')+
+  '<div class="edwp-card"><p class="en edwp-en" dir="ltr">'+esc(task.prompt)+'</p>'+
+  '<p class="note">'+esc(task.guide)+'<br>استخدم كلمتي الدرس: <b dir="ltr">'+esc(task.words.join('</b> و <b dir="ltr">'))+'</b></p>'+
+  '<textarea class="edwp-ta" data-wp="draft" dir="ltr" rows="8" placeholder="Write here in English..."></textarea>'+
+  '<p class="note" data-wp="count" role="status"></p>'+
+  '<div class="edwp-row"><button type="button" class="btn" data-wp="check">✍️ افحص كتابتي (محلي مجاني)</button>'+
+  '<button type="button" class="btn" data-wp="ai">🤖 تصحيح المدرس الذكي ⭐ احترافي</button>'+
+  '<button type="button" class="btn ghost" data-wp="skip">لا أستطيع الكتابة الآن</button></div>'+
+  '<div class="edwp-fb" data-wp="fb" role="status"></div>'+
+  '<div class="edwp-fb" data-wp="done" role="status"></div></div>';
+ host.appendChild(wrap);
+ function el(n){return wrap.querySelector('[data-wp="'+n+'"]');}
+ var draft=el('draft');
+ draft.value=(rec&&rec.draft)||'';
+ var finished=false;
+ function count(){
+  var n=wordsOf(draft.value).length;
+  el('count').textContent=n+' / '+task.min+' كلمة'+(n>=task.min?' ✅ وصلت للهدف':' — باقي '+(task.min-n));
+  return n;
+ }
+ draft.oninput=function(){
+  count();
+  var st=store(),r=st[ex.lid]||{};
+  r.draft=draft.value;r.at=Date.now();st[ex.lid]=r;persist();
+ };
+ count();
+ function showLocal(res,reason){
+  el('fb').innerHTML='<b>الفحص المحلي المجاني: '+res.score+'/100</b>'+
+   (reason?'<br>'+esc(reason):'')+
+   '<ul>'+res.notes.map(function(n){return '<li>'+esc(n)+'</li>';}).join('')+'</ul>'+
+   '<h4>نصك بعد إصلاحات أساسية</h4><p dir="ltr" data-grammar-interactive="true" style="text-align:left;line-height:1.9;white-space:pre-wrap">'+esc(res.fixed)+'</p>'+
+   '<p class="note">هذا فحص قواعد وإملاء وبنية أساسي داخل التطبيق، وليس تصحيح المدرس الذكي الكامل.</p>';
+ }
+ function complete(res){
+  var st=store(),r=st[ex.lid]||{},first=!r.done;
+  r.done=true;r.draft=draft.value;r.score=res.score;r.wordCount=res.wordCount;r.at=Date.now();
+  st[ex.lid]=r;persist();
+  if(first){try{if(typeof addXP==='function')addXP(5);}catch(e){}}
+  el('done').innerHTML='✅ أكملت كتابة هذا الدرس'+(first?' · +5 XP':'')+'. تابع إلى خطوة التحدث.';
+  if(!finished){finished=true;if(cb)cb({ok:res.score>=50,skipped:true,writing:true,score:res.score});}
+ }
+ el('check').onclick=function(){
+  var text=draft.value.trim();
+  if(!text){el('fb').textContent='اكتب شيئاً أولاً ثم افحصه.';return;}
+  var res=localCheck(text,task);
+  showLocal(res,'');
+  if(res.wordCount>=Math.ceil(task.min*0.6))complete(res);
+  else el('done').textContent='قريب! اكتب '+Math.ceil(task.min*0.6)+' كلمة على الأقل لتُحسب المهمة منجزة.';
+ };
+ el('ai').onclick=async function(){
+  var text=draft.value.trim();
+  if(!text){el('fb').textContent='اكتب شيئاً أولاً ثم اطلب التصحيح.';return;}
+  var btn=el('ai');btn.disabled=true;btn.textContent='جارٍ التصحيح…';
+  var res=localCheck(text,task);
+  function fallback(reason){showLocal(res,reason);}
+  var sess=null;try{sess=JSON.parse(localStorage.getItem('dipl-en-sess'));}catch(e){}
+  var cfg=window.SUPABASE_CONFIG;
+  if(!sess||!sess.access_token||!cfg||!cfg.url){
+   fallback('سجّل الدخول بحساب احترافي ليصحّح لك المدرس الذكي تصحيحاً كاملاً.');
+  }else{
+   try{
+    var prompt='صحّح كتابة طالب إنجليزي مستواه '+task.level+' في درس «'+((L&&L.en)||'')+'». مهمته كانت: '+task.prompt+
+     ' الهدف '+task.min+' كلمة على الأقل ('+task.kindAr+').'+
+     '\nاكتب بالعربية بهذا الترتيب فقط:\nالنتيجة: رقم/100'+
+     '\nالنص المصحّح: النص كاملاً مصححاً'+
+     '\nالأخطاء: قائمة مرقمة، كل خطأ: الصواب وشرح قصير'+
+     '\nالبنية والأسلوب: ملاحظة عن الفقرات والترابط'+
+     '\nصياغة أفضل: نسخة طبيعية أجمل من نصه'+
+     '\nنص الطالب:\n'+text;
+    var r=await fetch(cfg.url.replace(/\/$/,'' )+'/functions/v1/ai-tutor',{method:'POST',
+     headers:{'Content-Type':'application/json','Authorization':'Bearer '+sess.access_token,'apikey':cfg.key},
+     body:JSON.stringify({messages:[{role:'user',content:prompt}],level:task.level,scenario:'writing_check',mode:'check',ui_lang:'ar'})});
+    if(!r.ok)throw {code:r.status};
+    var j=await r.json();
+    var reply=String(j.reply||'').trim();
+    if(!reply)throw {code:0};
+    el('fb').innerHTML='<b>🤖 تصحيح المدرس الذكي</b><div style="white-space:pre-wrap;line-height:1.9">'+esc(reply.replace(/\*\*/g,''))+'</div>';
+   }catch(e){
+    var c=e&&e.code;
+    fallback(c===403?'تصحيح المدرس الذكي للمشتركين الاحترافيين، وحسابك الحالي مجاني.':
+     c===429?'وصلت إلى حد المدرس الذكي اليومي، عُد غداً.':
+     c===401?'انتهت جلستك، سجّل الدخول من جديد.':
+     'تعذّر الوصول إلى المدرس الذكي الآن، تأكد من اتصالك.');
+   }
+  }
+  btn.disabled=false;btn.textContent='🤖 تصحيح المدرس الذكي ⭐ احترافي';
+  if(res.wordCount>=Math.ceil(task.min*0.6))complete(res);
+ };
+ el('skip').onclick=function(){
+  if(finished)return;finished=true;
+  var st=store(),r=st[ex.lid]||{};
+  if(!r.done){r.skipped=true;r.draft=draft.value;r.at=Date.now();st[ex.lid]=r;persist();}
+  if(cb)cb({ok:false,skipped:true,writing:true,skippedTask:true});
+ };
+}
+try{
+ if(typeof lessonExercises==='function'&&!lessonExercises.__edWriteProd){
+  var _le=lessonExercises;
+  var wrappedLE=function(L){
+   var a=_le(L);
+   if(L&&L.id&&!a.some(function(x){return x&&x.writing;})){
+    var item={t:'writing',writing:true,lid:L.id,task:taskFor(L),
+     why:'كتابة منتجة متدرجة: جمل ثم فقرة ثم مقال، بفحص محلي وتصحيح ذكي.'};
+    var pi=a.findIndex(function(x){return x&&x.produce;});
+    if(pi>=0)a.splice(pi,0,item);else a.push(item);
+   }
+   return a;
+  };
+  wrappedLE.__edWriteProd=true;
+  lessonExercises=wrappedLE;
+ }
+}catch(e){}
+try{
+ if(typeof pool==='function'&&!pool.__edWriteProd){
+  var _pool=pool;
+  var wrappedPool=function(lessons){
+   return _pool(lessons).filter(function(x){return !(x&&x.writing);});
+  };
+  wrappedPool.__edWriteProd=true;
+  pool=wrappedPool;
+ }
+}catch(e){}
+try{
+ if(typeof exStage==='function'&&!exStage.__edWriteProd){
+  var _stage=exStage;
+  var wrappedStage=function(x){return x&&x.writing?'اكتب بنفسك ✍️':_stage(x);};
+  wrappedStage.__edWriteProd=true;
+  exStage=wrappedStage;
+ }
+}catch(e){}
+try{
+ if(typeof renderEx==='function'&&!renderEx.__edWriteProd){
+  var _rx=renderEx;
+  var wrappedRX=function(ex,host,prev,cb){
+   if(ex&&ex.writing)return renderWrite(ex,host,prev,cb);
+   return _rx(ex,host,prev,cb);
+  };
+  wrappedRX.__edWriteProd=true;
+  renderEx=wrappedRX;
+ }
+}catch(e){}
+window.__edWriteProd={taskFor:taskFor,localCheck:localCheck,renderWrite:renderWrite,GRADE:GRADE};
+})();
+</script>
 </body></html>
