@@ -1033,7 +1033,7 @@ if (!html.includes('english-diploma-support')) {
 // Login, lessons, progress saving, invites, support and account stay free.
 const edProGateUi = `<script id="english-diploma-pro-gate">
 (function(){'use strict';
-var PRO_ACTS={'s:reading':1,'s:listening':1,'s:talk':1,'s:writing':1,'s:vocab':1,'s:daily':1,'s:spec':1,'s:report':1,'s:grammar':1,'x:dict':1,'x:pron':1,'x:flash':1,'x:tutor':1,'x:certs':1,'x:badges':1,'study':1,'study-progress':1};
+var PRO_ACTS={'s:reading':1,'s:listening':1,'s:talk':1,'s:writing':1,'s:vocab':1,'s:daily':1,'s:spec':1,'s:report':1,'s:grammar':1,'x:dict':1,'x:pron':1,'x:flash':1,'x:tutor':1,'s:mock':1,'x:certs':1,'x:badges':1,'study':1,'study-progress':1};
 var known=false,pro=false;
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){return null;}}
 function sess(){try{var j=JSON.parse(ls('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}
@@ -2043,7 +2043,239 @@ document.addEventListener('click',function(e){
  e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
  openSection(ACT2SEC[b.dataset.act]);
 },true);
-window.__edCurriculum={open:openSection,counts:function(){var o={};Object.keys(SECS).forEach(function(s){o[s]=lessons(s).length;});return o;},data:CURR_DATA};
+/* ---- Mock Exam (اختبار محاكاة موقوت) in Practice, Pro-gated (2026-12-26) ----
+   20 mixed questions from the student's level: 5 grammar/language-use
+   (writing+speaking banks), 5 vocabulary (dictionary bank), 5 reading
+   (passage shown, English only), 5 listening (audio only, no transcript).
+   15-minute timer, no translation/help during the exam, explanations and
+   weakest skill only in the result. Questions are shuffled from the
+   existing banks each attempt, options reshuffled, no repeats in one exam. */
+var MOCK_SKILLS={grammar:'القواعد واستخدام اللغة',vocab:'المفردات',reading:'القراءة',listening:'الاستماع'};
+var mockTimer=null,mockState=null;
+function mockShuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
+function mockPool(skill,lv){
+ var secs=skill==='grammar'?['writing','speaking']:skill==='vocab'?['dictionary']:[skill];
+ var out=[];
+ CURR_DATA.forEach(function(l){
+  if(l.level!==lv||secs.indexOf(l.section)<0)return;
+  (l.q||[]).forEach(function(q,qi){
+   if(!q||!q[0]||!q[1]||q[1].length<2||typeof q[2]!=='number')return;
+   out.push({skill:skill,lesson:l,qi:qi,q:q});
+  });
+ });
+ return out;
+}
+function mockPick(skill,lv,n,used){
+ var pool=mockShuffle(mockPool(skill,lv));
+ var picked=[],lessonsUsed={};
+ /* first pass: one question per lesson, so passages/dialogues vary */
+ for(var i=0;i<pool.length&&picked.length<n;i++){
+  var it=pool[i],key=it.lesson.id+'#'+it.qi;
+  if(used[key]||lessonsUsed[it.lesson.id])continue;
+  used[key]=1;lessonsUsed[it.lesson.id]=1;picked.push(it);
+ }
+ for(var j=0;j<pool.length&&picked.length<n;j++){
+  var it2=pool[j],key2=it2.lesson.id+'#'+it2.qi;
+  if(used[key2])continue;
+  used[key2]=1;picked.push(it2);
+ }
+ return picked;
+}
+function mockBuild(lv){
+ var used={},items=[];
+ ['grammar','vocab','reading','listening'].forEach(function(sk){
+  items=items.concat(mockPick(sk,lv,5,used));
+ });
+ items=mockShuffle(items);
+ return items.map(function(it){
+  var order=mockShuffle(it.q[1].map(function(o,i){return i;}));
+  return {skill:it.skill,lesson:it.lesson,text:it.q[0],
+   options:order.map(function(i){return it.q[1][i];}),
+   answer:order.indexOf(it.q[2]),why:it.q[3]||''};
+ });
+}
+function mockCurLevel(){
+ try{var n=nextLesson();if(n&&n.level&&LEVELS.indexOf(n.level)>=0)return n.level;}catch(e){}
+ return 'A1';
+}
+function mockHistory(){
+ var c=store();if(!c.mock)c.mock=[];return c.mock;
+}
+function openMock(){
+ if(window.__edIsPro!==true){try{if(window.__edProGate)window.__edProGate.upgrade();}catch(e){}return;}
+ var lv=mockCurLevel(),hist=mockHistory();
+ var last=hist.length?hist[hist.length-1]:null;
+ var body='<div class="card"><b>⏱️ اختبار محاكاة موقوت · Mock Exam</b>'+
+  '<p style="line-height:1.9;margin:8px 0">20 سؤالاً مختلطاً من مستواك: قواعد ومفردات وقراءة واستماع، في <b>15 دقيقة</b>، بدون ترجمة ولا مساعدة أثناء الاختبار — مثل الاختبار الحقيقي. في النهاية تعرف نتيجتك وأضعف مهارة عندك وشرح أخطائك. الأسئلة تتغير كل مرة.</p>'+
+  (last?'<p style="opacity:.85">آخر محاولة: '+esc(last.level)+' · '+last.score+'٪ · '+esc(last.date)+'</p>':'')+
+  '<label style="display:block;margin:10px 0 4px"><b>المستوى</b></label>'+
+  '<select id="edMockLv" style="width:100%;padding:12px;border-radius:12px;font:inherit">'+
+  LEVELS.map(function(l){return '<option value="'+l+'"'+(l===lv?' selected':'')+'>'+l+' · '+LVAR[l]+(l===lv?' (مستواك الحالي)':'')+'</option>';}).join('')+
+  '</select>'+
+  '<button type="button" class="dsbtn" id="edMockStart" style="margin-top:14px;width:100%">ابدأ الاختبار · 15:00</button>'+
+  '<p style="opacity:.8;line-height:1.8">نصوص القراءة بالإنجليزية فقط، وأسئلة الاستماع صوت بدون نص مكتوب. إذا انتهى الوقت يُسلَّم الاختبار تلقائياً.</p></div>';
+ var el=shell('اختبار محاكاة',body);
+ ov.querySelector('#edCurrBack').onclick=close;
+ el.querySelector('#edMockStart').onclick=function(){
+  startMock(el.querySelector('#edMockLv').value);
+ };
+}
+function mockFmt(sec){
+ var m=Math.floor(sec/60),s=sec%60;
+ return (m<10?'0':'')+m+':'+(s<10?'0':'')+s;
+}
+function startMock(lv){
+ var items=mockBuild(lv);
+ if(items.length<20){try{toast('تعذّر تجهيز أسئلة هذا المستوى الآن.');}catch(e){}return;}
+ mockState={level:lv,items:items,answers:{},left:15*60,done:false};
+ var body='<div class="card" style="position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px">'+
+  '<b style="font-size:1.3rem" id="edMockClock">15:00</b>'+
+  '<span id="edMockProg" style="opacity:.85">أجبت عن 0 من 20</span>'+
+  '<span style="margin-inline-start:auto;opacity:.85">'+lv+' · Mock Exam</span></div>';
+ body+=items.map(function(it,i){
+  var extra='';
+  if(it.skill==='reading'&&(it.lesson.text||it.lesson.model)){
+   extra='<p dir="ltr" style="text-align:left;line-height:1.9;background:rgba(128,128,128,.08);border-radius:12px;padding:12px">'+esc(it.lesson.text||it.lesson.model)+'</p>';
+  }
+  if(it.skill==='listening'&&it.lesson.lines&&it.lesson.lines.length){
+   extra='<button type="button" class="dsbtn" data-mock-play="'+i+'">🎧 استمع للحوار</button>';
+  }
+  return '<div class="card" style="margin-top:10px"><small style="opacity:.75">'+MOCK_SKILLS[it.skill]+'</small>'+
+   '<div style="margin:6px 0"><b dir="auto">'+(i+1)+'. '+esc(it.text)+'</b></div>'+extra+
+   it.options.map(function(o,j){
+    return '<label style="display:block;margin:10px 0;padding:10px;border:1px solid rgba(128,128,128,.3);border-radius:12px;cursor:pointer">'+
+     '<input type="radio" name="mq'+i+'" value="'+j+'"> <span dir="auto">'+esc(o)+'</span></label>';
+   }).join('')+'</div>';
+ }).join('');
+ body+='<button type="button" class="dsbtn" id="edMockSubmit" style="margin-top:16px;width:100%">تسليم الاختبار</button>';
+ var el=shell('اختبار محاكاة · '+lv,body);
+ ov.querySelector('#edCurrBack').onclick=function(){
+  if(mockState&&!mockState.done&&!confirm('الخروج الآن يلغي هذا الاختبار. هل تريد الخروج؟'))return;
+  mockStop();close();
+ };
+ el.querySelectorAll('[data-mock-play]').forEach(function(b){
+  b.onclick=function(){
+   var it=items[+b.dataset.mockPlay];
+   if(window.__edAM){window.__edAM.playPassage(it.lesson.lines.map(function(ln){return {text:ln[1],voice:edLineVoice(it.lesson,ln)};}));return;}
+   var k=0;function next(){if(k>=it.lesson.lines.length)return;var ln=it.lesson.lines[k++];say(ln[1],false,edLineVoice(it.lesson,ln));setTimeout(next,Math.max(1600,ln[1].length*85));}next();
+  };
+ });
+ el.querySelectorAll('input[type=radio]').forEach(function(r){
+  r.onchange=function(){
+   mockState.answers[r.name.slice(2)]=+r.value;
+   el.querySelector('#edMockProg').textContent='أجبت عن '+Object.keys(mockState.answers).length+' من 20';
+  };
+ });
+ el.querySelector('#edMockSubmit').onclick=function(){
+  var un=20-Object.keys(mockState.answers).length;
+  if(un>0&&!confirm('بقي '+un+' سؤال بدون إجابة. هل تريد التسليم الآن؟'))return;
+  finishMock(false);
+ };
+ mockStop();
+ mockTimer=setInterval(function(){
+  if(!mockState||mockState.done||!ov||!document.body.contains(ov)){mockStop();return;}
+  mockState.left--;
+  var clock=el.querySelector('#edMockClock');
+  if(clock){clock.textContent=mockFmt(Math.max(0,mockState.left));
+   if(mockState.left<=60)clock.style.color='#dc2626';}
+  if(mockState.left<=0)finishMock(true);
+ },1000);
+}
+function mockStop(){if(mockTimer){clearInterval(mockTimer);mockTimer=null;}
+ try{if(window.__edAM)window.__edAM.stop();}catch(e){}}
+function finishMock(timedOut){
+ if(!mockState||mockState.done)return;
+ mockState.done=true;mockStop();
+ var items=mockState.items,correct=0,bySkill={};
+ Object.keys(MOCK_SKILLS).forEach(function(sk){bySkill[sk]={ok:0,n:0};});
+ items.forEach(function(it,i){
+  bySkill[it.skill].n++;
+  if(mockState.answers[i]===it.answer){correct++;bySkill[it.skill].ok++;}
+ });
+ var score=Math.round(100*correct/items.length);
+ var weakest=null,weakPct=101;
+ Object.keys(bySkill).forEach(function(sk){
+  var p=bySkill[sk].n?Math.round(100*bySkill[sk].ok/bySkill[sk].n):100;
+  bySkill[sk].pct=p;
+  if(p<weakPct){weakPct=p;weakest=sk;}
+ });
+ var today=new Date().toISOString().slice(0,10);
+ var hist=mockHistory();
+ var xpToday=hist.some(function(h){return h.date===today&&h.level===mockState.level&&h.xp;});
+ var xp=xpToday?0:(score>=70?20:5);
+ hist.push({date:today,level:mockState.level,score:score,correct:correct,
+  skills:bySkill,weakest:weakest,xp:xp});
+ if(hist.length>50)hist.splice(0,hist.length-50);
+ persist();
+ if(xp){try{if(typeof addXP==='function')addXP(xp);}catch(e){}}
+ var usedSec=15*60-Math.max(0,mockState.left);
+ var body='<div class="card" style="text-align:center"><div style="font-size:2.4rem">'+(score>=70?'🏆':score>=50?'💪':'📚')+'</div>'+
+  '<h2 style="margin:6px 0">نتيجتك: '+correct+' من 20 ('+score+'٪)</h2>'+
+  '<p style="margin:4px 0;opacity:.85">'+mockState.level+' · الوقت المستخدم '+mockFmt(usedSec)+(timedOut?' · انتهى الوقت وسُلّم تلقائياً':'')+'</p>'+
+  (xp?'<p style="color:#059669"><b>+'+xp+' XP</b></p>':'')+
+  '<p style="line-height:1.9">أضعف مهارة عندك: <b>'+MOCK_SKILLS[weakest]+'</b> ('+weakPct+'٪) — ركّز عليها في التدريب قبل اختبار نهاية المستوى.</p></div>';
+ body+='<div class="card" style="margin-top:10px"><h3 style="margin-top:0">نتيجتك في كل مهارة</h3>'+
+  Object.keys(MOCK_SKILLS).map(function(sk){
+   var b=bySkill[sk];
+   return '<div style="margin:10px 0"><b>'+MOCK_SKILLS[sk]+'</b> <span style="opacity:.8">'+b.ok+' من '+b.n+' ('+b.pct+'٪)</span>'+bar(b.ok,b.n)+'</div>';
+  }).join('')+'</div>';
+ var wrong=items.map(function(it,i){return {it:it,i:i};}).filter(function(x){return mockState.answers[x.i]!==x.it.answer;});
+ if(wrong.length){
+  body+='<h3 style="margin:18px 0 0">شرح أخطائك ('+wrong.length+')</h3>'+wrong.map(function(x){
+   var it=x.it,chosen=mockState.answers[x.i];
+   var ctx='';
+   if(it.skill==='reading'&&(it.lesson.text||it.lesson.model))
+    ctx='<p dir="ltr" style="text-align:left;line-height:1.9;background:rgba(128,128,128,.08);border-radius:12px;padding:12px">'+esc(it.lesson.text||it.lesson.model)+'</p>';
+   if(it.skill==='listening'&&it.lesson.lines)
+    ctx='<div dir="ltr" style="text-align:left;line-height:1.9;background:rgba(128,128,128,.08);border-radius:12px;padding:12px">'+
+     it.lesson.lines.map(function(ln){return '<div><b>'+esc(ln[0])+':</b> '+esc(ln[1])+'</div>';}).join('')+'</div>';
+   return '<div class="card" style="margin-top:10px"><small style="opacity:.75">'+MOCK_SKILLS[it.skill]+' · '+esc(it.lesson.title)+'</small>'+
+    '<div style="margin:6px 0"><b dir="auto">'+(x.i+1)+'. '+esc(it.text)+'</b></div>'+ctx+
+    '<p style="color:#dc2626;margin:6px 0">✗ إجابتك: '+(chosen==null?'لم تجب':'<span dir="auto">'+esc(it.options[chosen])+'</span>')+'</p>'+
+    '<p style="color:#059669;margin:6px 0">✓ الصحيحة: <span dir="auto">'+esc(it.options[it.answer])+'</span></p>'+
+    (it.why?'<p style="line-height:1.9;margin:6px 0">'+esc(it.why)+'</p>':'')+'</div>';
+  }).join('');
+ }else{
+  body+='<div class="card" style="margin-top:10px">بدون أخطاء — أحسنت ✅</div>';
+ }
+ body+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">'+
+  '<button type="button" class="dsbtn" id="edMockAgain">اختبار جديد بأسئلة مختلفة</button>'+
+  '<button type="button" class="dsbtn" id="edMockTrain">تدرّب على أضعف مهارة</button>'+
+  '<button type="button" class="dsbtn" id="edMockDone">إغلاق</button></div>';
+ var el=shell('نتيجة اختبار المحاكاة',body);
+ ov.querySelector('#edCurrBack').onclick=close;
+ el.querySelector('#edMockAgain').onclick=openMock;
+ el.querySelector('#edMockDone').onclick=close;
+ el.querySelector('#edMockTrain').onclick=function(){
+  var sec={grammar:'writing',vocab:'dictionary',reading:'reading',listening:'listening'}[weakest];
+  openSection(sec);
+ };
+ mockState=null;
+}
+function injectMockCard(){
+ try{
+  if(document.body.getAttribute('data-tab')!=='practice')return;
+  var page=document.getElementById('page');if(!page)return;
+  if(page.querySelector('[data-ed-mock-card]'))return;
+  var grid=page.querySelector('.pgrid');if(!grid||!grid.parentNode)return;
+  var b=document.createElement('button');
+  b.type='button';b.className='card';b.setAttribute('data-act','s:mock');b.setAttribute('data-ed-mock-card','1');
+  b.setAttribute('style','display:block;width:100%;text-align:right;cursor:pointer;margin:0 0 12px;background:linear-gradient(135deg,#ecfdf5,#ccfbf1)');
+  b.innerHTML='<b style="font-size:1.1rem">⏱️ اختبار محاكاة موقوت · Mock Exam</b> <span style="color:#b45309">⭐ احترافي</span>'+
+   '<div style="opacity:.85;line-height:1.8;margin-top:4px">20 سؤالاً من مستواك في 15 دقيقة، بدون ترجمة ولا مساعدة، ونتيجة بأضعف مهارة وشرح أخطائك.</div>';
+  grid.parentNode.insertBefore(b,grid);
+ }catch(e){}
+}
+document.addEventListener('click',function(e){
+ var b=e.target.closest?e.target.closest('[data-act="s:mock"]'):null;
+ if(!b)return;
+ if(window.__edIsPro!==true)return; /* pro gate handles free users first */
+ e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+ openMock();
+},true);
+setInterval(injectMockCard,800);
+
+window.__edCurriculum={open:openSection,mock:openMock,mockBuild:mockBuild,counts:function(){var o={};Object.keys(SECS).forEach(function(s){o[s]=lessons(s).length;});return o;},data:CURR_DATA};
 })();
 </script>
 `;
