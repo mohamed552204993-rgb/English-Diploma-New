@@ -5111,5 +5111,45 @@ window.__edPlan={open:openPlan,state:state,HOURS:HOURS,levelStats:levelStats,wee
 })();
 
 
+
+// Rebrand (2026-12-27): منصة ديبلوما لتعليم الإنجليزية | Diploma English.
+// Display name only: package id, repo, URLs, storage keys and the
+// certificate course value in the database stay unchanged.
+(function(){
+  html = html.replaceAll('تشهد منصة دبلوم الإنجليزي بأن','تشهد منصة ديبلوما لتعليم الإنجليزية بأن');
+  html = html.replaceAll("x.fillText('دبلوم الإنجليزي'","x.fillText('منصة ديبلوما'");
+  html = html.replaceAll('دبلوم الإنجليزي','ديبلوما لتعليم الإنجليزية');
+  html = html.replaceAll('دبلوم إنجليزي','ديبلوما');
+  html = html.replaceAll('شهادتي من English Diploma','شهادتي من ديبلوما');
+  html = html.replaceAll('English Diploma Certificate','Diploma English Certificate');
+  html = html.replaceAll('My English Diploma certificate','My Diploma English certificate');
+  html = html.replaceAll('English Diploma app','Diploma English app');
+  html = html.replaceAll('تطبيق English Diploma','تطبيق ديبلوما');
+  html = html.replaceAll('تشهد English Diploma بأن','تشهد منصة ديبلوما بأن');
+  html = html.replaceAll('Your daily goal is waiting in English Diploma.','Your daily goal is waiting in Diploma English.');
+  html = html.replaceAll('<b>English Diploma</b>','<b>Diploma English</b>');
+  html = html.replaceAll('>English Diploma<','>Diploma English<');
+  html = html.replaceAll('aria-label="English Diploma"','aria-label="Diploma English"');
+  html = html.replaceAll("English Diploma'+(lang()==='ar'","Diploma English'+(lang()==='ar'");
+  html = html.replaceAll('<title>ديبلوما</title>','<title>منصة ديبلوما لتعليم الإنجليزية | Diploma English</title>');
+  html = html.replaceAll('content="ديبلوما"','content="منصة ديبلوما لتعليم الإنجليزية | Diploma English"');
+  html = html.replaceAll('alt="شعار English Diploma"','alt="شعار ديبلوما"');
+  html = html.replaceAll('["ديبلوما","English Diploma"]','["ديبلوما","Diploma English"]');
+  html = html.replaceAll("?'English Diploma':tr(TITLE_AR)","?'Diploma English':tr(TITLE_AR)");
+  html = html.replaceAll("x.fillText('English Diploma'","x.fillText('Diploma English'");
+  html = html.replaceAll('<small>ديبلوما</small>','<small>منصة ديبلوما لتعليم الإنجليزية</small>');
+  try{
+    const cfg=JSON.parse(fs.readFileSync('capacitor.config.json','utf8'));
+    cfg.appName='Diploma English';
+    fs.writeFileSync('capacitor.config.json',JSON.stringify(cfg,null,2)+'\n','utf8');
+  }catch(e){}
+  try{
+    const mf=JSON.parse(fs.readFileSync('www/manifest.webmanifest','utf8'));
+    mf.name='منصة ديبلوما لتعليم الإنجليزية | Diploma English';
+    mf.short_name='ديبلوما';
+    fs.writeFileSync('www/manifest.webmanifest',JSON.stringify(mf,null,2)+'\n','utf8');
+  }catch(e){}
+})();
+
 fs.writeFileSync(file, html, 'utf8');
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
