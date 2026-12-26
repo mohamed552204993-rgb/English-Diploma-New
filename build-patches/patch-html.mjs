@@ -2596,7 +2596,7 @@ try{
       "'<button type=\"button\" class=\"dsbtn\" id=\"edCertShare\">'+T('مشاركة','Share')+'</button>'+\n    '<button type=\"button\" class=\"dsbtn\" id=\"edCertWhats\">'+T('مشاركة واتساب','WhatsApp share')+'</button>'+",
       'cert whatsapp button');
   rep("var arBtn=ov.querySelector('#edCertAr'),showingAr=false;",
-      "var waBtn=ov.querySelector('#edCertWhats');\\n  if(waBtn)waBtn.addEventListener('click',function(){\\n    certPdf(canvas).then(function(b){\\n      var fn='English-Diploma-'+lv+'-'+(String(S.certName||'student').trim().replace(/[^A-Za-z0-9\\\\u0600-\\\\u06FF]+/g,'-').replace(/^-+|-+$/g,'')||'student')+'.pdf';\\n      certShareFile(b,fn);\\n    }).catch(function(e){try{toast(T('تعذّر إنشاء الشهادة: ','Could not create certificate: ')+((e&&e.message)||e));}catch(_){}});});\\n  var arBtn=ov.querySelector('#edCertAr'),showingAr=false;",
+      "var waBtn=ov.querySelector('#edCertWhats');\n  if(waBtn)waBtn.addEventListener('click',function(){\n    certPdf(canvas).then(function(b){\n      var fn='English-Diploma-'+lv+'-'+(String(S.certName||'student').trim().replace(/[^A-Za-z0-9\\u0600-\\u06FF]+/g,'-').replace(/^-+|-+$/g,'')||'student')+'.pdf';\n      certShareFile(b,fn);\n    }).catch(function(e){try{toast(T('تعذّر إنشاء الشهادة: ','Could not create certificate: ')+((e&&e.message)||e));}catch(_){}});});\n  var arBtn=ov.querySelector('#edCertAr'),showingAr=false;",
       'cert whatsapp handler');
   /* curriculum quiz: mark chosen wrong red, correct green (radio circles) */
   rep("  l.q.forEach(function(q,i){\n   var sel=el.querySelector('input[name=\"cq'+i+'\"]:checked');\n   if(sel&&+sel.value===q[2])correct++;\n  });",
