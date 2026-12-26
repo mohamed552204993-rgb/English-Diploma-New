@@ -12243,7 +12243,7 @@ function openCerts(){
   }
   paint();
   /* auto-issue in DB for eligible levels once a name is known */
-  (function(){var nm=(S.certName||sessName()||'').trim();if(!nm)return;CURR.forEach(function(l){if(levelDone(l.level)&&!(S.certs&&S.certs[l.level]&&S.certs[l.level].db))certIssueDb(l.level,nm,certScore(l.level)).then(function(row){if(row){S.certs=S.certs||{};S.certs[l.level]={date:String(row.issued_at).slice(0,10),name:row.student_name,id:row.cert_no,score:row.score,db:true};try{save();}catch(_){}paint();}});});})();
+  (function(){var nm=(S.certName||sessName()||'').trim();if(!nm)return;CURR.forEach(function(l){if(levelDone(l.level)&&window.__edCefrPass&&window.__edCefrPass(l.level)&&!(S.certs&&S.certs[l.level]&&S.certs[l.level].db))certIssueDb(l.level,nm,certScore(l.level)).then(function(row){if(row){S.certs=S.certs||{};S.certs[l.level]={date:String(row.issued_at).slice(0,10),name:row.student_name,id:row.cert_no,score:row.score,db:true};try{save();}catch(_){}paint();}});});})();
   b.addEventListener('input',function(e){if(e.target.id==='cn'){S.certName=e.target.value;}});
   b.addEventListener('change',function(e){if(e.target.id==='cn'){try{save();}catch(_){}}});
   b.addEventListener('click',function(e){var t=e.target.closest('[data-c]');if(!t)return;
@@ -18735,4 +18735,157 @@ try{(typeof LESSONS!=="undefined"?LESSONS:[]).forEach(function(L){
 window.__edAudit6Data=DATA;
 })();
 </script>
+<script id="english-diploma-cefr-assessment">
+/* ===== Audit #7: real CEFR assessment for certificates (2026-12-27) =====
+   A level certificate now requires, besides finishing the level, a
+   recorded speaking task + a writing task scored against CEFR criteria
+   (fluency/range/accuracy/coherence; task/coherence/range/accuracy).
+   AI scoring for Pro via ai-tutor; honest labelled local rubric fallback.
+   Certificates already issued before this change stay valid (grandfathered). */
+(function(){
+'use strict';
+if(window.__edCefr)return;
+var LEVELS=['A1','A2','B1','B2','C1','C2'];
+var TASK={
+ A1:{speak:'Introduce yourself: your name, where you are from, your family, and what you do every day.',write:'Write about yourself and your daily routine.',words:40,sec:30,desc:'يستخدم عبارات بسيطة مألوفة ويقدّم نفسه ومعلومات شخصية أساسية.'},
+ A2:{speak:'Describe a trip you took or want to take: where, when, with whom, and what happened or will happen.',write:'Write about a past experience and your plans for next month.',words:70,sec:45,desc:'يصف تجارب وخططاً بجمل مترابطة بسيطة في الماضي والمستقبل.'},
+ B1:{speak:'Talk about a problem in your city and suggest solutions, giving reasons for your opinion.',write:'Write an opinion text: is working from home better than working in an office? Give reasons and examples.',words:110,sec:60,desc:'يشرح رأيه ويبرره ويربط الأفكار في نص متماسك حول مواضيع مألوفة.'},
+ B2:{speak:'Discuss the advantages and disadvantages of social media for young people, and give your conclusion.',write:'Write a for-and-against essay about whether university education should be free.',words:160,sec:90,desc:'يحاجج بوضوح ويدافع عن وجهة نظر بمزايا وعيوب وأمثلة، بطلاقة ملحوظة.'},
+ C1:{speak:'Analyse how artificial intelligence is changing education, evaluating both opportunities and risks.',write:'Write a discursive essay evaluating whether governments should regulate artificial intelligence.',words:220,sec:120,desc:'يعبّر بطلاقة ومرونة عن أفكار معقدة وينظّم حججاً أكاديمية متماسكة.'},
+ C2:{speak:'Critically evaluate the claim that globalisation inevitably erodes cultural identity, nuancing your argument.',write:'Write a critical essay on the tension between free expression and social responsibility online.',words:280,sec:150,desc:'يعبّر بدقة وطلاقة كاملة عن فروق دقيقة في المعنى وحجج نقدية معقدة.'}
+};
+var CONNECT=['because','but','and','so','however','although','first','then','finally','for example','in addition','on the other hand','therefore','moreover','nevertheless','consequently','in conclusion','while','whereas','despite','furthermore','in contrast','as a result'];
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function store(){try{S.cefr=S.cefr||{};return S.cefr;}catch(e){return{};}}
+function persist(){try{save();}catch(e){}}
+function passed(lv){var c=store()[lv];if(c&&c.pass)return true;try{return !!(S.certs&&S.certs[lv]);}catch(e){return false;}}
+window.__edCefrPass=passed;
+function words(t){return String(t||'').trim().split(/\s+/).filter(function(w){return /[A-Za-z]/.test(w);});}
+function localScore(text,target){
+ var w=words(text),n=w.length;
+ if(!n)return{score:0,parts:{}};
+ var uniq={};w.forEach(function(x){uniq[x.toLowerCase().replace(/[^a-z']/g,'')]=1;});
+ var div=Object.keys(uniq).length/Math.max(1,n);
+ var sents=String(text).split(/[.!?]+/).filter(function(s){return s.trim().length>2;}).length;
+ var low=' '+String(text).toLowerCase()+' ';
+ var conn=CONNECT.filter(function(c){return low.indexOf(' '+c+' ')>=0||low.indexOf(' '+c+',')>=0;}).length;
+ var longW=w.filter(function(x){return x.length>=8;}).length/Math.max(1,n);
+ var len=Math.min(1,n/target);
+ var range=Math.min(1,div*1.6+longW*1.2);
+ var coh=Math.min(1,conn/4+(sents>=3?0.3:0));
+ var acc=0.55; /* local rubric cannot truly judge grammar; capped, labelled */
+ if(/[.!?]\s*$/.test(String(text).trim()))acc+=0.1;
+ if(/^[A-Z]/.test(String(text).trim()))acc+=0.05;
+ var score=Math.round(100*(0.35*len+0.25*range+0.2*coh+0.2*acc));
+ return{score:Math.min(92,score),parts:{length:Math.round(len*100),range:Math.round(range*100),coherence:Math.round(coh*100),accuracy:Math.round(acc*100)}};
+}
+async function aiScore(lv,speakText,writeText){
+ var sess=null;try{sess=JSON.parse(localStorage.getItem('dipl-en-sess'));}catch(e){}
+ var cfg=window.SUPABASE_CONFIG;
+ if(!sess||!sess.access_token||!cfg||!cfg.url)throw{code:401};
+ var prompt='أنت ممتحن CEFR. قيّم طالباً يتقدم لشهادة مستوى '+lv+' بمعايير CEFR (الطلاقة، المدى اللغوي، الدقة، التماسك للكلام؛ إنجاز المهمة، التماسك، المدى، الدقة للكتابة). ملاحظة: نص الكلام منقول بالتعرف الصوتي أو بكتابة الطالب، فقيّم المحتوى واللغة لا جودة الصوت.\n'+
+  'مهمة الكلام: '+TASK[lv].speak+'\nنص الكلام:\n'+speakText+'\nمهمة الكتابة: '+TASK[lv].write+'\nنص الكتابة:\n'+writeText+
+  '\nاكتب بالعربية بهذا الترتيب فقط:\nنتيجة الكلام: رقم/100\nنتيجة الكتابة: رقم/100\nالتقييم: فقرة قصيرة بمعايير CEFR ونقاط القوة والضعف\nللتحسين: 3 نصائح محددة';
+ var r=await fetch(cfg.url.replace(/\/$/,'')+'/functions/v1/ai-tutor',{method:'POST',
+  headers:{'Content-Type':'application/json','Authorization':'Bearer '+sess.access_token,'apikey':cfg.key},
+  body:JSON.stringify({messages:[{role:'user',content:prompt}],level:lv,scenario:'speaking_check',mode:'check',ui_lang:'ar'})});
+ if(!r.ok)throw{code:r.status};
+ var j=await r.json(),reply=String(j.reply||'').trim();
+ var ms=reply.match(/نتيجة الكلام[:：]?\s*(\d{1,3})/),mw=reply.match(/نتيجة الكتابة[:：]?\s*(\d{1,3})/);
+ if(!ms||!mw)throw{code:0};
+ return{speak:Math.min(100,+ms[1]),write:Math.min(100,+mw[1]),reply:reply};
+}
+function open(lv){
+ var t=TASK[lv];if(!t)return;
+ var old=document.getElementById('edCefrOv');if(old)old.remove();
+ var ov=document.createElement('div');ov.id='edCefrOv';
+ ov.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);overflow:auto;padding:16px';
+ ov.innerHTML='<div style="max-width:640px;margin:24px auto;background:var(--card,#fff);color:var(--tx,#111);border-radius:16px;padding:20px;line-height:1.8">'+
+  '<h2 style="margin:0 0 4px">🎓 تقييم الشهادة الحقيقي — '+lv+'</h2>'+
+  '<p style="opacity:.85;margin:0 0 12px">معيار CEFR للمستوى: '+esc(t.desc)+'<br>النجاح: المجموع 70٪ فأكثر، وكل مهارة 60٪ فأكثر.</p>'+
+  '<h3>🎙️ أولاً: الكلام المسجّل (نحو '+t.sec+' ثانية)</h3>'+
+  '<p dir="ltr" style="text-align:left"><b>'+esc(t.speak)+'</b></p>'+
+  '<button type="button" id="cefrRec" class="dsbtn">⏺️ ابدأ التسجيل</button> '+
+  '<span id="cefrRecSt"></span><div id="cefrAudio" style="margin:8px 0"></div>'+
+  '<label>نص كلامك (يُملأ تلقائياً إن توفر التعرف الصوتي، أو اكتبه كما قلته)<textarea id="cefrSpeakTx" rows="4" dir="ltr" style="width:100%;text-align:left" placeholder="Your spoken answer..."></textarea></label>'+
+  '<h3>✍️ ثانياً: الكتابة ('+t.words+' كلمة على الأقل)</h3>'+
+  '<p dir="ltr" style="text-align:left"><b>'+esc(t.write)+'</b></p>'+
+  '<textarea id="cefrWriteTx" rows="7" dir="ltr" style="width:100%;text-align:left" placeholder="Write here..."></textarea>'+
+  '<div id="cefrCount" style="opacity:.8"></div>'+
+  '<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" id="cefrSubmit" class="dsbtn">إرسال التقييم</button>'+
+  '<button type="button" id="cefrClose" class="dsbtn">إغلاق</button></div>'+
+  '<div id="cefrOut" style="margin-top:12px"></div></div>';
+ document.body.appendChild(ov);
+ var rec=null,chunks=[],stream=null,sr=null,recorded=false,recStart=0,recSec=0;
+ function el(id){return ov.querySelector('#'+id);}
+ el('cefrClose').onclick=function(){try{if(rec&&rec.state!=='inactive')rec.stop();}catch(e){}ov.remove();};
+ el('cefrWriteTx').addEventListener('input',function(){el('cefrCount').textContent=words(this.value).length+' / '+t.words+' كلمة';});
+ el('cefrRec').onclick=async function(){
+  if(rec&&rec.state==='recording'){rec.stop();return;}
+  try{
+   stream=await navigator.mediaDevices.getUserMedia({audio:true});
+   chunks=[];rec=new MediaRecorder(stream);recStart=Date.now();
+   rec.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data);};
+   rec.onstop=function(){
+    recSec=Math.round((Date.now()-recStart)/1000);recorded=chunks.length>0;
+    try{stream.getTracks().forEach(function(x){x.stop();});}catch(e){}
+    try{if(sr)sr.stop();}catch(e){}
+    var url=URL.createObjectURL(new Blob(chunks,{type:rec.mimeType||'audio/webm'}));
+    el('cefrAudio').innerHTML='<audio controls src="'+url+'" style="width:100%"></audio>';
+    el('cefrRec').textContent='⏺️ سجّل من جديد';
+    el('cefrRecSt').textContent='تم التسجيل ('+recSec+' ثانية) ✅';
+   };
+   rec.start();el('cefrRec').textContent='⏹️ إيقاف التسجيل';el('cefrRecSt').textContent='جارٍ التسجيل…';
+   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+   if(SR){try{sr=new SR();sr.lang='en-US';sr.continuous=true;sr.interimResults=false;
+    sr.onresult=function(e){var tx='';for(var i=0;i<e.results.length;i++)tx+=e.results[i][0].transcript+' ';
+     if(tx.trim())el('cefrSpeakTx').value=tx.trim();};
+    sr.start();}catch(e){sr=null;}}
+  }catch(e){el('cefrRecSt').textContent='تعذّر الوصول إلى الميكروفون. اسمح بالميكروفون ثم أعد المحاولة — التسجيل شرط للتقييم.';}
+ };
+ el('cefrSubmit').onclick=async function(){
+  var speakTx=el('cefrSpeakTx').value.trim(),writeTx=el('cefrWriteTx').value.trim(),out=el('cefrOut');
+  if(!recorded){out.innerHTML='<b>سجّل إجابتك الصوتية أولاً</b> — الكلام المسجّل شرط لشهادة حقيقية.';return;}
+  if(words(speakTx).length<Math.round(t.words*0.5)){out.innerHTML='<b>إجابة الكلام قصيرة جداً</b> لهذا المستوى. تحدّث أطول ثم أعد التسجيل.';return;}
+  if(words(writeTx).length<t.words){out.innerHTML='<b>الكتابة أقل من '+t.words+' كلمة.</b> أكملها ثم أرسل.';return;}
+  var btn=el('cefrSubmit');btn.disabled=true;out.textContent='جارٍ التقييم بمعايير CEFR…';
+  var sp,wr,method='local',detail='';
+  try{var ai=await aiScore(lv,speakTx,writeTx);sp=ai.speak;wr=ai.write;method='ai';detail=ai.reply;}
+  catch(e){
+   var ls=localScore(speakTx,Math.round(t.words*0.8)),lw=localScore(writeTx,t.words);
+   sp=ls.score;wr=lw.score;
+   var c=e&&e.code;
+   detail='تقييم محلي بمعايير CEFR (الطول والمدى والتماسك) — '+
+    (c===403?'تقييم المدرس الذكي للمشتركين الاحترافيين.':c===429?'وصلت إلى حد المدرس الذكي اليومي.':c===401?'سجّل الدخول لتقييم المدرس الذكي.':'تعذّر الوصول إلى المدرس الذكي.')+
+    ' التقييم المحلي تقدير أساسي لا يسمع نطقك ولا يصحح كل القواعد.';
+  }
+  var total=Math.round((sp+wr)/2),pass=total>=70&&sp>=60&&wr>=60;
+  store()[lv]={pass:pass,score:total,speaking:sp,writing:wr,method:method,at:new Date().toISOString().slice(0,10),recSec:recSec};
+  persist();
+  out.innerHTML='<div style="border:2px solid '+(pass?'#059669':'#dc2626')+';border-radius:12px;padding:14px">'+
+   '<b>'+(pass?'🎉 نجحت في تقييم '+lv+' — الشهادة متاحة الآن للإصدار':'لم تنجح هذه المرة في تقييم '+lv)+'</b><br>'+
+   '🎙️ الكلام: '+sp+'/100 · ✍️ الكتابة: '+wr+'/100 · المجموع: '+total+'/100'+
+   '<div style="white-space:pre-wrap;margin-top:8px">'+esc(detail)+'</div>'+
+   (pass?'':'<p>تدرّب على نقاط الضعف ثم أعد التقييم متى شئت.</p>')+'</div>';
+  btn.disabled=false;
+ };
+}
+/* gate certificate preview buttons until assessment passed */
+function decorate(){
+ document.querySelectorAll('[data-c]').forEach(function(btn){
+  var lv=btn.getAttribute('data-c');
+  if(LEVELS.indexOf(lv)<0||btn.dataset.cefrDone)return;
+  if(passed(lv))return;
+  btn.dataset.cefrDone='1';
+  var row=btn.closest('.cert');
+  btn.textContent='🎓 تقييم الشهادة أولاً';
+  btn.addEventListener('click',function(e){e.stopImmediatePropagation();e.preventDefault();open(lv);},true);
+  if(row){var small=row.querySelector('small');if(small)small.textContent='أكملت المستوى ✅ — باقي تقييم الكلام والكتابة بمعايير CEFR لإصدار الشهادة';}
+ });
+}
+setInterval(decorate,800);
+window.__edCefr={open:open,passed:passed,localScore:localScore,TASK:TASK};
+})();
+</script>
+
 </body></html>
