@@ -2387,7 +2387,7 @@ button[data-opt].ed-q-wrong{border:2px solid #dc2626!important;background:rgba(2
 <script id="english-diploma-leaderboard">
 (function(){
 'use strict';
-var LEAGUES=[['البرونزية','Bronze','🥉'],['الفضية','Silver','🥈'],['الذهبية','Gold','🥇'],['الياقوتية','Sapphire','💙'],['الزمردية','Emerald','💚'],['الأرجوانية','Amethyst','💜'],['الماسية','Diamond','💎'],['الأسطورية','Legendary','👑']];
+var LEAGUES=[['الحجري','Stone','🪨'],['البرونزي','Bronze','🥉'],['الحديدي','Iron','🔩'],['الفضي','Silver','🥈'],['الذهبي','Gold','🥇'],['البلاتيني','Platinum','💠'],['الماسي','Diamond','💎'],['دوري الأبطال','Champions','🏆']];
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function sess(){try{var j=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}
 function cfg(){return window.SUPABASE_CONFIG||{};}
@@ -2476,7 +2476,7 @@ function normRow(r,i){
   var mv=num(r.movement!=null?r.movement:r.delta!=null?r.delta:r.rank_change);
   return{rank:rank!=null?rank:i+1,name:String(name),xp:xp!=null?xp:0,
     me:!!(r.is_me||r.me||r.is_current_user||r.is_self),movement:mv,
-    league:r.league||r.league_name||r.tier||null};
+    league:r.tier_name_ar||r.tier_name_en||r.league||r.league_name||(r.tier!=null?r.tier:null)};
 }
 function normRows(j){return rowsOf(j).map(normRow).filter(Boolean)
   .sort(function(a,b){return a.rank-b.rank;});}
@@ -2504,8 +2504,11 @@ function nextWeekEnd(){
 }
 function leagueIndex(v){
   if(v==null)return -1;
-  var n=num(v);if(n!=null)return n>=1&&n<=8?n-1:(n>=0&&n<=7?n:-1);
-  var s=String(v).toLowerCase();
+  if(typeof v==='object')
+    return leagueIndex(v.tier_name_ar||v.tier_name_en||v.league||v.league_name||(v.tier!=null?v.tier:null));
+  if(typeof v==='number')return v>=0&&v<=7&&Math.floor(v)===v?v:-1;
+  var s=String(v).trim().toLowerCase();if(!s)return -1;
+  if(/^[0-7]$/.test(s))return Number(s);
   for(var i=0;i<LEAGUES.length;i++)
     if(s.indexOf(LEAGUES[i][0])>=0||s.indexOf(LEAGUES[i][1].toLowerCase())>=0)return i;
   return -1;
@@ -2598,8 +2601,8 @@ function renderLeaderboard(){
         '<span class="edlb-zone-mid">➖ المنطقة الآمنة: 11–25</span>'+
         '<span class="edlb-zone-down">▼ منطقة الهبوط: آخر 5</span></div>';
       html+=leaguesHtml(curIdx);
-      if(state.league&&state.league.league)
-        html+='<p style="margin:4px 0"><b>دوريك الحالي:</b> '+esc(state.league.league)+
+      if(state.league&&state.league.league!=null&&state.league.league!=='')
+        html+='<p style="margin:4px 0"><b>دوريك الحالي:</b> '+esc(curIdx>=0?LEAGUES[curIdx][0]:state.league.league)+
           (state.league.rank?' · مركزك '+state.league.rank:'')+'</p>';
     }
     html+='<div id="edLbList">'+(shown.length?shown.map(function(r){
@@ -2653,7 +2656,7 @@ async function loadLeaderboard(){
       if(!r.ok){state.league={rows:[],league:null,rank:null,ends:null};return;}
       var j=Array.isArray(r.j)?(r.j[0]||{}):(r.j||{});
       var rows=normRows(r.j);
-      state.league={rows:rows,league:j.league||j.league_name||j.tier||null,
+      state.league={rows:rows,league:j.tier_name_ar||j.tier_name_en||j.league||j.league_name||(j.tier!=null?j.tier:null),
         rank:num(j.rank!=null?j.rank:j.my_rank),ends:endsOf(r.j)};
       if(state.weekly&&!state.weekly.me)state.weekly.me=meOf(r.j,rows);
     }));
@@ -2694,7 +2697,7 @@ function awardHtml(a){
   if(!a||typeof a!=='object')return'';
   var title=a.title||a.name||a.award||'بطولة أسبوعية';
   var when=a.week_start||a.week||a.awarded_at||a.created_at||a.date||'';
-  var lg=a.league||a.league_name||'';
+  var lg=a.tier_name_ar||a.tier_name_en||a.league||a.league_name||(a.tier!=null&&LEAGUES[a.tier]?LEAGUES[a.tier][0]:'');
   var rk=a.rank!=null?a.rank:a.position;
   var cup=rk===1?'🏆':rk===2?'🥈':rk===3?'🥉':'🏅';
   return '<div class="edlb-row"><span class="rk">'+cup+'</span><span class="nm"><b>'+esc(title)+'</b>'+
