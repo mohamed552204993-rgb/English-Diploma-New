@@ -784,6 +784,12 @@ certReplace(
 function certB64(blob){return blob.arrayBuffer().then(function(buf){var u=new Uint8Array(buf),bin='',CH=32768;for(var i=0;i<u.length;i+=CH)bin+=String.fromCharCode.apply(null,u.subarray(i,i+CH));return btoa(bin);});}
 function certDownload(blob,filename){
   var mime=blob.type||'application/pdf',nf=certNative();
+  var fsP=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Filesystem;
+  if(!nf&&fsP&&fsP.writeFile){
+    return certB64(blob).then(function(data){return fsP.writeFile({path:filename,data:data,directory:'DOCUMENTS',recursive:true});})
+      .then(function(){try{toast(T('تم حفظ الشهادة في المستندات: ','Certificate saved to Documents: ')+filename);}catch(_){}return true;})
+      .catch(function(e){try{toast(T('تعذّر حفظ الشهادة: ','Could not save certificate: ')+((e&&e.message)||e));}catch(_){}return false;});
+  }
   if(nf&&nf.save){
     return certB64(blob).then(function(data){return nf.save({filename:filename,mime:mime,data:data});})
       .then(function(r){try{toast(T('تم حفظ الشهادة في التنزيلات: ','Certificate saved to Downloads: ')+((r&&r.filename)||filename));}catch(_){}return true;})
@@ -799,6 +805,14 @@ function certDownload(blob,filename){
 }
 function certShareFile(blob,filename){
   var mime=blob.type||'application/pdf',nf=certNative();
+  var fsP2=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Filesystem;
+  var shP=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Share;
+  if(!nf&&fsP2&&shP&&fsP2.writeFile&&shP.share){
+    return certB64(blob).then(function(data){return fsP2.writeFile({path:filename,data:data,directory:'CACHE',recursive:true});})
+      .then(function(r){return shP.share({title:'English Diploma Certificate',text:T('شهادتي من English Diploma','My English Diploma certificate'),files:[r.uri],dialogTitle:filename});})
+      .then(function(){return true;})
+      .catch(function(e){try{toast(T('تعذّرت المشاركة: ','Sharing failed: ')+((e&&e.message)||e));}catch(_){}return false;});
+  }
   if(nf&&nf.share){
     return certB64(blob).then(function(data){return nf.share({filename:filename,mime:mime,data:data,text:T('شهادتي من English Diploma','My English Diploma certificate')});})
       .then(function(){return true;})
@@ -1265,6 +1279,8 @@ else html = html.replace('</body>', edLocalNotif + '\n</body>');
 const pkg2 = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 pkg2.dependencies = pkg2.dependencies || {};
 pkg2.dependencies['@capacitor/local-notifications'] = '^7.0.0';
+pkg2.dependencies['@capacitor/filesystem'] = '^7.0.0';
+pkg2.dependencies['@capacitor/share'] = '^7.0.0';
 fs.writeFileSync('package.json', JSON.stringify(pkg2, null, 2) + '\n', 'utf8');
 
 
