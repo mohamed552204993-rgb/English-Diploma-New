@@ -2266,21 +2266,36 @@ function localCorrect(text){
  var notes=[],t=' '+String(text||'').trim().replace(/\\s+/g,' ')+' ';
  function sub(re,rep,why){var before=t;t=t.replace(re,rep);if(t!==before)notes.push(why);}
  Object.keys(SPELL).forEach(function(w){
-  sub(new RegExp('\\\\b'+w+'\\\\b','gi'),SPELL[w],'إملاء: «'+w+'» الصحيحة «'+SPELL[w]+'».');
+  sub(new RegExp('\\\\b'+w+'\\\\b','gi'),function(m){return /^[A-Z]/.test(m)?SPELL[w].charAt(0).toUpperCase()+SPELL[w].slice(1):SPELL[w];},'إملاء: «'+w+'» الصحيحة «'+SPELL[w]+'».');
  });
- sub(/\\bi\\b/g,'I','الضمير I (أنا) يُكتب دائماً بحرف كبير.');
+ sub(/\\bi\\b(?!\\.)/g,'I','الضمير I (أنا) يُكتب دائماً بحرف كبير.');
  sub(/\\s+([.,!?;:])/g,'$1','لا تترك مسافة قبل علامة الترقيم.');
- sub(/\\b(\\w+)\\s+\\1\\b/gi,'$1','كلمة مكررة مرتين متتاليتين؛ احذف واحدة.');
- sub(/([.!?]\\s+)([a-z])/g,function(m,a,b){return a+b.toUpperCase();},'ابدأ كل جملة جديدة بحرف كبير.');
+ sub(/\\b([A-Za-z']+)\\s+\\1\\b/gi,function(m,w){return /^(had|that)$/i.test(w)?m:w;},'كلمة مكررة مرتين متتاليتين؛ احذف واحدة.');
+ sub(/([.!?]\\s+)([a-z])/g,function(m,a,b,off,str){return /(?:\\be\\.g|\\bi\\.e|\\bmr|\\bmrs|\\bms|\\bdr|\\bst|\\bvs)$/i.test(str.slice(0,off))?m:a+b.toUpperCase();},'ابدأ كل جملة جديدة بحرف كبير.');
  sub(/^\\s*([a-z])/,function(m,a){return ' '+a.toUpperCase();},'ابدأ أول جملة بحرف كبير.');
- sub(/\\b(Live|Work|Study|Come|Go)\\s+(in|at|to)\\b/g,function(m,v,p){return 'I '+v.toLowerCase()+' '+p;},'الجملة تحتاج فاعلاً: أضف I قبل الفعل.');
+ sub(/(^\\s*|[.!?]\\s+)(Live|Work|Study|Come|Go)\\s+(in|at|to)\\b/g,function(m,pre,v,p){return pre+'I '+v.toLowerCase()+' '+p;},'الجملة تحتاج فاعلاً: أضف I قبل الفعل.');
  sub(/\\b(Hello|Hi)\\s+(My|I)\\b/g,'$1. $2','ضع نقطة أو فاصلة بعد التحية قبل الجملة التالية.');
  sub(/\\bI\\s+(likes|wants|needs|goes|works|lives|studies)\\b/gi,function(m,v){return 'I '+v.replace(/ies$/i,'y').replace(/s$/i,'');},'مع I يأتي الفعل بدون s في آخره.');
- sub(/\\b(He|She|It)\\s+(go|like|want|need|work|live|study|play|read|write)\\b/g,function(m,sub2,v){return sub2+' '+(v==='study'?'studies':v+'s');},'مع he/she/it أضف s لآخر الفعل في المضارع البسيط.');
- sub(new RegExp('\\\\b(am|is|are)\\\\s+('+JOBS.join('|')+')\\\\b','gi'),'$1 a $2','قبل المهنة أو الصفة المفردة نضع a: مثل I am a student.');
- sub(/\\bMy name\\s+([A-Z][a-z]+)/g,'My name is $1','بعد My name نضع is قبل الاسم.');
+ sub(/\\b(He|She|It|he|she|it)\\s+(go|like|want|need|work|live|study|play|read|write)\\b/g,function(m,sub2,v,off,str){
+  var before=str.slice(0,off).trim().split(/\\s+/).pop()||'';
+  if(/^(does|did|can|could|will|would|shall|should|must|may|might|suggest|suggests|recommend|recommends|insist|insists|demand|demands)$/i.test(before))return m;
+  return sub2+' '+(v==='study'?'studies':v==='go'?'goes':v==='do'?'does':v+'s');
+ },'مع he/she/it أضف s لآخر الفعل في المضارع البسيط.');
+ sub(new RegExp('\\\\b(am|is|are)\\\\s+('+JOBS.join('|')+')\\\\b','gi'),function(m,be,job){
+  return /^are$/i.test(be)?be+' '+job.toLowerCase()+'s':be+' a '+job.toLowerCase();
+ },'قبل المهنة المفردة نضع a: مثل I am a student، ومع are نجمع المهنة.');
+ sub(/\\b[Mm]y name\\s+([A-Za-z][a-z]+)/g,function(m,name){
+  return /^is$/i.test(name)?m:'My name is '+name.charAt(0).toUpperCase()+name.slice(1);
+ },'بعد My name نضع is قبل الاسم.');
  sub(/\\bI\\s+from\\b/g,'I am from','قل I am from وليس I from؛ تحتاج فعل am.');
- sub(/\\ba\\s+([aeiouAEIOU]\\w*)/g,'an $1','قبل كلمة تبدأ بصوت متحرك نستخدم an وليس a.');
+ sub(/\\b(a|an)\\s+([A-Za-z][A-Za-z']*)/gi,function(m,art,w){
+  var lw=w.toLowerCase();
+  var vowel=/^(hour|honest|honour|honor|heir)/.test(lw)||
+   (/^[aeiou]/.test(lw)&&!/^(uni|use|usu|uti|ute|eu|ewe|one|once|ouija|ura)/.test(lw));
+  var want=vowel?'an':'a';
+  if(art.toLowerCase()===want)return m;
+  return (/^[A-Z]/.test(art)?want.charAt(0).toUpperCase()+want.slice(1):want)+' '+w;
+ },'a/an بحسب الصوت: an hour وan apple، لكن a university وa one.');
  sub(/\\bmore\\s+(better|bigger|faster|easier)\\b/gi,'$1','لا تجمع more مع صيغة المقارنة better؛ واحدة تكفي.');
  sub(/\\bdidn'?t\\s+(went|came|saw|took|gave|wrote)\\b/gi,function(m,v){var base={went:'go',came:'come',saw:'see',took:'take',gave:'give',wrote:'write'};return "didn't "+base[v.toLowerCase()];},'بعد didn’t يأتي الفعل في صورته الأساسية.');
  t=t.trim();
@@ -3510,16 +3525,39 @@ function similarity(target,heard){
  tw.forEach(function(w){var i=pool.indexOf(w);if(i>=0){pool.splice(i,1);hit++;}else missing.push(w);});
  return {ratio:tw.length?hit/tw.length:0,missing:missing};
 }
+/* Review B regex fixes: a/an by SOUND (a university/one/European are
+   correct, a hour is not), repeated words except had had / that that,
+   and he/she/it + base verb only when no auxiliary precedes it
+   (Does he go? / Can she play? are correct). */
+function aAnBad(low){
+ var m,re=/\ba ([a-z][a-z']*)/g;
+ while((m=re.exec(low))){
+  var w=m[1];
+  if(/^(hour|honest|honour|honor|heir)/.test(w))return true;
+  if(/^[aeiou]/.test(w)&&!/^(uni|use|usu|uti|ute|eu|ewe|one|once|ouija|ura)/.test(w))return true;
+ }
+ return false;
+}
+function repeatBad(low){
+ var m,re=/\b([a-z']+) \1\b/g;
+ while((m=re.exec(low))){if(m[1]!=='had'&&m[1]!=='that')return true;}
+ return false;
+}
+function thirdPersonBad(low){
+ var m,re=/\b(he|she|it) (go|do|have|play|work|live|study|like|want|need|read|write)\b/g;
+ while((m=re.exec(low))){
+  var before=low.slice(0,m.index).trim().split(/\s+/).pop()||'';
+  if(!/^(does|did|can|could|will|would|shall|should|must|may|might|suggest|suggests|recommend|recommends|insist|insists|demand|demands)$/.test(before))return true;
+ }
+ return false;
+}
 var GRAMMAR=[
  [/\bi (goes|does|has|is|was)\b/,'مع I لا نضيف s للفعل: I go / I do / I have.'],
- [/\b(he|she|it) (go|do|have|play|work|live)\b/,'مع he/she/it نضيف s للفعل في المضارع البسيط.'],
  [/\bdid (went|came|saw|took|ate|gave)\b/,'بعد did نستخدم الفعل الأصلي: did go، لا did went.'],
  [/\bmore (better|easier|faster|bigger)\b/,'لا تجمع more مع صيغة المقارنة: better وحدها تكفي.'],
  [/\bcan to\b|\bmust to\b|\bwill to\b/,'بعد can / must / will يأتي الفعل الأصلي بلا to.'],
  [/\bi am agree\b/,'الصواب: I agree بلا am.'],
- [/\b(peoples|childs|informations|advices)\b/,'هذه الكلمة لا تُجمع بـ s بهذه الصورة.'],
- [/\b(\w+) \1\b/,'كلمة مكررة مرتين متتاليتين؛ احذف واحدة.'],
- [/\ba ([aeiou]\w+)/,'قبل صوت متحرك نستخدم an لا a.']
+ [/\b(peoples|childs|informations|advices)\b/,'هذه الكلمة لا تُجمع بـ s بهذه الصورة.']
 ];
 function localAnswerCheck(heard,targetWords,level){
  var w=wordsOf(heard),notes=[];
@@ -3535,6 +3573,9 @@ function localAnswerCheck(heard,targetWords,level){
  var low=' '+String(heard||'').toLowerCase()+' ';
  var grammarHits=0;
  GRAMMAR.forEach(function(g){if(g[0].test(low)){notes.push(g[1]);grammarHits++;}});
+ if(thirdPersonBad(low)){notes.push('مع he/she/it نضيف s للفعل في المضارع البسيط.');grammarHits++;}
+ if(repeatBad(low)){notes.push('كلمة مكررة مرتين متتاليتين؛ احذف واحدة.');grammarHits++;}
+ if(aAnBad(low)){notes.push('قبل صوت متحرك نستخدم an لا a (مثل an hour، لكن a university صحيحة).');grammarHits++;}
  var score=Math.min(70,Math.round(70*w.length/min))+
   Math.round(30*(targetWords.length?used.length/targetWords.length:1));
  score=Math.max(0,Math.min(100,score-grammarHits*10));
@@ -3583,7 +3624,10 @@ function renderProd(ex,host,prev,cb){
   '<div class="edsp-fb" data-sp="fb-done" role="status"></div></div>';
  host.appendChild(wrap);
  function el(n){return wrap.querySelector('[data-sp="'+n+'"]');}
- function say(t,slow){try{if(typeof speak==='function')speak(t,!!slow);}catch(e){}}
+ function say(t,slow){
+  try{if(typeof active!=='undefined'&&(active.shadow||active.answer))return;}catch(e){}
+  try{if(typeof speak==='function')speak(t,!!slow);}catch(e){}
+ }
  el('listen-shadow').onclick=function(){say(pr.shadow,false);};
  el('slow-shadow').onclick=function(){say(pr.shadow,true);};
  el('listen-answer').onclick=function(){say(pr.question,false);};
@@ -3614,6 +3658,8 @@ function renderProd(ex,host,prev,cb){
   }
  }
  function attempted(kind){return !!(parts[kind].heard||parts[kind].recorded);}
+ var cbSent=false;
+ function sendCb(r){if(cbSent)return;cbSent=true;if(cb)cb(r);}
  function finishIfDone(){
   if(!attempted('shadow')||!attempted('answer'))return;
   if(parts.shadow.score==null)showPartFeedback('shadow');
@@ -3629,36 +3675,47 @@ function renderProd(ex,host,prev,cb){
   el('fb-done').innerHTML='<b>'+(total>=50?'✅ أحسنت! أكملت مهمة التحدث':'✅ أكملت مهمة التحدث')+
    ' — نتيجتك '+total+'٪</b>'+(first?' (+5 XP)':'')+
    '<br>يمكنك إعادة أي جزء لتحسين نتيجتك، أو اضغط «التالي» في الأسفل.';
-  if(cb)cb({ok:total>=50,skipped:true,produce:true,heard:parts.answer.heard,score:total});
+  sendCb({ok:total>=50,skipped:true,produce:true,heard:parts.answer.heard,score:total});
  }
  var active={};
+ /* Review B fix (recording races):
+    - one recording at a time across shadow/answer (two mics + two
+      recognizers interfered with each other);
+    - stopping during async startup (micEnsure/getUserMedia) cancels
+      cleanly instead of finishing early and then starting a recorder
+      nobody could stop, losing the transcript;
+    - finish waits for BOTH MediaRecorder.onstop and
+      SpeechRecognition.onend (1.5s grace) so final results arriving
+      after the recorder stops are not lost;
+    - recognition auto-ending on silence restarts while recording;
+    - cleanup only deletes its own active entry. */
  function record(kind){
   var btn=el('rec-'+kind),fb=el('fb-'+kind);
   if(active[kind]){active[kind].stop();return;}
+  var other=kind==='shadow'?'answer':'shadow';
+  if(active[other]){fb.textContent='أوقف تسجيل الجزء الآخر أولاً، ثم سجّل هذا الجزء.';return;}
   var Rec=null;try{Rec=window.SpeechRecognition||window.webkitSpeechRecognition;}catch(e){}
   var canRec=!!(window.MediaRecorder&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
   if(!Rec&&!canRec){
    fb.innerHTML='هذا الجهاز لا يدعم التسجيل ولا التعرف على الكلام. جرّب Chrome على Android أو Safari على iPhone، أو اضغط «لا أستطيع التحدث الآن».';
    return;
   }
-  var state={chunks:[],stream:null,mr:null,sr:null,final:'',stopped:false,timer:0};
+  try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}
+  var state={chunks:[],stream:null,mr:null,sr:null,final:'',stopped:false,
+   cancelled:false,starting:true,mrPending:false,srPending:false,timer:0,grace:0,restarts:0};
   active[kind]=state;
+  var finished=false;
   function cleanup(){
-   clearTimeout(state.timer);
+   clearTimeout(state.timer);clearTimeout(state.grace);
    try{if(state.stream)state.stream.getTracks().forEach(function(t){t.stop();});}catch(e){}
    btn.classList.remove('on');
    btn.textContent=kind==='shadow'?'🎙️ سجّل صوتك من جديد':'🎙️ سجّل إجابتك من جديد';
-   delete active[kind];
+   if(active[kind]===state)delete active[kind];
   }
-  state.stop=function(){
-   if(state.stopped)return;state.stopped=true;
-   try{if(state.sr)state.sr.stop();}catch(e){}
-   try{if(state.mr&&state.mr.state==='recording')state.mr.stop();else finish();}catch(e){finish();}
-  };
-  var finished=false;
   function finish(){
    if(finished)return;finished=true;
    cleanup();
+   if(state.cancelled){fb.textContent='تم إلغاء التسجيل.';return;}
    if(state.chunks.length){
     var au=el('audio-'+kind);
     try{
@@ -3676,23 +3733,47 @@ function renderProd(ex,host,prev,cb){
    showPartFeedback(kind);
    finishIfDone();
   }
+  function maybeFinish(){
+   if(finished||!state.stopped)return;
+   if(state.mrPending||state.srPending)return;
+   finish();
+  }
+  state.stop=function(){
+   if(state.stopped)return;state.stopped=true;
+   clearTimeout(state.timer);
+   if(state.starting){state.cancelled=true;return;}
+   try{if(state.sr)state.sr.stop();}catch(e){}
+   try{
+    if(state.mr&&state.mr.state==='recording')state.mr.stop();
+    else state.mrPending=false;
+   }catch(e){state.mrPending=false;}
+   state.grace=setTimeout(function(){
+    state.mrPending=false;state.srPending=false;finish();
+   },1500);
+   maybeFinish();
+  };
+  state.cancel=function(){state.cancelled=true;state.stop();};
   state.finish=finish;
   (async function(){
    try{if(typeof micEnsure==='function'&&!(await micEnsure())){
-    fb.textContent=(typeof micMsg==='function'&&typeof micCode==='function')?micMsg(micCode()):'تعذّر فتح الميكروفون. اسمح بالإذن وحاول مجدداً.';
-    cleanup();return;
+    if(!state.cancelled)fb.textContent=(typeof micMsg==='function'&&typeof micCode==='function')?micMsg(micCode()):'تعذّر فتح الميكروفون. اسمح بالإذن وحاول مجدداً.';
+    state.cancelled=true;state.starting=false;finish();return;
    }}catch(e){}
+   if(state.cancelled){state.starting=false;finish();return;}
    btn.classList.add('on');btn.textContent='⏹️ إيقاف التسجيل';
    fb.textContent='🎙️ تحدّث الآن… اضغط إيقاف عند الانتهاء.';
    if(canRec){
     try{
      state.stream=await navigator.mediaDevices.getUserMedia({audio:true});
+     if(state.cancelled){state.starting=false;finish();return;}
      state.mr=new MediaRecorder(state.stream);
      state.mr.ondataavailable=function(ev){if(ev.data&&ev.data.size)state.chunks.push(ev.data);};
-     state.mr.onstop=function(){finish();};
+     state.mr.onstop=function(){state.mrPending=false;maybeFinish();};
+     state.mrPending=true;
      state.mr.start();
-    }catch(e){state.mr=null;}
+    }catch(e){state.mr=null;state.mrPending=false;}
    }
+   if(state.cancelled){state.starting=false;finish();return;}
    if(Rec){
     try{
      var sr=new Rec();state.sr=sr;
@@ -3710,20 +3791,31 @@ function renderProd(ex,host,prev,cb){
         state.final+=(state.final?' ':'')+(alts[0]||'');
        }else interim+=r0[0].transcript;
       }
-      if(interim)fb.innerHTML='🎙️ <span class="en" dir="ltr">'+esc(interim)+'</span>';
+      if(interim&&!state.stopped)fb.innerHTML='🎙️ <span class="en" dir="ltr">'+esc(interim)+'</span>';
      };
      sr.onerror=function(ev){
       if(ev.error==='not-allowed'||ev.error==='service-not-allowed'){
        fb.textContent='التعرف على الكلام غير مسموح هنا؛ سيبقى تسجيل صوتك للاستماع والمقارنة الذاتية.';
       }
      };
-     sr.onend=function(){if(state.stopped&&!state.mr)finish();};
+     sr.onend=function(){
+      state.srPending=false;
+      if(!state.stopped&&!finished&&state.restarts<20){
+       state.restarts++;
+       setTimeout(function(){
+        if(state.stopped||finished){maybeFinish();return;}
+        try{sr.start();state.srPending=true;}catch(e){state.srPending=false;}
+       },300);
+      }else maybeFinish();
+     };
+     state.srPending=true;
      sr.start();
-    }catch(e){state.sr=null;}
+    }catch(e){state.sr=null;state.srPending=false;}
    }
+   state.starting=false;
    if(!state.mr&&!state.sr){
     fb.textContent='تعذّر بدء التسجيل على هذا الجهاز. أعد المحاولة.';
-    cleanup();return;
+    finished=true;cleanup();return;
    }
    state.timer=setTimeout(function(){state.stop();},MINSEC[kind]*1000);
   })();
@@ -3731,10 +3823,11 @@ function renderProd(ex,host,prev,cb){
  el('rec-shadow').onclick=function(){record('shadow');};
  el('rec-answer').onclick=function(){record('answer');};
  el('skip').onclick=function(){
+  Object.keys(active).forEach(function(k){try{active[k].cancel();}catch(e){}});
   var store=saved();
   if(!store[ex.lid]||!store[ex.lid].done){store[ex.lid]={done:false,skipped:true,at:Date.now()};persist();}
   el('fb-done').innerHTML='تم التخطي. لا بأس — مهمة التحدث تبقى في نهاية الدرس متى أردت المحاولة.';
-  if(cb)cb({ok:false,skipped:true,produce:true,skippedTask:true,heard:''});
+  sendCb({ok:false,skipped:true,produce:true,skippedTask:true,heard:''});
  };
  el('ai').onclick=async function(){
   var out=el('fb-ai'),btn=el('ai');
@@ -3743,6 +3836,8 @@ function renderProd(ex,host,prev,cb){
    return;
   }
   btn.disabled=true;out.textContent='جارٍ طلب ملاحظات المدرس الذكي…';
+  var snap=parts.shadow.heard+'|'+parts.answer.heard;
+  function stale(){return snap!==parts.shadow.heard+'|'+parts.answer.heard;}
   function fallback(reason){
    out.innerHTML='<b>ملاحظات المدرس الذكي ⭐ احترافي:</b> '+esc(reason)+
     '<br>الفحص المحلي المجاني فوق يبقى متاحاً لك دائماً في الدروس الأساسية.';
@@ -3772,6 +3867,7 @@ function renderProd(ex,host,prev,cb){
    var j=await r.json();
    var reply=String(j.reply||'').trim();
    if(!reply)throw {code:0};
+   if(stale()){out.textContent='سجّلت من جديد أثناء الطلب؛ اطلب الملاحظات مرة أخرى لتقييم تسجيلك الجديد.';btn.disabled=false;return;}
    out.innerHTML='<b>🤖 ملاحظات المدرس الذكي</b><div style="white-space:pre-wrap">'+esc(reply)+'</div>';
   }catch(e){
    var c=e&&e.code;
@@ -3926,18 +4022,40 @@ function seed(){
  if(added)persist();
  return added;
 }
+/* Review B fix: index lessons + unique Arabic meanings ONCE. The old
+   cardData rebuilt the whole vocab list, shuffled it and deduped with
+   findIndex inside filter (O(n^2)) for every single card, freezing a
+   20-card session on phones. Distractors are now 3 random picks. */
+var _srsIdx=null,_srsIdxSrc=null;
+function srsIndexes(){
+ var ls=lessons();
+ if(_srsIdx&&_srsIdxSrc===ls)return _srsIdx;
+ var byId={},arPool=[],seenAr={};
+ ls.forEach(function(L){
+  byId[L.id]=L;
+  (L.vocab||[]).forEach(function(v){
+   if(v&&v.ar&&!seenAr[v.ar]){seenAr[v.ar]=1;arPool.push(v.ar);}
+  });
+ });
+ _srsIdx={byId:byId,arPool:arPool};_srsIdxSrc=ls;
+ return _srsIdx;
+}
 function cardData(id){
  var p=id.split(':');var lid=p[1];
- var L=lessons().filter(function(x){return x.id===lid;})[0];
+ var idx=srsIndexes(),L=idx.byId[lid];
  if(!L)return null;
  if(p[0]==='v'){
   var en=p.slice(2).join(':');
   var v=(L.vocab||[]).filter(function(x){return String(x.en).toLowerCase()===en;})[0];
   if(!v)return null;
-  var others=shuffle(lessons().reduce(function(acc,x){return acc.concat(x.vocab||[]);},[])
-    .filter(function(x){return x.ar&&x.ar!==v.ar;}))
-    .filter(function(x,i,a){return a.findIndex(function(y){return y.ar===x.ar;})===i;})
-    .slice(0,3).map(function(x){return x.ar;});
+  var pool=idx.arPool,others=[],guard=0;
+  while(others.length<3&&pool.length>others.length+1&&guard++<60){
+   var cand=pool[Math.floor(Math.random()*pool.length)];
+   if(cand!==v.ar&&others.indexOf(cand)<0)others.push(cand);
+  }
+  for(var pi=0;others.length<3&&pi<pool.length;pi++){
+   if(pool[pi]!==v.ar&&others.indexOf(pool[pi])<0)others.push(pool[pi]);
+  }
   var opts=shuffle([v.ar].concat(others));
   return {kind:'vocab',lid:lid,level:L.level,q:'ما معنى: '+v.en+'؟',say:v.en,
     o:opts,a:opts.indexOf(v.ar),why:v.en+' = '+v.ar+(v.ex?' — '+v.ex:'')+(v.col?' · '+v.col:'')};
@@ -4116,7 +4234,6 @@ function openReviewHub(){
  });
 }
 function refreshCard(){
- seed();
  var host=document.getElementById('page')||document.body;
  var old=document.getElementById('edSrsHome');
  var due=dueCards().length,blocks=cumBlocks();
@@ -4211,33 +4328,41 @@ function renderExt(ex,host,prev,cb){
   '<div id="ext-result" style="display:none;margin:14px 0;padding:14px;border-radius:14px;background:#e9f7f1;border:2px solid #bfe6d6;font-weight:700"></div>'+
   '<button type="button" id="ext-skip" style="display:block;width:100%;margin:8px 0;padding:12px;border-radius:14px;border:2px solid #cfe3da;background:#fff;color:#33505f;font-size:15px;cursor:pointer">تخطي هذه الخطوة</button></div>';
  var playBtn=host.querySelector('#ext-play');
- if(playBtn)playBtn.onclick=function(){
-  if(isListen){
-   var lines=p.lines||[],i=0;
-   playBtn.disabled=true;playBtn.textContent='🎧 جارٍ التشغيل…';
-   (function next(){
-    if(i>=lines.length){playBtn.disabled=false;playBtn.textContent='▶️ إعادة تشغيل الحوار';return;}
-    var ln=lines[i++];
-    try{
-     if(typeof edSpeakNatural==='function'){
-      var before=window.__edAudioToken||0;
-      edSpeakNatural(ln[1],0.9,{voice:ln[0]==='B'?'male':'female',lang:'en-US'});
-      var wait=setInterval(function(){
-       var cur=(typeof CUR!=='undefined'&&CUR);
-       if(!cur||cur.ended||cur.paused){clearInterval(wait);setTimeout(next,250);}
-      },400);
-      setTimeout(function(){clearInterval(wait);},30000);
-      return;
-     }
-    }catch(e){}
-    sayLine(ln[1],ln[0]==='B'?'male':'female');setTimeout(next,3500);
-   })();
-  }else{
-   sayLine(p.text,'female');
+ /* Review B fix: await each line's real playback promise
+    (onlineSpeakFallback resolves on audio ended) instead of polling
+    CUR.paused, which was already true for the previous/not-yet-started
+    audio and skipped lines or overlapped them; the old 30s timeout
+    also cleared the poll without advancing, leaving the button stuck. */
+ var playSeq=0;
+ function stopPlay(){
+  playSeq++;
+  try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}
+  if(playBtn&&isListen&&playBtn.disabled){playBtn.disabled=false;playBtn.textContent='▶️ تشغيل الحوار كاملاً';}
+ }
+ if(playBtn)playBtn.onclick=async function(){
+  if(!isListen){sayLine(p.text,'female');return;}
+  var my=++playSeq,lines=p.lines||[];
+  playBtn.disabled=true;playBtn.textContent='🎧 جارٍ التشغيل…';
+  for(var i=0;i<lines.length;i++){
+   if(my!==playSeq||!host.isConnected)return;
+   var ln=lines[i],ok=false;
+   try{
+    if(typeof onlineSpeakFallback==='function'){
+     ok=await onlineSpeakFallback(ln[1],0.9,{voice:ln[0]==='B'?'male':'female',lang:'en-US',noBrowser:true,quiet:true});
+    }
+   }catch(e){ok=false;}
+   if(my!==playSeq||!host.isConnected)return;
+   if(!ok){
+    try{if(typeof edVoiceToast==='function')edVoiceToast();}catch(e){}
+    playBtn.disabled=false;playBtn.textContent='▶️ إعادة تشغيل الحوار';
+    return;
+   }
+   await new Promise(function(r){setTimeout(r,250);});
   }
+  if(my===playSeq&&host.isConnected){playBtn.disabled=false;playBtn.textContent='▶️ إعادة تشغيل الحوار';}
  };
  function finish(){
-  if(done)return;done=true;
+  if(done)return;done=true;stopPlay();
   var st=store(),first=!st[ex.lid]||!st[ex.lid].done;
   st[ex.lid]={done:true,piece:p.id,correct:correct,total:p.q.length,at:Date.now()};
   if(first){try{if(typeof addXP==='function')addXP(5);}catch(e){}}
@@ -4274,7 +4399,7 @@ function renderExt(ex,host,prev,cb){
  });
  var skip=host.querySelector('#ext-skip');
  if(skip)skip.onclick=function(){
-  if(done)return;done=true;
+  if(done)return;done=true;stopPlay();
   var st=store();
   if(!st[ex.lid]||!st[ex.lid].done){st[ex.lid]={done:false,skipped:true,piece:p.id,at:Date.now()};persist();}
   if(cb)cb({ok:false,skipped:true,extended:true,skippedTask:true});
@@ -4389,16 +4514,39 @@ function taskFor(L){
   prompt:tpl.replace('{en}',String((L&&L.en)||'this topic')),words:[w1,w2]};
 }
 var SPELL={studint:'student',techer:'teacher',becouse:'because',becuase:'because',freind:'friend',wich:'which',thier:'their',recieve:'receive',adress:'address',enviroment:'environment',goverment:'government',seperate:'separate',occured:'occurred',writting:'writing',langage:'language',exampel:'example',importent:'important',diffrent:'different',peopel:'people',childrens:'children',informations:'information',advices:'advice',peoples:'people',childs:'children'};
+/* Review B regex fixes: a/an by SOUND (a university/one/European are
+   correct, a hour is not), repeated words except had had / that that,
+   and he/she/it + base verb only when no auxiliary precedes it
+   (Does he go? / Can she play? are correct). */
+function aAnBad(low){
+ var m,re=/\ba ([a-z][a-z']*)/g;
+ while((m=re.exec(low))){
+  var w=m[1];
+  if(/^(hour|honest|honour|honor|heir)/.test(w))return true;
+  if(/^[aeiou]/.test(w)&&!/^(uni|use|usu|uti|ute|eu|ewe|one|once|ouija|ura)/.test(w))return true;
+ }
+ return false;
+}
+function repeatBad(low){
+ var m,re=/\b([a-z']+) \1\b/g;
+ while((m=re.exec(low))){if(m[1]!=='had'&&m[1]!=='that')return true;}
+ return false;
+}
+function thirdPersonBad(low){
+ var m,re=/\b(he|she|it) (go|do|have|play|work|live|study|like|want|need|read|write)\b/g;
+ while((m=re.exec(low))){
+  var before=low.slice(0,m.index).trim().split(/\s+/).pop()||'';
+  if(!/^(does|did|can|could|will|would|shall|should|must|may|might|suggest|suggests|recommend|recommends|insist|insists|demand|demands)$/.test(before))return true;
+ }
+ return false;
+}
 var GRAMMAR=[
  [/\bi (goes|does|has|is|was)\b/,'مع I لا نضيف s للفعل: I go / I do / I have.'],
- [/\b(he|she|it) (go|do|have|play|work|live|study)\b/,'مع he/she/it نضيف s للفعل في المضارع البسيط.'],
  [/\bdid (went|came|saw|took|ate|gave|wrote)\b/,'بعد did نستخدم الفعل الأصلي: did go، لا did went.'],
  [/\bmore (better|easier|faster|bigger)\b/,'لا تجمع more مع صيغة المقارنة: better وحدها تكفي.'],
  [/\b(can|must|will) to\b/,'بعد can / must / will يأتي الفعل الأصلي بلا to.'],
  [/\bi am agree\b/,'الصواب: I agree بلا am.'],
- [/\b(\w+) \1\b/,'كلمة مكررة مرتين متتاليتين؛ احذف واحدة.'],
- [/\ba ([aeiou]\w+)/,'قبل صوت متحرك نستخدم an لا a.'],
- [/\bmy name [A-Z]/,'بعد My name نضع is قبل الاسم.'],
+ [/\bmy name (?!is\b)[a-z]/,'بعد My name نضع is قبل الاسم.'],
  [/\bi from\b/,'قل I am from وليس I from؛ تحتاج فعل am.']
 ];
 function localCheck(text,task){
@@ -4406,14 +4554,19 @@ function localCheck(text,task){
  var w=wordsOf(fixed);
  Object.keys(SPELL).forEach(function(k){
   var re=new RegExp('\\b'+k+'\\b','gi');
-  if(re.test(fixed)){fixed=fixed.replace(re,SPELL[k]);notes.push('إملاء: '+k+' ← '+SPELL[k]);}
+  if(re.test(fixed)){fixed=fixed.replace(re,function(m){return /^[A-Z]/.test(m)?SPELL[k].charAt(0).toUpperCase()+SPELL[k].slice(1):SPELL[k];});notes.push('إملاء: '+k+' ← '+SPELL[k]);}
  });
  if(fixed&&!/^[A-Z]/.test(fixed)){fixed=fixed.charAt(0).toUpperCase()+fixed.slice(1);notes.push('ابدأ أول جملة بحرف كبير.');}
- fixed=fixed.replace(/([.!?]\s+)([a-z])/g,function(m,a,b){notes.push('ابدأ الجملة بعد النقطة بحرف كبير.');return a+b.toUpperCase();});
- fixed=fixed.replace(/\bi\b/g,'I');
+ fixed=fixed.replace(/([.!?]\s+)([a-z])/g,function(m,a,b,off,str){
+  if(/(?:\be\.g|\bi\.e|\bmr|\bmrs|\bms|\bdr|\bst|\bvs)$/i.test(str.slice(0,off)))return m;
+  notes.push('ابدأ الجملة بعد النقطة بحرف كبير.');return a+b.toUpperCase();});
+ fixed=fixed.replace(/\bi\b(?!\.)/g,'I');
  if(fixed&&!/[.!?]$/.test(fixed)){fixed+='.';notes.push('ضع نقطة في نهاية آخر جملة.');}
  var low=' '+fixed.toLowerCase()+' ',hits=0;
  GRAMMAR.forEach(function(g){if(g[0].test(low)){notes.push(g[1]);hits++;}});
+ if(thirdPersonBad(low)){notes.push('مع he/she/it نضيف s للفعل في المضارع البسيط.');hits++;}
+ if(repeatBad(low)){notes.push('كلمة مكررة مرتين متتاليتين؛ احذف واحدة.');hits++;}
+ if(aAnBad(low)){notes.push('قبل صوت متحرك نستخدم an لا a (مثل an hour، لكن a university صحيحة).');hits++;}
  var used=task.words.filter(function(t){
   var tw=wordsOf(t);return tw.length&&tw.every(function(x){return w.indexOf(x)>=0;});
  });
