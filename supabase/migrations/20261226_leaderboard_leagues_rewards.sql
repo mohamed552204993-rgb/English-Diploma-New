@@ -25,7 +25,9 @@
 --     reports that a lesson happened (lessons are local), so this bounds
 --     abuse; it cannot independently verify each answer.
 --   * Weekly league: Monday-Sunday (Asia/Riyadh), groups of 30 per tier,
---     10 tiers (Bronze..Diamond). Top 10 promoted, bottom 5 relegated
+--     exactly 8 tiers (0 Stone .. 7 Champions; Mohammed's list:
+--     الحجري، البرونزي، الحديدي، الفضي، الذهبي، البلاتيني، الماسي،
+--     دوري الأبطال). Top 10 promoted, bottom 5 relegated
 --     (relegation only in groups of 16+, never overlapping promotion,
 --     and only players with weekly_xp > 0 move or win).
 --   * Weekly cup awards: 1st gold 50 gems, 2nd silver 30, 3rd bronze 20,
@@ -54,7 +56,7 @@ create table if not exists public.ed_league_seasons (
 create table if not exists public.ed_league_groups (
   id         uuid primary key default gen_random_uuid(),
   season_id  uuid not null references public.ed_league_seasons(id) on delete cascade,
-  tier       int  not null check (tier between 0 and 9),
+  tier       int  not null check (tier between 0 and 7),
   group_no   int  not null check (group_no >= 1),
   created_at timestamptz not null default now(),
   unique (season_id, tier, group_no)
@@ -62,7 +64,7 @@ create table if not exists public.ed_league_groups (
 
 create table if not exists public.ed_league_standing (
   user_id    uuid primary key references auth.users(id) on delete cascade,
-  tier       int not null default 0 check (tier between 0 and 9),
+  tier       int not null default 0 check (tier between 0 and 7),
   updated_at timestamptz not null default now()
 );
 
@@ -71,13 +73,32 @@ create table if not exists public.ed_league_members (
   season_id  uuid not null references public.ed_league_seasons(id) on delete cascade,
   group_id   uuid not null references public.ed_league_groups(id) on delete cascade,
   user_id    uuid not null references auth.users(id) on delete cascade,
-  tier       int  not null check (tier between 0 and 9),
+  tier       int  not null check (tier between 0 and 7),
   weekly_xp  int  not null default 0 check (weekly_xp >= 0),
   final_rank int,
   outcome    text check (outcome in ('promoted','stayed','relegated')),
   joined_at  timestamptz not null default now(),
   unique (season_id, user_id)
 );
+
+-- Converge installs that ran an earlier draft of this file (10 tiers,
+-- 0..9): clamp any tier above Champions (7) and re-assert the 0..7
+-- checks. No-op on a fresh install. Mohammed's 8 tiers only:
+-- 0 Stone الحجري, 1 Bronze البرونزي, 2 Iron الحديدي, 3 Silver الفضي,
+-- 4 Gold الذهبي, 5 Platinum البلاتيني, 6 Diamond الماسي,
+-- 7 Champions دوري الأبطال.
+alter table public.ed_league_groups   drop constraint if exists ed_league_groups_tier_check;
+alter table public.ed_league_standing drop constraint if exists ed_league_standing_tier_check;
+alter table public.ed_league_members  drop constraint if exists ed_league_members_tier_check;
+update public.ed_league_groups   set tier = 7 where tier > 7;
+update public.ed_league_standing set tier = 7 where tier > 7;
+update public.ed_league_members  set tier = 7 where tier > 7;
+alter table public.ed_league_groups
+  add constraint ed_league_groups_tier_check   check (tier between 0 and 7);
+alter table public.ed_league_standing
+  add constraint ed_league_standing_tier_check check (tier between 0 and 7);
+alter table public.ed_league_members
+  add constraint ed_league_members_tier_check  check (tier between 0 and 7);
 create index if not exists ed_league_members_group_idx
   on public.ed_league_members (group_id, weekly_xp desc);
 create index if not exists ed_league_members_season_idx
@@ -122,6 +143,8 @@ create table if not exists public.ed_awards (
   created_at timestamptz not null default now(),
   unique (user_id, season_id, kind)
 );
+-- Clamp award tiers from an earlier 10-tier draft (see note above).
+update public.ed_awards set tier = 7 where tier > 7;
 
 create table if not exists public.ed_redeem_codes (
   id               uuid primary key default gen_random_uuid(),
@@ -209,11 +232,11 @@ $$;
 create or replace function public.ed_tier_name(p_tier int, p_lang text default 'ar')
 returns text language sql immutable as $$
   select case when p_lang = 'en' then
-    (array['Bronze','Silver','Gold','Sapphire','Ruby','Emerald',
-           'Amethyst','Pearl','Obsidian','Diamond'])[least(9,greatest(0,p_tier))+1]
+    (array['Stone','Bronze','Iron','Silver','Gold','Platinum',
+           'Diamond','Champions'])[least(7,greatest(0,p_tier))+1]
   else
-    (array['البرونزي','الفضي','الذهبي','الياقوتي','العقيقي','الزمردي',
-           'الجمشتي','اللؤلؤي','السبجي','الماسي'])[least(9,greatest(0,p_tier))+1]
+    (array['الحجري','البرونزي','الحديدي','الفضي','الذهبي','البلاتيني',
+           'الماسي','دوري الأبطال'])[least(7,greatest(0,p_tier))+1]
   end
 $$;
 
@@ -334,7 +357,7 @@ begin
      where m.season_id = p_season
   loop
     new_tier := r.tier;
-    if r.weekly_xp > 0 and r.rnk <= 10 and r.tier < 9 then
+    if r.weekly_xp > 0 and r.rnk <= 10 and r.tier < 7 then
       new_tier := r.tier + 1; promoted := promoted + 1;
     elsif r.group_size >= 16 and r.rnk > 10 and r.rnk > r.group_size - 5
           and r.tier > 0 then
@@ -374,7 +397,8 @@ begin
       insert into public.ed_awards
         (user_id, season_id, kind, tier, rank, gems, title_ar, title_en)
       values (r.user_id, p_season, 'promotion', new_tier, r.rnk, 10,
-              'صعود إلى الدوري ' || public.ed_tier_name(new_tier, 'ar'),
+              case when new_tier = 7 then 'صعود إلى دوري الأبطال'
+                   else 'صعود إلى الدوري ' || public.ed_tier_name(new_tier, 'ar') end,
               'Promoted to ' || public.ed_tier_name(new_tier, 'en') || ' League')
       on conflict (user_id, season_id, kind) do nothing;
       if found then
