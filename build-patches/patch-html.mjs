@@ -4746,5 +4746,163 @@ window.__edCefr={open:open,passed:passed,localScore:localScore,TASK:TASK};
 })();
 
 
+
+/* Study plan with realistic hours (2026-12-27, audit #8): Cambridge
+   guided-learning hours per level shown honestly, daily goal
+   45-60 min (selectable), active study minutes tracked per day in
+   S.plan (synced), streak, per-level progress and estimated weeks
+   remaining. One compact home card; details in a sheet. */
+(function(){
+  var block = String.raw`<script id="english-diploma-study-plan">
+(function(){
+"use strict";
+if(window.__edPlan)return;
+/* cumulative guided hours to reach each level (Cambridge ranges, midpoint) */
+var HOURS={A1:95,A2:190,B1:375,B2:550,C1:750,C2:1100};
+var NAMES={A1:'المبتدئ',A2:'الأساسي',B1:'المتوسط',B2:'فوق المتوسط',C1:'المتقدم',C2:'الإتقان'};
+var LEVELS=['A1','A2','B1','B2','C1','C2'];
+function state(){
+ try{
+  if(typeof S==='undefined')return null;
+  if(!S.plan||typeof S.plan!=='object')S.plan={};
+  if(!S.plan.daily)S.plan.daily=50;
+  if(!S.plan.minutes)S.plan.minutes={};
+  return S.plan;
+ }catch(e){return null;}
+}
+function persist(){try{if(typeof save==='function')save();}catch(e){}}
+function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function lessons(){try{return (typeof LESSONS!=='undefined'&&LESSONS)||[];}catch(e){return[];}}
+function levelStats(lv){
+ var ls=lessons().filter(function(L){return L.level===lv;});
+ var done=ls.filter(function(L){try{return S.done&&S.done[L.id]!=null;}catch(e){return false;}}).length;
+ return {total:ls.length,done:done,pct:ls.length?Math.round(done/ls.length*100):0};
+}
+function currentLevel(){
+ for(var i=0;i<LEVELS.length;i++){var st=levelStats(LEVELS[i]);if(st.total&&st.done<st.total)return LEVELS[i];}
+ return 'C2';
+}
+function levelHours(lv){
+ var i=LEVELS.indexOf(lv);
+ return HOURS[lv]-(i>0?HOURS[LEVELS[i-1]]:0);
+}
+function weeksLeft(lv,daily){
+ var st=levelStats(lv);
+ if(!st.total||st.done>=st.total)return 0;
+ var remainH=levelHours(lv)*(1-st.done/st.total);
+ var perWeek=(daily/60)*6;
+ return Math.max(1,Math.ceil(remainH/perWeek));
+}
+function streak(){
+ var st=state();if(!st)return 0;
+ var n=0,d=new Date();
+ if((st.minutes[today()]||0)<st.daily)d.setDate(d.getDate()-1);
+ for(var i=0;i<365;i++){
+  var k=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  if((st.minutes[k]||0)>=st.daily){n++;d.setDate(d.getDate()-1);}else break;
+ }
+ return n;
+}
+/* track active study minutes while the app is visible */
+var lastTick=Date.now(),saveAt=0;
+setInterval(function(){
+ var now=Date.now(),dt=now-lastTick;lastTick=now;
+ try{
+  if(document.visibilityState!=='visible')return;
+  if(dt>90000)return;
+  var st=state();if(!st)return;
+  var k=today();
+  st.minutes[k]=Math.round(((st.minutes[k]||0)+dt/60000)*10)/10;
+  if(now-saveAt>60000){saveAt=now;persist();}
+ }catch(e){}
+},20000);
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function overlay(){
+ var ov=document.getElementById('edPlanOv');
+ if(ov)return ov;
+ ov=document.createElement('div');ov.id='edPlanOv';
+ ov.style.cssText='position:fixed;inset:0;background:rgba(10,25,35,.55);z-index:9999;display:flex;align-items:flex-end;justify-content:center';
+ ov.innerHTML='<div id="edPlanCard" style="background:#fff;color:#14202b;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px 18px 28px;font-family:inherit"></div>';
+ ov.addEventListener('click',function(e){if(e.target===ov)ov.remove();});
+ document.body.appendChild(ov);
+ return ov;
+}
+function bar(pct,color){
+ return '<div style="height:10px;background:#e6eef2;border-radius:99px;overflow:hidden"><div style="height:100%;width:'+Math.min(100,pct)+'%;background:'+(color||'#0a7d5c')+';border-radius:99px"></div></div>';
+}
+function openPlan(){
+ var st=state();if(!st)return;
+ var card=overlay().querySelector('#edPlanCard');
+ var mins=Math.floor(st.minutes[today()]||0);
+ var goalPct=Math.min(100,Math.round(mins/st.daily*100));
+ var cur=currentLevel();
+ var html='<div style="display:flex;justify-content:space-between;align-items:center">'+
+  '<h2 style="margin:0;font-size:21px">📅 خطة دراستي</h2>'+
+  '<button type="button" id="edPlanClose" style="border:0;background:#eef4f7;border-radius:99px;padding:8px 14px;font-weight:800;cursor:pointer;font-family:inherit">إغلاق</button></div>'+
+  '<p style="color:#33505f;line-height:1.8;margin:10px 0">الطلاقة تحتاج وقتاً حقيقياً: كل مستوى يحتاج تقريباً '+
+  'A1 ‏95 ساعة، A2 ‏190، B1 ‏375، B2 ‏550، C1 ‏750، C2 ‏1,100 ساعة تعلّم تراكمية. '+
+  'إنهاء الدروس بسرعة لا يعني الطلاقة؛ الكلام اليومي والمراجعة والاستماع هي اللي تبنيها.</p>'+
+  '<div style="background:#e9f7f1;border:2px solid #bfe6d6;border-radius:16px;padding:14px;margin:12px 0">'+
+  '<div style="display:flex;justify-content:space-between;font-weight:800"><span>هدف اليوم</span><span>'+mins+' / '+st.daily+' دقيقة</span></div>'+
+  '<div style="margin:10px 0">'+bar(goalPct)+'</div>'+
+  '<div style="color:#33505f">'+(mins>=st.daily?'🎉 حققت هدف اليوم، أحسنت!':'باقي '+(st.daily-mins)+' دقيقة اليوم')+
+  ' · 🔥 سلسلة الالتزام: '+streak()+' يوم</div>'+
+  '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><span style="align-self:center;font-weight:700">هدفي اليومي:</span>'+
+  [30,45,50,60,90].map(function(m){
+   return '<button type="button" data-daily="'+m+'" style="border:2px solid '+(st.daily===m?'#0a7d5c':'#cfdde5')+';background:'+(st.daily===m?'#0a7d5c':'#fff')+';color:'+(st.daily===m?'#fff':'#14202b')+';border-radius:99px;padding:7px 14px;font-weight:800;cursor:pointer;font-family:inherit">'+m+' د</button>';
+  }).join('')+'</div></div>'+
+  '<h3 style="margin:16px 0 8px">مستواك الحالي: '+cur+' — '+NAMES[cur]+'</h3>'+
+  '<p style="color:#33505f;line-height:1.8;margin:0 0 12px">بمعدل '+st.daily+' دقيقة يومياً (6 أيام بالأسبوع) تقدير إكمال هذا المستوى: حوالي <b>'+weeksLeft(cur,st.daily)+' أسبوع</b>. '+
+  'هذا تقدير صادق مبني على ساعات التعلم الموجّه، ويقصر كلما زاد كلامك واستماعك خارج الدروس.</p>';
+ LEVELS.forEach(function(lv){
+  var s=levelStats(lv);
+  html+='<div style="margin:12px 0"><div style="display:flex;justify-content:space-between;font-weight:700">'+
+   '<span>'+lv+' — '+NAMES[lv]+'</span><span>'+s.done+'/'+s.total+' درساً · '+s.pct+'٪</span></div>'+
+   '<div style="margin:6px 0">'+bar(s.pct,lv===cur?'#0a7d5c':'#7fb8a4')+'</div>'+
+   '<div style="color:#5a6b78;font-size:14px">ساعات المستوى تقريباً '+levelHours(lv)+' ساعة (تراكمي حتى '+lv+': '+HOURS[lv]+' ساعة)</div></div>';
+ });
+ html+='<p style="color:#5a6b78;line-height:1.8;margin-top:16px">توقّع صادق: عند B1 تتكلم في مواقف يومية بثقة، والطلاقة المريحة تبدأ من B2. '+
+  '45–60 دقيقة يومياً بانتظام أفضل من ساعات طويلة مرة بالأسبوع.</p>';
+ card.innerHTML=html;
+ card.querySelector('#edPlanClose').onclick=function(){var ov=document.getElementById('edPlanOv');if(ov)ov.remove();};
+ card.querySelectorAll('[data-daily]').forEach(function(b){
+  b.onclick=function(){st.daily=Number(b.dataset.daily);persist();openPlan();refreshCard();};
+ });
+}
+function refreshCard(){
+ var st=state();if(!st)return;
+ var host=document.getElementById('page')||document.body;
+ var old=document.getElementById('edPlanHome');
+ try{if(typeof R!=='undefined'&&R.view!=='index'){if(old)old.remove();return;}}catch(e){}
+ var mins=Math.floor(st.minutes[today()]||0);
+ var cur=currentLevel();
+ var el=old||document.createElement('button');
+ el.id='edPlanHome';el.type='button';
+ el.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:10px;width:calc(100% - 32px);margin:14px 16px;padding:14px 16px;border-radius:18px;background:#eef4ff;border:2px solid #c9dcf5;color:#14202b;cursor:pointer;text-align:right;font-family:inherit';
+ el.innerHTML='<span><span style="display:block;font-size:18px;font-weight:800">📅 خطة دراستي</span>'+
+  '<span style="display:block;color:#33505f;font-size:15px;margin-top:2px">اليوم '+mins+'/'+st.daily+' دقيقة · '+cur+' باقي ~'+weeksLeft(cur,st.daily)+' أسبوع · 🔥 '+streak()+'</span></span>'+
+  '<span style="background:#2456a6;color:#fff;border-radius:99px;padding:8px 16px;font-weight:800;white-space:nowrap">افتح ←</span>';
+ if(!old){
+  var srs=document.getElementById('edSrsHome');
+  if(srs&&srs.parentNode)srs.parentNode.insertBefore(el,srs.nextSibling);
+  else{
+   var anchor=host.querySelector('h1,h2');
+   if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(el,anchor.nextSibling);
+   else host.insertBefore(el,host.firstChild);
+  }
+ }
+ el.onclick=openPlan;
+}
+setInterval(function(){try{refreshCard();}catch(e){}},2500);
+setTimeout(function(){try{refreshCard();}catch(e){}},900);
+window.__edPlan={open:openPlan,state:state,HOURS:HOURS,levelStats:levelStats,weeksLeft:weeksLeft,streak:streak,currentLevel:currentLevel};
+})();
+</script>`;
+  if(!html.includes('english-diploma-study-plan')){
+    html=html.replace('</body>',block+'\n</body>');
+  }
+})();
+
+
 fs.writeFileSync(file, html, 'utf8');
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
