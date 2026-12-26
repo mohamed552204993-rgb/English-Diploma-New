@@ -3218,5 +3218,452 @@ setInterval(tick,1200);
   }
 })();
 
+/* Speaking production in every core lesson (2026-12-26): shadowing +
+   free spoken answer as the last step of all 167 core lessons. */
+(function(){
+  var block = String.raw`<script id="english-diploma-speaking-production">
+/* ===== Speaking production in every core lesson (2026-12-26) =====
+   Last step of all 167 core lessons (free, core is free): 1) shadowing a
+   dialogue line from the lesson itself, 2) answering a question aloud in
+   the student's own words. Recording + playback via MediaRecorder,
+   transcript via SpeechRecognition (existing mic infrastructure),
+   free local feedback always, AI-tutor feedback labelled Pro (server
+   enforces it; 403/401/429 fall back honestly to the local check).
+   No energy deduction (result is skipped:true, like a skipped speak
+   exercise), not in exams/placement/review pools, completion saved in
+   S.speakProd (synced with progress). */
+(function(){
+'use strict';
+if(window.__edSpeakProd)return;
+function esc(s){return String(s==null?'':s).replace(/[&<>\"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function wordsOf(t){return String(t||'').toLowerCase().replace(/[^a-z0-9'\s]/g,' ').split(/\s+/).filter(Boolean);}
+function hash(s){var n=0;for(var i=0;i<String(s).length;i++)n=(n*31+String(s).charCodeAt(i))>>>0;return n;}
+function stripHtml(html){
+ return String(html||'')
+  .replace(/<\/(p|tr|li|h[1-6]|div)>/gi,'\n').replace(/<br\s*\/?>/gi,'\n')
+  .replace(/<\/t[dh]>/gi,' ')
+  .replace(/<[^>]+>/g,'')
+  .replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&amp;/g,'&')
+  .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/[«»]/g,'')
+  .replace(/[ \t]+/g,' ');
+}
+var SPEAKERS={A:1,B:1,Buyer:1,Seller:1,Teacher:1,Student:1,Doctor:1,Patient:1,Waiter:1,Customer:1,Clerk:1,Officer:1,Manager:1,Interviewer:1,Speaker:1,Man:1,Woman:1,Boy:1,Girl:1,Mother:1,Father:1,Friend:1};
+function dialogueLines(L){
+ var text='';
+ try{(L.steps||[]).forEach(function(st){text+='\n'+stripHtml(st.b);});}catch(e){}
+ text+='\n'+stripHtml(L.tip||'');
+ var out=[],seen={},m,re=/(?:^|\n)\s*([A-Z][A-Za-z]{0,14}):\s*([^\n]+)/g;
+ while((m=re.exec(text))){
+  var sp=m[1],line=m[2].trim().replace(/\s+/g,' ');
+  if(!SPEAKERS[sp])continue;
+  if(/[\u0600-\u06FF]/.test(line))continue;
+  var w=wordsOf(line);
+  if(w.length<3||w.length>20)continue;
+  if(seen[line])continue;seen[line]=1;
+  out.push({sp:sp,text:line,q:/\?\s*$/.test(line)});
+ }
+ return out;
+}
+var TEMPLATES={
+ A1:['What can you say about {en}? Use "{w1}" and "{w2}" in your answer.',
+     'Talk about yourself and {en}. Say two or three short sentences and use "{w1}".',
+     'Answer aloud: how do you use {en} in your day? Use "{w1}" and "{w2}".',
+     'Tell me about {en} in your own words. Start with "I" and use "{w1}".'],
+ A2:['Talk about {en}: what happened, and what will you do next? Use "{w1}" and "{w2}".',
+     'Describe a real situation with {en}. Speak for about thirty seconds and use "{w1}".',
+     'Answer aloud: what is your experience with {en}? Give one example and use "{w1}" and "{w2}".',
+     'Tell a short story about {en}. Use past and future forms, and the word "{w1}".'],
+ B1:['Give your opinion about {en} and explain your reasons. Use "{w1}" and "{w2}".',
+     'Describe a problem connected with {en} and say how you would solve it. Use "{w1}".',
+     'Answer aloud: how has {en} changed your life or your town? Use "{w1}" and "{w2}".',
+     'Talk about {en} for about a minute: one advantage, one disadvantage, and your conclusion. Use "{w1}".'],
+ B2:['Discuss {en}: present two sides of the argument and defend your position. Use "{w1}" and "{w2}".',
+     'Answer aloud: what are the long-term effects of {en}? Give evidence from real life and use "{w1}".',
+     'Imagine you must persuade a friend about {en}. Speak for about a minute and use "{w1}" and "{w2}".',
+     'Compare how {en} works today with how it worked in the past. Use "{w1}" in your answer.'],
+ C1:['Critically evaluate {en}: what are its strengths, limits, and hidden assumptions? Use "{w1}" and "{w2}".',
+     'Answer aloud: to what extent is {en} a matter of choice rather than circumstance? Use "{w1}".',
+     'Present a nuanced argument about {en}, acknowledging the strongest counter-argument. Use "{w1}" and "{w2}".',
+     'Discuss how {en} might develop over the next decade and what could go wrong. Use "{w1}".'],
+ C2:['Interrogate the idea behind {en}: defend a precise thesis and rebut the obvious objection. Use "{w1}" and "{w2}".',
+     'Answer aloud: what would a sceptic say about {en}, and how would you respond? Use "{w1}".',
+     'Analyse {en} from two different perspectives and judge which is more convincing. Use "{w1}" and "{w2}".',
+     'Make the strongest possible case about {en}, then qualify it honestly. Use "{w1}" in your answer.']
+};
+function promptFor(L){
+ var vocab=(L.vocab||[]).filter(function(v){return v&&v.en;});
+ var w1=vocab.length?String(vocab[0].en):'English';
+ var w2=vocab.length>2?String(vocab[2].en):w1;
+ var lines=dialogueLines(L);
+ var shadow=null,question=null,source='vocab';
+ var answers=lines.filter(function(l){return !l.q;});
+ if(answers.length){
+  answers.sort(function(a,b){
+   var sa=(a.sp==='B'?0:2)+Math.abs(wordsOf(a.text).length-9)/10;
+   var sb=(b.sp==='B'?0:2)+Math.abs(wordsOf(b.text).length-9)/10;
+   return sa-sb;
+  });
+  shadow=answers[0];source='dialogue';
+  var idx=lines.indexOf(shadow);
+  for(var i=idx-1;i>=0;i--){if(lines[i].q&&lines[i].sp!==shadow.sp){question=lines[i].text;break;}}
+  if(!question){var qs=lines.filter(function(l){return l.q;});if(qs.length)question=qs[0].text;}
+ }
+ var shadowText=shadow?shadow.text:'';
+ if(!shadowText){
+  var cands=vocab.map(function(v,i){return{v:v,i:i};}).filter(function(x){
+   var n=wordsOf(x.v.ex).length;return n>=4&&n<=16;});
+  var pick=null;
+  if(cands.length){
+   var pref=cands.filter(function(x){return x.i!==1&&x.i!==3;});
+   var pool=pref.length?pref:cands;
+   pick=pool[hash(L.id)%pool.length];
+  }
+  shadowText=pick?String(pick.v.ex):('I can talk about '+(L.en||'English')+'.');
+ }
+ if(!question){
+  var tpl=(TEMPLATES[L.level]||TEMPLATES.B1)[hash(L.id)%4];
+  question=tpl.replace('{en}',String(L.en||'this topic')).replace('{w1}',w1).replace('{w2}',w2);
+ }else{
+  var qparts=question.match(/[^.!?]+[.!?]+/g)||[question];
+  var qlast=qparts.filter(function(x){return /\?\s*$/.test(x);}).pop();
+  if(qlast&&wordsOf(qlast).length>=3)question=qlast;
+  question=question+' Answer in your own words, and try to use "'+w1+'" and "'+w2+'".';
+ }
+ return {shadow:shadowText,question:question,words:[w1,w2],source:source,level:L.level||'A1'};
+}
+function similarity(target,heard){
+ var tw=wordsOf(target),hw=wordsOf(heard),pool=hw.slice(),hit=0,missing=[];
+ tw.forEach(function(w){var i=pool.indexOf(w);if(i>=0){pool.splice(i,1);hit++;}else missing.push(w);});
+ return {ratio:tw.length?hit/tw.length:0,missing:missing};
+}
+var GRAMMAR=[
+ [/\bi (goes|does|has|is|was)\b/,'مع I لا نضيف s للفعل: I go / I do / I have.'],
+ [/\b(he|she|it) (go|do|have|play|work|live)\b/,'مع he/she/it نضيف s للفعل في المضارع البسيط.'],
+ [/\bdid (went|came|saw|took|ate|gave)\b/,'بعد did نستخدم الفعل الأصلي: did go، لا did went.'],
+ [/\bmore (better|easier|faster|bigger)\b/,'لا تجمع more مع صيغة المقارنة: better وحدها تكفي.'],
+ [/\bcan to\b|\bmust to\b|\bwill to\b/,'بعد can / must / will يأتي الفعل الأصلي بلا to.'],
+ [/\bi am agree\b/,'الصواب: I agree بلا am.'],
+ [/\b(peoples|childs|informations|advices)\b/,'هذه الكلمة لا تُجمع بـ s بهذه الصورة.'],
+ [/\b(\w+) \1\b/,'كلمة مكررة مرتين متتاليتين؛ احذف واحدة.'],
+ [/\ba ([aeiou]\w+)/,'قبل صوت متحرك نستخدم an لا a.']
+];
+function localAnswerCheck(heard,targetWords,level){
+ var w=wordsOf(heard),notes=[];
+ var min={A1:6,A2:10,B1:16,B2:22,C1:28,C2:32}[level]||12;
+ var used=targetWords.filter(function(t){
+  var tw=wordsOf(t);return tw.length&&tw.every(function(x){return w.indexOf(x)>=0;});
+ });
+ if(w.length<min)notes.push('إجابتك قصيرة ('+w.length+' كلمة). حاول الوصول إلى '+min+' كلمة على الأقل في مستواك.');
+ else notes.push('طول إجابتك مناسب لمستواك ('+w.length+' كلمة) ✅');
+ if(used.length)notes.push('استخدمت كلمة الدرس: '+used.join('، ')+' ✅');
+ var missing=targetWords.filter(function(t){return used.indexOf(t)<0;});
+ if(missing.length)notes.push('لم تستخدم: '+missing.join('، ')+' — جرّب إدخالها في إجابتك.');
+ var low=' '+String(heard||'').toLowerCase()+' ';
+ var grammarHits=0;
+ GRAMMAR.forEach(function(g){if(g[0].test(low)){notes.push(g[1]);grammarHits++;}});
+ var score=Math.min(70,Math.round(70*w.length/min))+
+  Math.round(30*(targetWords.length?used.length/targetWords.length:1));
+ score=Math.max(0,Math.min(100,score-grammarHits*10));
+ return {score:score,notes:notes,wordCount:w.length,used:used};
+}
+function saved(){try{if(typeof S!=='undefined'){S.speakProd=S.speakProd||{};return S.speakProd;}}catch(e){}return {};}
+function persist(){try{if(typeof save==='function')save();}catch(e){}}
+var MINSEC={shadow:20,answer:45};
+function renderProd(ex,host,prev,cb){
+ host.innerHTML='';
+ var L=null;try{L=byId[ex.lid];}catch(e){}
+ var pr=ex.prompt||promptFor(L||{id:ex.lid,en:'',level:'A1',vocab:[]});
+ var prevRec=saved()[ex.lid]||null;
+ var parts={
+  shadow:{heard:(prevRec&&prevRec.heardShadow)||'',recorded:!!(prevRec&&prevRec.done),score:(prevRec&&prevRec.shadowScore!=null)?prevRec.shadowScore:null},
+  answer:{heard:(prevRec&&prevRec.heardAnswer)||'',recorded:!!(prevRec&&prevRec.done),score:(prevRec&&prevRec.answerScore!=null)?prevRec.answerScore:null}
+ };
+ var wrap=document.createElement('div');
+ wrap.innerHTML=
+  '<style>.edsp-card{border:1px solid var(--line,#ddd);border-radius:16px;padding:14px;margin:12px 0;background:var(--paper,#fff)}'+
+  '.edsp-en{font-size:1.15rem;line-height:1.8;text-align:left}.edsp-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}'+
+  '.edsp-fb{margin-top:10px;line-height:1.9}.edsp-rec.on{background:#dc2626!important;color:#fff!important}</style>'+
+  '<h2>🎙️ تحدّث بصوتك</h2>'+
+  '<p class="note">خطوة إنتاج حر في كل درس أساسي (مجانية): ظلّل جملة من حوار الدرس، ثم أجب عن سؤال بكلماتك أنت. '+
+  'التقييم المحلي يعتمد على الكلمات التي يتعرف عليها الجهاز، وليس تحليلاً صوتياً دقيقاً للنطق.</p>'+
+  (prevRec&&prevRec.done?'<p class="note">✅ أنجزت هذه المهمة من قبل ('+esc(prevRec.score)+'٪). يمكنك إعادة المحاولة لتحسين نتيجتك.</p>':'')+
+  '<div class="edsp-card"><h3>١) الظلال — كرّر جملة الحوار</h3>'+
+  '<p class="note">استمع ثم سجّل نفسك وأنت تكررها بنفس الإيقاع.</p>'+
+  '<p class="en edsp-en" dir="ltr">'+esc(pr.shadow)+'</p>'+
+  '<div class="edsp-row"><button type="button" class="btn ghost" data-sp="listen-shadow">🔊 استمع</button>'+
+  '<button type="button" class="btn ghost" data-sp="slow-shadow">🐢 ببطء</button>'+
+  '<button type="button" class="btn edsp-rec" data-sp="rec-shadow">🎙️ سجّل صوتك</button></div>'+
+  '<audio data-sp="audio-shadow" controls style="width:100%;margin-top:10px" hidden></audio>'+
+  '<div class="edsp-fb" data-sp="fb-shadow" role="status"></div></div>'+
+  '<div class="edsp-card"><h3>٢) أجب بصوتك — بكلماتك أنت</h3>'+
+  '<p class="en edsp-en" dir="ltr">'+esc(pr.question)+'</p>'+
+  '<div class="edsp-row"><button type="button" class="btn ghost" data-sp="listen-answer">🔊 استمع للسؤال</button>'+
+  '<button type="button" class="btn edsp-rec" data-sp="rec-answer">🎙️ سجّل إجابتك</button></div>'+
+  '<audio data-sp="audio-answer" controls style="width:100%;margin-top:10px" hidden></audio>'+
+  '<div class="edsp-fb" data-sp="fb-answer" role="status"></div></div>'+
+  '<div class="edsp-card"><h3>ملاحظات على إجابتك</h3>'+
+  '<p class="note">الفحص المحلي المجاني يظهر فوق بعد التسجيل. ملاحظات المدرس الذكي على النطق والقواعد ميزة احترافية ⭐.</p>'+
+  '<div class="edsp-row"><button type="button" class="btn" data-sp="ai">🤖 ملاحظات المدرس الذكي ⭐ احترافي</button>'+
+  '<button type="button" class="btn ghost" data-sp="skip">لا أستطيع التحدث الآن</button></div>'+
+  '<div class="edsp-fb" data-sp="fb-ai" role="status"></div>'+
+  '<div class="edsp-fb" data-sp="fb-done" role="status"></div></div>';
+ host.appendChild(wrap);
+ function el(n){return wrap.querySelector('[data-sp="'+n+'"]');}
+ function say(t,slow){try{if(typeof speak==='function')speak(t,!!slow);}catch(e){}}
+ el('listen-shadow').onclick=function(){say(pr.shadow,false);};
+ el('slow-shadow').onclick=function(){say(pr.shadow,true);};
+ el('listen-answer').onclick=function(){say(pr.question,false);};
+ function showPartFeedback(kind){
+  var p=parts[kind],fb=el('fb-'+kind);
+  if(kind==='shadow'){
+   if(p.heard){
+    var sim=similarity(pr.shadow,p.heard);
+    p.score=Math.round(sim.ratio*100);
+    fb.innerHTML='سمعتك تقول: <span class="en" dir="ltr">'+esc(p.heard)+'</span><br>'+
+     '<b>مطابقة الظلال: '+p.score+'٪</b>'+
+     (sim.missing.length?'<br>كلمات لم أتعرف عليها: <span class="en" dir="ltr">'+esc(sim.missing.join(', '))+'</span> — استمع ببطء وكرّرها.':' — أحسنت، كل الكلمات واضحة ✅');
+   }else if(p.recorded){
+    p.score=50;
+    fb.innerHTML='سجّلت صوتك ✅ استمع لتسجيلك وقارنه بالنموذج. التعرف على الكلام غير متاح هنا، فهذا تقييم ذاتي وليس قياساً للنطق.';
+   }
+  }else{
+   if(p.heard){
+    var chk=localAnswerCheck(p.heard,pr.words,pr.level);
+    p.score=chk.score;
+    fb.innerHTML='سمعتك تقول: <span class="en" dir="ltr">'+esc(p.heard)+'</span><br>'+
+     '<b>فحص محلي مجاني: '+chk.score+'٪</b><ul style="margin:6px 0;padding-inline-start:20px">'+
+     chk.notes.map(function(n){return '<li>'+esc(n)+'</li>';}).join('')+'</ul>';
+   }else if(p.recorded){
+    p.score=50;
+    fb.innerHTML='سجّلت إجابتك ✅ استمع لها وقارنها بالسؤال. التعرف على الكلام غير متاح هنا، فالفحص المحلي للنص غير ممكن على هذا الجهاز.';
+   }
+  }
+ }
+ function attempted(kind){return !!(parts[kind].heard||parts[kind].recorded);}
+ function finishIfDone(){
+  if(!attempted('shadow')||!attempted('answer'))return;
+  if(parts.shadow.score==null)showPartFeedback('shadow');
+  if(parts.answer.score==null)showPartFeedback('answer');
+  var total=Math.round(((parts.shadow.score||0)+(parts.answer.score||0))/2);
+  var store=saved(),first=!store[ex.lid]||!store[ex.lid].done;
+  store[ex.lid]={done:true,at:Date.now(),score:total,
+   shadowScore:parts.shadow.score,answerScore:parts.answer.score,
+   heardShadow:parts.shadow.heard.slice(0,400),heardAnswer:parts.answer.heard.slice(0,600),
+   shadow:pr.shadow,question:pr.question};
+  persist();
+  if(first){try{if(typeof addXP==='function')addXP(5);}catch(e){}}
+  el('fb-done').innerHTML='<b>'+(total>=50?'✅ أحسنت! أكملت مهمة التحدث':'✅ أكملت مهمة التحدث')+
+   ' — نتيجتك '+total+'٪</b>'+(first?' (+5 XP)':'')+
+   '<br>يمكنك إعادة أي جزء لتحسين نتيجتك، أو اضغط «التالي» في الأسفل.';
+  if(cb)cb({ok:total>=50,skipped:true,produce:true,heard:parts.answer.heard,score:total});
+ }
+ var active={};
+ function record(kind){
+  var btn=el('rec-'+kind),fb=el('fb-'+kind);
+  if(active[kind]){active[kind].stop();return;}
+  var Rec=null;try{Rec=window.SpeechRecognition||window.webkitSpeechRecognition;}catch(e){}
+  var canRec=!!(window.MediaRecorder&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
+  if(!Rec&&!canRec){
+   fb.innerHTML='هذا الجهاز لا يدعم التسجيل ولا التعرف على الكلام. جرّب Chrome على Android أو Safari على iPhone، أو اضغط «لا أستطيع التحدث الآن».';
+   return;
+  }
+  var state={chunks:[],stream:null,mr:null,sr:null,final:'',stopped:false,timer:0};
+  active[kind]=state;
+  function cleanup(){
+   clearTimeout(state.timer);
+   try{if(state.stream)state.stream.getTracks().forEach(function(t){t.stop();});}catch(e){}
+   btn.classList.remove('on');
+   btn.textContent=kind==='shadow'?'🎙️ سجّل صوتك من جديد':'🎙️ سجّل إجابتك من جديد';
+   delete active[kind];
+  }
+  state.stop=function(){
+   if(state.stopped)return;state.stopped=true;
+   try{if(state.sr)state.sr.stop();}catch(e){}
+   try{if(state.mr&&state.mr.state==='recording')state.mr.stop();else finish();}catch(e){finish();}
+  };
+  var finished=false;
+  function finish(){
+   if(finished)return;finished=true;
+   cleanup();
+   if(state.chunks.length){
+    var au=el('audio-'+kind);
+    try{
+     if(au.dataset.url)URL.revokeObjectURL(au.dataset.url);
+     var url=URL.createObjectURL(new Blob(state.chunks,{type:(state.mr&&state.mr.mimeType)||'audio/webm'}));
+     au.dataset.url=url;au.src=url;au.hidden=false;
+    }catch(e){}
+    parts[kind].recorded=true;
+   }
+   if(state.final){parts[kind].heard=state.final.trim();parts[kind].recorded=true;}
+   if(!attempted(kind)){
+    fb.innerHTML='لم يصلني صوت واضح. اقترب من الميكروفون وأعد المحاولة.';
+    return;
+   }
+   showPartFeedback(kind);
+   finishIfDone();
+  }
+  state.finish=finish;
+  (async function(){
+   try{if(typeof micEnsure==='function'&&!(await micEnsure())){
+    fb.textContent=(typeof micMsg==='function'&&typeof micCode==='function')?micMsg(micCode()):'تعذّر فتح الميكروفون. اسمح بالإذن وحاول مجدداً.';
+    cleanup();return;
+   }}catch(e){}
+   btn.classList.add('on');btn.textContent='⏹️ إيقاف التسجيل';
+   fb.textContent='🎙️ تحدّث الآن… اضغط إيقاف عند الانتهاء.';
+   if(canRec){
+    try{
+     state.stream=await navigator.mediaDevices.getUserMedia({audio:true});
+     state.mr=new MediaRecorder(state.stream);
+     state.mr.ondataavailable=function(ev){if(ev.data&&ev.data.size)state.chunks.push(ev.data);};
+     state.mr.onstop=function(){finish();};
+     state.mr.start();
+    }catch(e){state.mr=null;}
+   }
+   if(Rec){
+    try{
+     var sr=new Rec();state.sr=sr;
+     sr.lang=(typeof S!=='undefined'&&S.accent==='UK')?'en-GB':'en-US';
+     sr.interimResults=true;sr.continuous=true;sr.maxAlternatives=3;
+     sr.onresult=function(ev){
+      var interim='';
+      for(var i=ev.resultIndex;i<ev.results.length;i++){
+       var r0=ev.results[i];
+       if(r0.isFinal){
+        var alts=[];for(var j=0;j<r0.length;j++)alts.push(r0[j].transcript);
+        if(kind==='shadow'&&alts.length>1){
+         alts.sort(function(a,b){return similarity(pr.shadow,b).ratio-similarity(pr.shadow,a).ratio;});
+        }
+        state.final+=(state.final?' ':'')+(alts[0]||'');
+       }else interim+=r0[0].transcript;
+      }
+      if(interim)fb.innerHTML='🎙️ <span class="en" dir="ltr">'+esc(interim)+'</span>';
+     };
+     sr.onerror=function(ev){
+      if(ev.error==='not-allowed'||ev.error==='service-not-allowed'){
+       fb.textContent='التعرف على الكلام غير مسموح هنا؛ سيبقى تسجيل صوتك للاستماع والمقارنة الذاتية.';
+      }
+     };
+     sr.onend=function(){if(state.stopped&&!state.mr)finish();};
+     sr.start();
+    }catch(e){state.sr=null;}
+   }
+   if(!state.mr&&!state.sr){
+    fb.textContent='تعذّر بدء التسجيل على هذا الجهاز. أعد المحاولة.';
+    cleanup();return;
+   }
+   state.timer=setTimeout(function(){state.stop();},MINSEC[kind]*1000);
+  })();
+ }
+ el('rec-shadow').onclick=function(){record('shadow');};
+ el('rec-answer').onclick=function(){record('answer');};
+ el('skip').onclick=function(){
+  var store=saved();
+  if(!store[ex.lid]||!store[ex.lid].done){store[ex.lid]={done:false,skipped:true,at:Date.now()};persist();}
+  el('fb-done').innerHTML='تم التخطي. لا بأس — مهمة التحدث تبقى في نهاية الدرس متى أردت المحاولة.';
+  if(cb)cb({ok:false,skipped:true,produce:true,skippedTask:true,heard:''});
+ };
+ el('ai').onclick=async function(){
+  var out=el('fb-ai'),btn=el('ai');
+  if(!parts.answer.heard&&!parts.shadow.heard){
+   out.innerHTML='سجّل إجابتك أولاً حتى يتعرف الجهاز على كلامك، ثم اطلب ملاحظات المدرس الذكي.';
+   return;
+  }
+  btn.disabled=true;out.textContent='جارٍ طلب ملاحظات المدرس الذكي…';
+  function fallback(reason){
+   out.innerHTML='<b>ملاحظات المدرس الذكي ⭐ احترافي:</b> '+esc(reason)+
+    '<br>الفحص المحلي المجاني فوق يبقى متاحاً لك دائماً في الدروس الأساسية.';
+  }
+  var sess=null;try{sess=JSON.parse(localStorage.getItem('dipl-en-sess'));}catch(e){}
+  var cfg=window.SUPABASE_CONFIG;
+  if(!sess||!sess.access_token||!cfg||!cfg.url){
+   fallback('سجّل الدخول بحساب احترافي ليحلّل المدرس الذكي إجابتك.');
+   btn.disabled=false;return;
+  }
+  try{
+   var prompt='أنت مدرس إنجليزية. طالب مستواه '+pr.level+' في درس «'+((L&&L.en)||'')+'» قام بمهمة تحدث.'+
+    '\nجملة الظلال المطلوبة: '+pr.shadow+
+    '\nما تعرف عليه الجهاز من ترديده: '+(parts.shadow.heard||'(غير متاح)')+
+    '\nسؤال الإجابة الحرة: '+pr.question+
+    '\nما تعرف عليه الجهاز من إجابته: '+(parts.answer.heard||'(غير متاح)')+
+    '\nملاحظة: التحليل مبني على النص المتعرف عليه، لا على الصوت نفسه؛ اذكر ذلك باختصار.'+
+    '\nاكتب بالعربية بهذا الترتيب فقط:\nالنتيجة: رقم/100'+
+    '\nالنطق: الكلمات التي لم تُتعرف أو نُطقت غالباً بصورة غير واضحة، وكيف تتحسن'+
+    '\nالقواعد: قائمة مرقمة بأخطاء إجابته وتصحيحها وشرح قصير'+
+    '\nإجابة أفضل: مثال طبيعي أجمل للإجابة عن السؤال'+
+    '\nتشجيع: جملة واحدة';
+   var r=await fetch(cfg.url.replace(/\/$/,'')+'/functions/v1/ai-tutor',{method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+sess.access_token,'apikey':cfg.key},
+    body:JSON.stringify({messages:[{role:'user',content:prompt}],level:pr.level,scenario:'speaking_check',mode:'check',ui_lang:'ar'})});
+   if(!r.ok)throw {code:r.status};
+   var j=await r.json();
+   var reply=String(j.reply||'').trim();
+   if(!reply)throw {code:0};
+   out.innerHTML='<b>🤖 ملاحظات المدرس الذكي</b><div style="white-space:pre-wrap">'+esc(reply)+'</div>';
+  }catch(e){
+   var c=e&&e.code;
+   fallback(c===403?'هذه الملاحظات للمشتركين الاحترافيين، وحسابك الحالي مجاني.':
+    c===429?'وصلت إلى حد المدرس الذكي اليومي، عُد غداً.':
+    c===401?'انتهت جلستك، سجّل الدخول من جديد.':
+    'تعذّر الوصول إلى المدرس الذكي الآن، تأكد من اتصالك.');
+  }
+  btn.disabled=false;
+ };
+ if(prevRec&&prevRec.done){showPartFeedback('shadow');showPartFeedback('answer');}
+ else if(prev&&prev.skippedTask){el('fb-done').innerHTML='سبق أن تخطيت هذه المهمة. يمكنك المحاولة الآن متى شئت.';}
+}
+/* ---- wiring: last exercise of every core lesson, excluded from exams ---- */
+try{
+ if(typeof lessonExercises==='function'&&!lessonExercises.__edSpeakProd){
+  var _le=lessonExercises;
+  var wrappedLE=function(L){
+   var a=_le(L);
+   if(L&&L.id&&!a.some(function(x){return x&&x.produce;})){
+    var pr=promptFor(L);
+    a.push({t:'speak',produce:true,lid:L.id,s:pr.shadow,q:pr.question,prompt:pr,
+     why:'مهمة تحدث: ظلال جملة الحوار ثم إجابة حرة بصوتك.'});
+   }
+   return a;
+  };
+  wrappedLE.__edSpeakProd=true;
+  lessonExercises=wrappedLE;
+ }
+}catch(e){}
+try{
+ if(typeof pool==='function'&&!pool.__edSpeakProd){
+  var _pool=pool;
+  var wrappedPool=function(lessons){
+   return _pool(lessons).filter(function(x){return !(x&&x.produce);});
+  };
+  wrappedPool.__edSpeakProd=true;
+  pool=wrappedPool;
+ }
+}catch(e){}
+try{
+ if(typeof exStage==='function'&&!exStage.__edSpeakProd){
+  var _stage=exStage;
+  var wrappedStage=function(x){return x&&x.produce?'تحدّث بصوتك 🎙️':_stage(x);};
+  wrappedStage.__edSpeakProd=true;
+  exStage=wrappedStage;
+ }
+}catch(e){}
+try{
+ if(typeof renderEx==='function'&&!renderEx.__edSpeakProd){
+  var _rx=renderEx;
+  var wrappedRX=function(ex,host,prev,cb){
+   if(ex&&ex.produce)return renderProd(ex,host,prev,cb);
+   return _rx(ex,host,prev,cb);
+  };
+  wrappedRX.__edSpeakProd=true;
+  renderEx=wrappedRX;
+ }
+}catch(e){}
+window.__edSpeakProd={promptFor:promptFor,similarity:similarity,localAnswerCheck:localAnswerCheck,renderProd:renderProd};
+})();
+</script>`;
+  if(!html.includes('english-diploma-speaking-production')){
+    html=html.replace('</body>',block+'\n</body>');
+  }
+})();
+
 fs.writeFileSync(file, html, 'utf8');
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
