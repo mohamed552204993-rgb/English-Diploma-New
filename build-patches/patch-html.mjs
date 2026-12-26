@@ -127,15 +127,24 @@ function edPlayOnlineChunk(text,lang,rate,token,voice){
     const limit=setTimeout(()=>done(false),Math.max(15000,text.length*220/Math.max(rate||.85,.4)));
     audio.__edStop=()=>done(false);
     audio.preload='auto';
-    audio.playbackRate=playbackRate;
-    try{audio.preservesPitch=true;}catch(e){}
+    /* Android WebView can reset playbackRate when src loads / play()
+       starts, which made slow (🐢) sound identical to normal. Re-apply
+       on every lifecycle event and after play() resolves. */
+    const applyRate=()=>{try{audio.defaultPlaybackRate=playbackRate;}catch(e){}try{audio.playbackRate=playbackRate;}catch(e){}try{audio.preservesPitch=true;}catch(e){}};
+    applyRate();
+    audio.addEventListener('loadedmetadata',applyRate);
+    audio.addEventListener('canplay',applyRate);
+    audio.addEventListener('playing',applyRate);
     audio.onerror=()=>done(false);
     audio.onended=()=>done(true);
     CUR=audio;
     audio.src=objectUrl;
+    applyRate();
     try{
       const p=audio.play();
-      if(p&&typeof p.catch==='function')p.catch(()=>done(false));
+      if(p&&typeof p.then==='function')p.then(applyRate).catch(()=>done(false));
+      else if(p&&typeof p.catch==='function')p.catch(()=>done(false));
+      applyRate();
     }catch(e){done(false);}
   });
 }
@@ -4176,7 +4185,29 @@ function openReviewHub(){
   };
  });
 }
+function killLegacyReviewBanners(){
+ /* Mohammed 2026-12-27: home must show ONE compact مراجعاتي card only.
+    Remove any legacy cumulative-review banner paragraphs/buttons (pre-hub
+    builds / cached DOM) wherever they appear on home. */
+ try{
+  var nodes=document.querySelectorAll('#page p,#page button,#page div');
+  nodes.forEach(function(n){
+   if(n.id==='edSrsHome'||n.closest('#edSrsOv'))return;
+   var t=(n.textContent||'').trim();
+   if(/وقت المراجعة التراكمية/.test(t)&&t.length<220){n.remove();return;}
+   if(n.tagName==='BUTTON'&&/مراجعة تراكمية/.test(t)&&/\d+\s*[–-]\s*\d+/.test(t)&&!n.hasAttribute('data-cum'))n.remove();
+  });
+  /* dedupe: never more than one home card */
+  var brand=document.querySelector('.edr-brand');
+  if(brand){var bb=brand.querySelector('b'),bs=brand.querySelector('small');
+   if(bb&&bb.textContent!=='Diploma English')bb.textContent='Diploma English';
+   if(bs&&bs.textContent!=='منصة ديبلوما لتعليم الإنجليزية')bs.textContent='منصة ديبلوما لتعليم الإنجليزية';}
+  var cards=document.querySelectorAll('#edSrsHome');
+  for(var i=1;i<cards.length;i++)cards[i].remove();
+ }catch(e){}
+}
 function refreshCard(){
+ killLegacyReviewBanners();
  var host=document.getElementById('page')||document.body;
  var old=document.getElementById('edSrsHome');
  var due=dueCards().length,blocks=cumBlocks();
@@ -5293,7 +5324,11 @@ function createPlayer(cfg){
   P.state='loading';setBtns();
   fetchSeg(i).then(function(url){
    if(gen!==P.gen)return;
-   var a=new Audio();a.preload='auto';a.src=url;
+   var a=new Audio();a.preload='auto';
+   var __rate=(typeof S!=='undefined'&&S.slow)?(.65/.9):1;
+   var __applyRate=function(){try{a.defaultPlaybackRate=__rate;}catch(e){}try{a.playbackRate=__rate;}catch(e){}try{a.preservesPitch=true;}catch(e){}};
+   __applyRate();a.addEventListener('loadedmetadata',__applyRate);a.addEventListener('canplay',__applyRate);a.addEventListener('playing',__applyRate);
+   a.src=url;__applyRate();
    P.audio=a;P.seg=i;P.word=-1;P.state='playing';P.starts=startsFor(segs[i],a);
    try{CUR=a;}catch(e){}
    a.__edStop=function(){if(P.audio===a&&!P.starting)P.stop();};
@@ -5315,7 +5350,7 @@ function createPlayer(cfg){
     if(gen===P.gen){P.stop();try{if(typeof edVoiceToast==='function')edVoiceToast();}catch(e){}}
    };
    setBtns();
-   var p=a.play();if(p&&p.catch)p.catch(function(){if(gen===P.gen)P.stop();});
+   var p=a.play();__applyRate();if(p&&p.then)p.then(__applyRate).catch(function(){if(gen===P.gen)P.stop();});else if(p&&p.catch)p.catch(function(){if(gen===P.gen)P.stop();});
    cancelAnimationFrame(P.raf);P.raf=requestAnimationFrame(tick);
    if(i+1<segs.length)fetchSeg(i+1).catch(function(){});
   }).catch(function(){
