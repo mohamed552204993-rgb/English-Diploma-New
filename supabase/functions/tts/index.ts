@@ -1,11 +1,14 @@
 // English Diploma TTS.
 //
-// Primary: Amazon Polly Neural (Joanna female / Matthew male,
-// us-east-1, SigV4-signed with AWS_ACCESS_KEY_ID /
-// AWS_SECRET_ACCESS_KEY secrets) for English. Polly Generative
-// (Ruth female / Stephen male) is opt-in only, via
-// voice=female2|male2 or engine=generative, until Mohammed
-// approves it as the default. Arabic and any
+// Primary: Amazon Polly Generative (Ruth female / Stephen male,
+// approved by Mohammed 2026-12-26 as the main voices), us-east-1,
+// SigV4-signed with AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
+// secrets, for English. Age voices (Polly Neural): child-female
+// Ivy, child-male Justin, youth-female Kimberly, youth-male Kevin,
+// elder-female Joanna and elder-male Matthew (slower, lower pitch
+// via SSML prosody). voice=neural-female|neural-male keeps the old
+// Joanna/Matthew pair reachable; female2/male2 alias the mains.
+// Arabic and any
 // Polly failure fall through to Gemini TTS (gemini-3.8-flash-tts, then the flash-lite TTS
 // model) using the existing AI_API_KEY secret shared with ai-tutor.
 // This needs no Google Cloud billing account and no new key: the same
@@ -240,8 +243,29 @@ async function geminiTts(
   return null;
 }
 
-const POLLY_VOICES = { female: "Joanna", male: "Matthew" };
-const POLLY_GENERATIVE_VOICES = { female: "Ruth", male: "Stephen" };
+type PollyVoice = {
+  voice: string;
+  engine: "neural" | "generative";
+  pitch?: string;
+  rateMul?: number;
+};
+// Voice parameter -> Polly voice. Mains are Generative (Ruth /
+// Stephen); age voices are Neural, the only Polly engine with
+// child voices. Elders reuse Joanna/Matthew slowed and lowered.
+const POLLY_VOICE_MAP: Record<string, PollyVoice> = {
+  "female": { voice: "Ruth", engine: "generative" },
+  "male": { voice: "Stephen", engine: "generative" },
+  "female2": { voice: "Ruth", engine: "generative" },
+  "male2": { voice: "Stephen", engine: "generative" },
+  "neural-female": { voice: "Joanna", engine: "neural" },
+  "neural-male": { voice: "Matthew", engine: "neural" },
+  "child-female": { voice: "Ivy", engine: "neural" },
+  "child-male": { voice: "Justin", engine: "neural" },
+  "youth-female": { voice: "Kimberly", engine: "neural" },
+  "youth-male": { voice: "Kevin", engine: "neural" },
+  "elder-female": { voice: "Joanna", engine: "neural", pitch: "-8%", rateMul: 0.92 },
+  "elder-male": { voice: "Matthew", engine: "neural", pitch: "-12%", rateMul: 0.9 },
+};
 const POLLY_REGION = "us-east-1";
 
 function hex(bytes: Uint8Array): string {
@@ -264,15 +288,14 @@ async function pollyTts(
   secretKey: string,
   text: string,
   rate: number,
-  voiceKind: "female" | "male",
-  engine: "neural" | "generative" = "neural",
+  spec: PollyVoice,
   plainText = false,
 ): Promise<{ bytes: Uint8Array; mime: string; voice: string } | null> {
-  const voice = engine === "generative"
-    ? POLLY_GENERATIVE_VOICES[voiceKind]
-    : POLLY_VOICES[voiceKind];
-  const pct = Math.round(rate * 100);
-  const ssml = `<speak><prosody rate="${pct}%">${xmlEscape(text)}</prosody></speak>`;
+  const voice = spec.voice;
+  const engine = spec.engine;
+  const pct = Math.round(rate * (spec.rateMul ?? 1) * 100);
+  const pitch = spec.pitch ? ` pitch="${spec.pitch}"` : "";
+  const ssml = `<speak><prosody rate="${pct}%"${pitch}>${xmlEscape(text)}</prosody></speak>`;
   const body = JSON.stringify({
     Engine: engine,
     LanguageCode: "en-US",
@@ -315,7 +338,7 @@ async function pollyTts(
       // Generative SSML support is partial; retry once as plain
       // text (rate then has no effect) before giving up to Gemini.
       if (engine === "generative" && !plainText) {
-        return pollyTts(accessKey, secretKey, text, rate, voiceKind, engine, true);
+        return pollyTts(accessKey, secretKey, text, rate, spec, true);
       }
       return null;
     }
@@ -337,12 +360,20 @@ Deno.serve(async (req) => {
   const lang = u.searchParams.get("lang") || "en-US";
   const rate = Math.min(1.5, Math.max(0.3, parseFloat(u.searchParams.get("rate") || "0.85") || 0.85));
   const voiceParam = u.searchParams.get("voice") || "female";
-  const voiceKind = voiceParam.startsWith("male") ? "male" : "female";
-  const pollyEngine: "neural" | "generative" =
-    voiceParam === "female2" || voiceParam === "male2" ||
-      u.searchParams.get("engine") === "generative"
-      ? "generative"
-      : "neural";
+  // Fallback engines only know female/male; "female" contains
+  // "male", so test it first.
+  const voiceKind: "female" | "male" = voiceParam.includes("female")
+    ? "female"
+    : voiceParam.includes("male")
+    ? "male"
+    : "female";
+  let pollySpec: PollyVoice = POLLY_VOICE_MAP[voiceParam] ??
+    POLLY_VOICE_MAP[voiceKind];
+  // engine=neural|generative still honoured for the main pair.
+  const engineParam = u.searchParams.get("engine");
+  if ((voiceParam === "female" || voiceParam === "male") && engineParam === "neural") {
+    pollySpec = POLLY_VOICE_MAP["neural-" + voiceKind];
+  }
   if (!text || text.length > 200) return new Response("invalid_text", { status: 400, headers: cors });
   if (!LANGS.has(lang)) return new Response("invalid_lang", { status: 400, headers: cors });
 
@@ -352,22 +383,25 @@ Deno.serve(async (req) => {
   const geminiKey = (Deno.env.get("AI_API_KEY") || "").trim();
   const cloudKey = (Deno.env.get("GOOGLE_TTS_API_KEY") || "").trim();
   const intended = pollyReady
-    ? (pollyEngine === "generative" ? "polly-generative" : "polly")
+    ? (pollySpec.engine === "generative" ? "polly-generative" : "polly")
     : geminiKey ? "gemini" : cloudKey ? "natural" : "translate";
-  const voiceName = intended === "polly"
-    ? POLLY_VOICES[voiceKind]
-    : intended === "polly-generative"
-    ? POLLY_GENERATIVE_VOICES[voiceKind]
+  const voiceName = pollyReady
+    ? pollySpec.voice
     : intended === "gemini"
     ? GEMINI_VOICES[voiceKind]
     : CLOUD_VOICES[lang][voiceKind];
-  const etag = await etagFor(["v4", intended, lang, voiceName, String(rate), text]);
+  // v5: main voices changed to Ruth/Stephen; elder pitch/rate are
+  // part of the audio identity, so they join the ETag too.
+  const etag = await etagFor([
+    "v5", intended, lang, voiceName, pollySpec.pitch ?? "",
+    String(rate), text,
+  ]);
   if (req.headers.get("if-none-match") === etag) {
     return new Response(null, { status: 304, headers: { ...cors, "Cache-Control": CACHE, ETag: etag } });
   }
 
   if (pollyReady) {
-    const got = await pollyTts(awsKey, awsSecret, text, rate, voiceKind, pollyEngine);
+    const got = await pollyTts(awsKey, awsSecret, text, rate, pollySpec);
     if (got) return audioResponse(got.bytes, got.mime, etag, intended, got.voice, CACHE);
   }
 
@@ -375,7 +409,7 @@ Deno.serve(async (req) => {
     const got = await geminiTts(geminiKey, text, lang, rate, voiceKind);
     if (got) {
       const gEtag = intended === "gemini" ? etag
-        : await etagFor(["v4", "gemini", lang, got.voice, String(rate), text]);
+        : await etagFor(["v5", "gemini", lang, got.voice, String(rate), text]);
       return audioResponse(got.bytes, got.mime, gEtag, "gemini", got.voice,
         intended === "gemini" ? CACHE : FALLBACK_CACHE);
     }
@@ -402,7 +436,7 @@ Deno.serve(async (req) => {
         if (j && typeof j.audioContent === "string" && j.audioContent.length > 100) {
           const cloudEtag = intended === "natural"
             ? etag
-            : await etagFor(["v4", "natural", lang, voice[voiceKind], String(rate), text]);
+            : await etagFor(["v5", "natural", lang, voice[voiceKind], String(rate), text]);
           return audioResponse(
             base64ToBytes(j.audioContent),
             "audio/mpeg",
@@ -426,7 +460,7 @@ Deno.serve(async (req) => {
     if (!r.ok || !r.body) return new Response("tts_upstream_" + r.status, { status: 502, headers: cors });
     const fallbackEtag = intended === "translate"
       ? etag
-      : await etagFor(["v4", "translate", lang, voiceName, String(rate), text]);
+      : await etagFor(["v5", "translate", lang, voiceName, String(rate), text]);
     return new Response(r.body, {
       headers: {
         ...cors,
