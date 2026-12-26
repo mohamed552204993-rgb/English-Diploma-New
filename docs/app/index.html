@@ -12497,7 +12497,13 @@ function previewCert(lv,canvas,cert){
     certPdf(canvas).then(function(b){certDownload(b,'English-Diploma-'+lv+'-'+(String(S.certName||'student').trim().replace(/[^A-Za-z0-9؀-ۿ]+/g,'-').replace(/^-+|-+$/g,'')||'student')+'.pdf');});});
   ov.querySelector('#edCertShare').addEventListener('click',function(){
     canvas.toBlob(function(b){certShareFile(b,'English-Diploma-'+lv+'-certificate.png');},'image/png');});
-  var waBtn=ov.querySelector('#edCertWhats');\n  if(waBtn)waBtn.addEventListener('click',function(){\n    certPdf(canvas).then(function(b){\n      var fn='English-Diploma-'+lv+'-'+(String(S.certName||'student').trim().replace(/[^A-Za-z0-9\\u0600-\\u06FF]+/g,'-').replace(/^-+|-+$/g,'')||'student')+'.pdf';\n      certShareFile(b,fn);\n    }).catch(function(e){try{toast(T('تعذّر إنشاء الشهادة: ','Could not create certificate: ')+((e&&e.message)||e));}catch(_){}});});\n  var arBtn=ov.querySelector('#edCertAr'),showingAr=false;
+  var waBtn=ov.querySelector('#edCertWhats');
+  if(waBtn)waBtn.addEventListener('click',function(){
+    certPdf(canvas).then(function(b){
+      var fn='English-Diploma-'+lv+'-'+(String(S.certName||'student').trim().replace(/[^A-Za-z0-9\u0600-\u06FF]+/g,'-').replace(/^-+|-+$/g,'')||'student')+'.pdf';
+      certShareFile(b,fn);
+    }).catch(function(e){try{toast(T('تعذّر إنشاء الشهادة: ','Could not create certificate: ')+((e&&e.message)||e));}catch(_){}});});
+  var arBtn=ov.querySelector('#edCertAr'),showingAr=false;
   arBtn.addEventListener('click',function(){
     if(!cert)return;showingAr=!showingAr;
     draw(lv,cert,showingAr?'ar':'en').then(function(cv2){
