@@ -3681,12 +3681,24 @@ function renderProd(ex,host,prev,cb){
     var au=el('audio-'+kind);
     try{
      if(au.dataset.url)URL.revokeObjectURL(au.dataset.url);
-     var url=URL.createObjectURL(new Blob(state.chunks,{type:(state.mr&&state.mr.mimeType)||'audio/webm'}));
+     var recBlob=new Blob(state.chunks,{type:(state.mr&&state.mr.mimeType)||'audio/webm'});
+     var url=URL.createObjectURL(recBlob);
      au.dataset.url=url;au.src=url;au.hidden=false;
+     /* Keep the blob on-device only; publishing is an explicit student
+        tap handled by english-diploma-voice-share, never automatic. */
+     window.__edLastRec=window.__edLastRec||{};
+     window.__edLastRec[kind]={blob:recBlob,mime:(state.mr&&state.mr.mimeType)||'audio/webm',
+      at:Date.now(),lessonId:ex.lid,level:pr.level,
+      lessonTitle:(L&&(L.ar||L.en))||'',prompt:kind==='shadow'?pr.shadow:pr.question,
+      durationSec:state.recStart?Math.max(1,Math.round((Date.now()-state.recStart)/1000)):null,
+      transcript:'',published:false};
     }catch(e){}
     parts[kind].recorded=true;
    }
    if(state.final){parts[kind].heard=state.final.trim();parts[kind].recorded=true;}
+   try{if(window.__edLastRec&&window.__edLastRec[kind])
+     window.__edLastRec[kind].transcript=parts[kind].heard||'';
+    document.dispatchEvent(new CustomEvent('ed-recording-ready',{detail:{kind:kind}}));}catch(e){}
    if(!attempted(kind)){
     fb.innerHTML='لم يصلني صوت واضح. اقترب من الميكروفون وأعد المحاولة.';
     return;
@@ -3730,7 +3742,7 @@ function renderProd(ex,host,prev,cb){
      state.mr=new MediaRecorder(state.stream);
      state.mr.ondataavailable=function(ev){if(ev.data&&ev.data.size)state.chunks.push(ev.data);};
      state.mr.onstop=function(){state.mrPending=false;maybeFinish();};
-     state.mrPending=true;
+     state.mrPending=true;state.recStart=Date.now();
      state.mr.start();
     }catch(e){state.mr=null;state.mrPending=false;}
    }
@@ -5410,6 +5422,369 @@ window.__edSyncAll={data:ED_SYNC_ALL,key:key,timings:timings,
     html=html.replace(/<script id="english-diploma-sync-all">[\s\S]*?<\/script>/, ()=>block);
   }else{
     html=html.replace('</body>', ()=>block+'\n</body>');
+  }
+})();
+
+
+/* Student voice sharing (أصوات الطلاب, approved 2026-12-27): optional
+   publish from speaking tasks, feed in Practice, voice/text replies,
+   delete own, report, admin delete/restore, 30-day retention server-side
+   (supabase/migrations/20261227_student_voices.sql). */
+(function(){
+  var block = String.raw`<script id="english-diploma-voice-share">
+/* ===== Student voice sharing: أصوات الطلاب (2026-12-27) =====
+   Optional publish only: a recording stays private on the student's
+   device unless they explicitly tap «انشر صوتي للطلاب». Published
+   posts appear in أصوات الطلاب (Practice card), where signed-in
+   students listen and reply with a voice recording or a written
+   correction. Owner can delete; anyone can report (3 reports hide
+   the post); the admin can delete/restore. Posts and replies are
+   auto-deleted after 30 days (server retention). Audio is stored in
+   the private student-voices bucket and played via signed URLs. */
+(function(){
+'use strict';
+if(window.__edVoiceShare)return;
+var BUCKET='student-voices';
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function cfg(){return window.SUPABASE_CONFIG||{};}
+function sess(){try{var s=JSON.parse(localStorage.getItem('dipl-en-sess'));return s&&s.access_token?s:null;}catch(e){return null;}}
+function uid(){try{var s=sess();if(!s)return null;var p=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+ while(p.length%4)p+='=';return JSON.parse(decodeURIComponent(escape(atob(p)))).sub||null;}catch(e){return null;}}
+function toast2(t){try{if(typeof toast==='function')toast(t);}catch(e){}}
+async function api(path,opts,retried){
+ var c=cfg(),s=sess();opts=opts||{};
+ if(!c.url||!c.key)return{ok:false,status:0,j:null};
+ var headers={'apikey':c.key,'Authorization':'Bearer '+(s?s.access_token:c.key)};
+ if(opts.json)headers['Content-Type']='application/json';
+ if(opts.contentType)headers['Content-Type']=opts.contentType;
+ try{
+  var r=await fetch(c.url.replace(/\/$/,'')+path,{method:opts.method||'GET',headers:headers,
+   body:opts.json?JSON.stringify(opts.json):opts.body});
+  if(r.status===401&&!retried&&s&&s.refresh_token){
+   var rr=await fetch(c.url.replace(/\/$/,'')+'/auth/v1/token?grant_type=refresh_token',
+    {method:'POST',headers:{'Content-Type':'application/json','apikey':c.key},
+     body:JSON.stringify({refresh_token:s.refresh_token})});
+   if(rr.ok){var jj=await rr.json();
+    if(jj.access_token){try{localStorage.setItem('dipl-en-sess',JSON.stringify(
+      {access_token:jj.access_token,refresh_token:jj.refresh_token||s.refresh_token}));}catch(e){}
+     return api(path,opts,true);}}
+  }
+  var j=null;try{j=await r.json();}catch(e){}
+  return{ok:r.ok,status:r.status,j:j};
+ }catch(e){return{ok:false,status:0,j:null};}
+}
+function rpc(fn,body){return api('/rest/v1/rpc/'+fn,{method:'POST',json:body||{}});}
+function errText(r){
+ var m=(r&&r.j&&(r.j.message||r.j.error))||'';
+ if(/login_required/.test(m)||r.status===401)return'سجّل الدخول أولاً، فأصوات الطلاب للطلاب المسجلين.';
+ if(/daily_limit/.test(m))return'وصلت إلى حد اليوم. عُد غداً للنشر من جديد.';
+ if(/not_found/.test(m))return'هذا التسجيل لم يعد موجوداً.';
+ if(/forbidden/.test(m))return'ليس لديك صلاحية لهذا الإجراء.';
+ if(r.status===404)return'ميزة أصوات الطلاب تُفعَّل على الخادم الآن، جرّب بعد قليل.';
+ return'تعذّر إتمام الطلب الآن، تأكد من اتصالك وحاول مجدداً.';
+}
+function extOf(mime){
+ mime=String(mime||'');
+ if(/mp4|m4a|aac/.test(mime))return'm4a';
+ if(/mpeg|mp3/.test(mime))return'mp3';
+ if(/ogg/.test(mime))return'ogg';
+ if(/wav/.test(mime))return'wav';
+ return'webm';
+}
+async function uploadAudio(blob,mime){
+ var u=uid();if(!u)return{ok:false,status:401,j:{message:'login_required'}};
+ var name=(window.crypto&&crypto.randomUUID)?crypto.randomUUID()
+   :(Date.now()+'-'+Math.random().toString(36).slice(2,10));
+ var path=u+'/'+name+'.'+extOf(mime||blob.type);
+ var r=await api('/storage/v1/object/'+BUCKET+'/'+path,
+   {method:'POST',body:blob,contentType:(mime||blob.type||'audio/webm').split(';')[0]});
+ return{ok:r.ok,status:r.status,j:r.j,path:path};
+}
+async function signedUrl(path){
+ var r=await api('/storage/v1/object/sign/'+BUCKET+'/'+path,
+   {method:'POST',json:{expiresIn:3600}});
+ if(r.ok&&r.j&&(r.j.signedURL||r.j.signedUrl)){
+  var u=r.j.signedURL||r.j.signedUrl;
+  return u.indexOf('http')===0?u:cfg().url.replace(/\/$/,'')+'/storage/v1'+u;
+ }
+ return null;
+}
+async function deleteFiles(paths){
+ for(var i=0;i<(paths||[]).length;i++){
+  try{await api('/storage/v1/object/'+BUCKET+'/'+paths[i],{method:'DELETE'});}catch(e){}
+ }
+}
+function fmtDate(iso){
+ try{var d=new Date(iso);return d.toLocaleDateString('ar-EG',{day:'numeric',month:'short'})+
+  ' · '+d.toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'});}catch(e){return'';}
+}
+/* ---------- publish from the speaking task (explicit tap only) ---------- */
+async function publishRecording(kind,btn,statusEl){
+ var rec=(window.__edLastRec||{})[kind];
+ if(!rec||!rec.blob){statusEl.textContent='سجّل صوتك أولاً، ثم انشره إن أردت.';return;}
+ if(!sess()){statusEl.textContent='سجّل الدخول أولاً حتى تنشر صوتك للطلاب. تسجيلك يبقى خاصاً على جهازك.';return;}
+ if(!window.confirm('تنشر هذا التسجيل في «أصوات الطلاب»؟\nسيسمعه الطلاب المسجلون ويستطيعون الرد عليك وتصحيحك. تقدر تحذفه أي وقت، ويُحذف تلقائياً بعد 30 يوماً.'))return;
+ btn.disabled=true;statusEl.textContent='جارٍ نشر تسجيلك…';
+ var up=await uploadAudio(rec.blob,rec.mime);
+ if(!up.ok){btn.disabled=false;statusEl.textContent=errText(up);return;}
+ var r=await rpc('ed_voice_publish',{p_audio_path:up.path,p_level:rec.level||'A1',
+  p_lesson_id:rec.lessonId||null,p_lesson_title:rec.lessonTitle||null,p_kind:kind,
+  p_prompt:rec.prompt||null,p_transcript:rec.transcript||null,
+  p_duration_sec:rec.durationSec||null});
+ if(!r.ok){await deleteFiles([up.path]);btn.disabled=false;statusEl.textContent=errText(r);return;}
+ rec.published=true;
+ statusEl.innerHTML='✅ نُشر صوتك في «أصوات الطلاب». '+
+  '<button type="button" class="btn ghost" data-vs-open>افتح أصوات الطلاب 🎧</button>';
+ var ob=statusEl.querySelector('[data-vs-open]');
+ if(ob)ob.onclick=function(){openFeed();};
+ btn.textContent='✅ تم النشر';
+}
+function injectPublishCard(){
+ var recs=window.__edLastRec||{};
+ ['shadow','answer'].forEach(function(kind){
+  var rec=recs[kind];if(!rec||!rec.blob||rec.published)return;
+  var audio=document.querySelector('audio[data-sp="audio-'+kind+'"]');
+  if(!audio)return;
+  var card=audio.closest('.edsp-card');if(!card)return;
+  if(card.querySelector('[data-vs-publish="'+kind+'"]'))return;
+  var box=document.createElement('div');
+  box.style.cssText='margin-top:12px;border-top:1px dashed var(--line,#ddd);padding-top:10px';
+  box.innerHTML='<b>📣 شارك صوتك مع الطلاب؟ (اختياري)</b>'+
+   '<p class="note" style="margin:6px 0">تسجيلك خاص على جهازك ولا يراه أحد. إذا ضغطت النشر، '+
+   'سيسمعه الطلاب المسجلون في «أصوات الطلاب» ويردون عليك بصوت أو كتابة ويصححون لك. '+
+   'تقدر تحذفه أي وقت، ويُحذف تلقائياً بعد 30 يوماً.</p>'+
+   '<button type="button" class="btn" data-vs-publish="'+kind+'">📣 انشر صوتي للطلاب</button>'+
+   '<div class="edsp-fb" data-vs-status="'+kind+'" role="status"></div>';
+  card.appendChild(box);
+  var btn=box.querySelector('[data-vs-publish]');
+  btn.onclick=function(){publishRecording(kind,btn,box.querySelector('[data-vs-status]'));};
+ });
+}
+document.addEventListener('ed-recording-ready',function(){setTimeout(injectPublishCard,60);});
+/* ---------- أصوات الطلاب feed ---------- */
+var feedState={level:'',admin:false,isAdmin:false};
+function audioHtml(path){
+ return '<div style="margin-top:8px"><button type="button" class="btn ghost" data-vs-play="'+esc(path)+'">▶️ استمع</button>'+
+  '<audio controls preload="none" style="width:100%;margin-top:8px;display:none"></audio></div>';
+}
+function wireAudio(root){
+ root.querySelectorAll('[data-vs-play]').forEach(function(b){
+  b.onclick=async function(){
+   var au=b.parentNode.querySelector('audio');
+   if(au.src){au.style.display='block';au.play();return;}
+   b.disabled=true;b.textContent='جارٍ التحميل…';
+   var u=await signedUrl(b.getAttribute('data-vs-play'));
+   b.disabled=false;
+   if(!u){b.textContent='▶️ استمع';toast2('تعذّر تحميل الصوت الآن');return;}
+   au.src=u;au.style.display='block';b.textContent='▶️ استمع';au.play();
+  };
+ });
+}
+function postHtml(p){
+ var kindAr=p.kind==='shadow'?'ظلال جملة الحوار':'إجابة بصوته';
+ var h='<div class="card" data-vs-post="'+esc(p.id)+'" style="margin:0 0 12px;line-height:1.8">'+
+  '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>🎙️ '+esc(p.display_name||'طالب')+'</b>'+
+  '<span style="background:#eef2ff;border-radius:999px;padding:2px 10px;font-size:.85rem">'+esc(p.level||'')+'</span>'+
+  '<span style="opacity:.75;font-size:.9rem">'+esc(kindAr)+'</span>'+
+  (p.mine?'<span style="color:#047857;font-size:.9rem">تسجيلك</span>':'')+
+  (p.status==='hidden'?'<span style="color:#b91c1c;font-size:.9rem">مخفي</span>':'')+
+  (p.report_count?'<span style="color:#b45309;font-size:.9rem">بلاغات: '+p.report_count+'</span>':'')+
+  '<span style="margin-inline-start:auto;opacity:.65;font-size:.85rem">'+esc(fmtDate(p.created_at))+'</span></div>';
+ if(p.lesson_title)h+='<div style="opacity:.85">الدرس: '+esc(p.lesson_title)+'</div>';
+ if(p.prompt)h+='<div dir="ltr" style="text-align:left;font-style:italic">'+esc(p.prompt)+'</div>';
+ h+=audioHtml(p.audio_path);
+ if(p.transcript)h+='<div dir="ltr" style="text-align:left;opacity:.85">“'+esc(p.transcript)+'”</div>';
+ h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'+
+  '<button type="button" class="btn ghost" data-vs-replies="'+esc(p.id)+'">💬 الردود والتصحيح ('+(p.reply_count||0)+')</button>';
+ if(p.mine||feedState.isAdmin)
+  h+='<button type="button" class="btn ghost" data-vs-del="'+esc(p.id)+'">🗑️ حذف</button>';
+ if(!p.mine)
+  h+='<button type="button" class="btn ghost" data-vs-report="'+esc(p.id)+'">🚩 إبلاغ</button>';
+ if(feedState.isAdmin&&p.status==='hidden')
+  h+='<button type="button" class="btn ghost" data-vs-restore="'+esc(p.id)+'">↩️ إعادة نشر</button>';
+ if(feedState.isAdmin&&p.status!=='hidden'&&p.report_count)
+  h+='<button type="button" class="btn ghost" data-vs-hide="'+esc(p.id)+'">🙈 إخفاء</button>';
+ h+='</div><div data-vs-replybox="'+esc(p.id)+'"></div></div>';
+ return h;
+}
+async function loadReplies(postId,box){
+ box.innerHTML='<p style="opacity:.8">جارٍ تحميل الردود…</p>';
+ var r=await rpc('ed_voice_replies_list',{p_post:postId});
+ if(!r.ok){box.innerHTML='<p>'+esc(errText(r))+'</p>';return;}
+ var rows=Array.isArray(r.j)?r.j:[];
+ var h=rows.length?rows.map(function(x){
+   var t='<div style="border-top:1px solid var(--line,#eee);padding:8px 0;line-height:1.8">'+
+    '<b>'+esc(x.display_name||'طالب')+'</b> <span style="opacity:.65;font-size:.85rem">'+esc(fmtDate(x.created_at))+'</span>';
+   if(x.kind==='voice'&&x.audio_path)t+=audioHtml(x.audio_path);
+   if(x.body)t+='<div>'+esc(x.body)+'</div>';
+   if(x.mine||feedState.isAdmin)
+    t+='<button type="button" class="btn ghost" data-vs-delreply="'+esc(x.id)+'">🗑️ حذف الرد</button>';
+   return t+'</div>';
+  }).join(''):'<p style="opacity:.8">لا ردود بعد — كن أول من يصحح ويساعد 💪</p>';
+ h+='<div style="margin-top:10px;border-top:1px dashed var(--line,#ddd);padding-top:10px">'+
+  '<label><b>صحّح له بكتابة</b></label>'+
+  '<textarea data-vs-text rows="2" style="width:100%;border-radius:12px;padding:10px;font:inherit" '+
+  'placeholder="مثال: نطق كلمة … كان واضحاً، وانتبه لقاعدة …"></textarea>'+
+  '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'+
+  '<button type="button" class="btn" data-vs-sendtext>إرسال التصحيح</button>'+
+  '<button type="button" class="btn ghost" data-vs-rec>🎙️ رد بصوتك</button></div>'+
+  '<div data-vs-replystatus role="status" style="margin-top:6px"></div></div>';
+ box.innerHTML=h;wireAudio(box);
+ var status=box.querySelector('[data-vs-replystatus]');
+ box.querySelector('[data-vs-sendtext]').onclick=async function(){
+  var ta=box.querySelector('[data-vs-text]'),body=ta.value.trim();
+  if(!body){status.textContent='اكتب تصحيحك أولاً.';return;}
+  this.disabled=true;status.textContent='جارٍ الإرسال…';
+  var rr=await rpc('ed_voice_reply',{p_post:postId,p_kind:'text',p_body:body,p_audio_path:null});
+  if(!rr.ok){this.disabled=false;status.textContent=errText(rr);return;}
+  loadReplies(postId,box);refreshFeed(false);
+ };
+ box.querySelectorAll('[data-vs-delreply]').forEach(function(b){
+  b.onclick=async function(){
+   if(!window.confirm('تحذف هذا الرد؟'))return;
+   var rr=await rpc('ed_voice_delete_reply',{p_reply:b.getAttribute('data-vs-delreply')});
+   if(!rr.ok){toast2(errText(rr));return;}
+   await deleteFiles((rr.j&&rr.j.paths)||[]);
+   loadReplies(postId,box);refreshFeed(false);
+  };
+ });
+ var recBtn=box.querySelector('[data-vs-rec]'),mr=null,chunks=[],stream=null,recTimer=0;
+ recBtn.onclick=async function(){
+  if(mr&&mr.state==='recording'){mr.stop();return;}
+  if(!(window.MediaRecorder&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){
+   status.textContent='هذا الجهاز لا يدعم التسجيل. جرّب Chrome على Android.';return;}
+  try{
+   try{if(typeof micEnsure==='function')await micEnsure();}catch(e){}
+   stream=await navigator.mediaDevices.getUserMedia({audio:true});
+   chunks=[];mr=new MediaRecorder(stream);
+   mr.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data);};
+   mr.onstop=async function(){
+    clearTimeout(recTimer);
+    try{stream.getTracks().forEach(function(t){t.stop();});}catch(e){}
+    recBtn.textContent='🎙️ رد بصوتك';
+    if(!chunks.length){status.textContent='لم يصل صوت واضح، أعد المحاولة.';return;}
+    var blob=new Blob(chunks,{type:mr.mimeType||'audio/webm'});
+    if(!window.confirm('تنشر ردك الصوتي على هذا التسجيل؟ سيُحذف تلقائياً بعد 30 يوماً.'))return;
+    status.textContent='جارٍ نشر ردك الصوتي…';
+    var up=await uploadAudio(blob,mr.mimeType);
+    if(!up.ok){status.textContent=errText(up);return;}
+    var rr=await rpc('ed_voice_reply',{p_post:postId,p_kind:'voice',p_body:null,p_audio_path:up.path});
+    if(!rr.ok){await deleteFiles([up.path]);status.textContent=errText(rr);return;}
+    loadReplies(postId,box);refreshFeed(false);
+   };
+   mr.start();recBtn.textContent='⏹️ إيقاف التسجيل';
+   status.textContent='🎙️ تحدّث الآن… (دقيقة كحد أقصى)';
+   recTimer=setTimeout(function(){if(mr&&mr.state==='recording')mr.stop();},60000);
+  }catch(e){status.textContent='تعذّر فتح الميكروفون. اسمح بالإذن وحاول مجدداً.';}
+ };
+}
+var feedOv=null;
+async function refreshFeed(scrollTop){
+ if(!feedOv)return;
+ var list=feedOv.querySelector('#edVsList');if(!list)return;
+ var r=feedState.admin?await rpc('ed_voice_admin_list',{})
+   :await rpc('ed_voice_feed',{p_level:feedState.level||null,p_limit:30});
+ if(!r.ok){list.innerHTML='<div class="card">'+esc(errText(r))+'</div>';return;}
+ var posts=feedState.admin?(Array.isArray(r.j)?r.j:[]):((r.j&&r.j.posts)||[]);
+ if(!feedState.admin)feedState.isAdmin=!!(r.j&&r.j.is_admin);
+ var admBtn=feedOv.querySelector('#edVsAdmin');
+ if(admBtn)admBtn.style.display=feedState.isAdmin?'':'none';
+ list.innerHTML=posts.length?posts.map(postHtml).join('')
+  :'<div class="card" style="line-height:1.9">'+(feedState.admin
+    ?'لا تسجيلات مُبلَّغ عنها أو مخفية. ✅'
+    :'لا تسجيلات منشورة بعد. سجّل صوتك في نهاية أي درس واضغط «انشر صوتي للطلاب» لتكون أول صوت هنا 🎙️')+'</div>';
+ wireAudio(list);
+ list.querySelectorAll('[data-vs-replies]').forEach(function(b){
+  b.onclick=function(){
+   var box=list.querySelector('[data-vs-replybox="'+b.getAttribute('data-vs-replies')+'"]');
+   if(box.innerHTML){box.innerHTML='';return;}
+   loadReplies(b.getAttribute('data-vs-replies'),box);
+  };
+ });
+ list.querySelectorAll('[data-vs-del]').forEach(function(b){
+  b.onclick=async function(){
+   if(!window.confirm('تحذف هذا التسجيل وردوده نهائياً؟'))return;
+   var rr=await rpc('ed_voice_delete_post',{p_post:b.getAttribute('data-vs-del')});
+   if(!rr.ok){toast2(errText(rr));return;}
+   await deleteFiles((rr.j&&rr.j.paths)||[]);
+   toast2('تم حذف التسجيل');refreshFeed(false);
+  };
+ });
+ list.querySelectorAll('[data-vs-report]').forEach(function(b){
+  b.onclick=async function(){
+   var reason=window.prompt('سبب الإبلاغ (اختياري):','');
+   if(reason===null)return;
+   var rr=await rpc('ed_voice_report',{p_post:b.getAttribute('data-vs-report'),p_reason:reason||null});
+   if(!rr.ok){toast2(errText(rr));return;}
+   toast2('وصل بلاغك، شكراً. سيراجعه المشرف.');refreshFeed(false);
+  };
+ });
+ list.querySelectorAll('[data-vs-restore],[data-vs-hide]').forEach(function(b){
+  b.onclick=async function(){
+   var st=b.hasAttribute('data-vs-restore')?'published':'hidden';
+   var id=b.getAttribute('data-vs-restore')||b.getAttribute('data-vs-hide');
+   var rr=await rpc('ed_voice_admin_set_status',{p_post:id,p_status:st});
+   if(!rr.ok){toast2(errText(rr));return;}
+   refreshFeed(false);
+  };
+ });
+ if(scrollTop)feedOv.scrollTop=0;
+}
+function openFeed(){
+ if(!sess()){toast2('سجّل الدخول أولاً، فأصوات الطلاب للطلاب المسجلين.');return;}
+ if(feedOv)feedOv.remove();
+ feedState.admin=false;
+ var ov=document.createElement('div');ov.id='edVsOv';feedOv=ov;
+ ov.style.cssText='position:fixed;inset:0;z-index:9998;background:var(--bg,#f6f7fb);overflow:auto;padding:16px';
+ ov.innerHTML='<div style="max-width:680px;margin:0 auto">'+
+  '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">'+
+  '<button type="button" class="btn ghost" id="edVsBack">← رجوع</button>'+
+  '<h2 style="margin:0">🎧 أصوات الطلاب</h2></div>'+
+  '<p style="line-height:1.9;opacity:.9;margin:4px 0 12px">اسمع تسجيلات زملائك من دروس التحدث، '+
+  'ورد عليهم بصوتك أو بكتابة تصحح لهم. النشر اختياري دائماً، وكل تسجيل ورد يُحذف تلقائياً بعد 30 يوماً.</p>'+
+  '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">'+
+  '<select id="edVsLevel" style="padding:10px;border-radius:12px;font:inherit">'+
+  '<option value="">كل المستويات</option>'+
+  ['A1','A2','B1','B2','C1','C2'].map(function(l){return'<option value="'+l+'">'+l+'</option>';}).join('')+
+  '</select>'+
+  '<button type="button" class="btn ghost" id="edVsRefresh">🔄 تحديث</button>'+
+  '<button type="button" class="btn ghost" id="edVsAdmin" style="display:none">🛡️ المُبلَّغ والمخفي</button></div>'+
+  '<div id="edVsList"><div class="card">جارٍ تحميل أصوات الطلاب…</div></div></div>';
+ document.body.appendChild(ov);
+ ov.querySelector('#edVsBack').onclick=function(){ov.remove();if(feedOv===ov)feedOv=null;};
+ ov.querySelector('#edVsLevel').onchange=function(){
+  feedState.level=this.value;feedState.admin=false;refreshFeed(true);};
+ ov.querySelector('#edVsRefresh').onclick=function(){refreshFeed(true);};
+ ov.querySelector('#edVsAdmin').onclick=function(){
+  feedState.admin=!feedState.admin;
+  this.textContent=feedState.admin?'🎧 كل الأصوات':'🛡️ المُبلَّغ والمخفي';
+  refreshFeed(true);};
+ refreshFeed(true);
+}
+/* ---------- Practice card ---------- */
+function injectCard(){
+ try{
+  if(document.body.getAttribute('data-tab')!=='practice')return;
+  var page=document.getElementById('page');if(!page)return;
+  if(page.querySelector('[data-ed-voice-card]'))return;
+  var grid=page.querySelector('.pgrid');if(!grid||!grid.parentNode)return;
+  var b=document.createElement('button');
+  b.type='button';b.className='card';b.setAttribute('data-ed-voice-card','1');
+  b.setAttribute('style','display:block;width:100%;text-align:right;cursor:pointer;margin:0 0 12px;background:linear-gradient(135deg,#fdf4ff,#ede9fe)');
+  b.innerHTML='<b style="font-size:1.1rem">🎧 أصوات الطلاب</b>'+
+   '<div style="opacity:.85;line-height:1.8;margin-top:4px">اسمع تسجيلات زملائك من دروس التحدث، '+
+   'ورد عليهم بصوتك أو بكتابة تصحح لهم. انشر صوتك من نهاية أي درس إن أردت.</div>';
+  b.onclick=function(){openFeed();};
+  grid.parentNode.insertBefore(b,grid);
+ }catch(e){}
+}
+setInterval(injectCard,900);injectCard();
+window.__edVoiceShare={open:openFeed,publish:publishRecording,injectPublishCard:injectPublishCard};
+})();
+
+</script>`;
+  if(!html.includes('id="english-diploma-voice-share"')){
+    html=html.replace('</body>',block+'\n</body>');
   }
 })();
 
