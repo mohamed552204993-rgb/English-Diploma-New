@@ -1,40 +1,36 @@
-// English Diploma TTS.
+// English Diploma TTS with a permanent server-side audio cache.
 //
-// Primary: Amazon Polly Generative (Ruth female / Stephen male,
-// approved by Mohammed 2026-12-26 as the main voices), us-east-1,
-// SigV4-signed with AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
-// secrets, for English. Age voices (Polly Neural): child-female
-// Ivy, child-male Justin, youth-female Kimberly, youth-male Kevin,
-// elder-female Joanna and elder-male Matthew (plain text only:
-// Polly Neural rejects SSML prosody entirely, rate included, with
-// "Unsupported Neural feature", so no SSML for Neural at all).
-// voice=neural-female|neural-male keeps the old
-// Joanna/Matthew pair reachable; female2/male2 alias the mains.
-// Arabic and any
-// Polly failure fall through to Gemini TTS (gemini-3.8-flash-tts, then the flash-lite TTS
-// model) using the existing AI_API_KEY secret shared with ai-tutor.
-// This needs no Google Cloud billing account and no new key: the same
-// free-tier Gemini key that powers the tutor synthesizes natural
-// voices (Kore female / Charon male) through generateContent.
-// The verbatim transcript stays in the part `text`; accent and pace
-// go in that part's `speech_metadata.style`, never read aloud. The
-// voice is generationConfig.speechConfig.voiceConfig.
-// prebuiltVoiceConfig.voiceName with responseModalities ["AUDIO"]
-// (documented Gemini 3.8 TTS schema). Do NOT use the Interactions
-// annotations shape here: live deploy returned 400 Unknown name
-// "speech_metadata" at 'generation_config' on 2026-12-25.
+// Every phrase is generated ONCE, stored in the public Supabase
+// Storage bucket "tts-audio" (project seerwlfzfbiunhghynch), and
+// then served from storage to every student forever after. The
+// bucket is created automatically on first use via the Storage API
+// with the SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY env vars that
+// Supabase injects into every edge function; no manual setup and
+// no storage policies are needed (service role bypasses RLS for
+// read/write here, public=true makes objects publicly readable).
 //
-// Fallbacks, in order: Google Cloud Text-to-Speech Neural2 when a
-// GOOGLE_TTS_API_KEY secret exists, then the translate_tts proxy
-// (it rejects browser requests carrying our site Referer with 404,
-// verified 2026-12-24; fetching server-side sends no Referer).
-// Nothing breaks if Gemini quota is exhausted: a fallback answers.
+// Storage key: v1/<voice>-<engine>/<sha256(lang|voice|text)>.mp3
+// with the language normalized (en-US/en-GB/en -> "en", so British
+// requests share the same Ruth/Stephen audio; ar/ar-SA -> "ar")
+// and .wav for Arabic. The requested rate is NOT part of the key:
+// audio is always generated at one fixed pace (Generative SSML
+// prosody 90%, Neural plain text, Arabic Gemini fixed style) and
+// the client adjusts playbackRate for slower/faster playback.
 //
-// Caching: the same text+lang+voice+rate always produces the same
-// audio, so natural-voice responses carry a one-year immutable
-// Cache-Control plus a deterministic ETag; each phrase is generated
-// once per browser. Fallback audio is cached only briefly, so a
-// quota-outage voice never blocks the natural voice for a year.
+// English is Amazon Polly ONLY (Generative Ruth/Stephen mains,
+// Neural age voices Ivy/Justin/Kimberly/Kevin/Joanna/Matthew;
+// Neural rejects SSML prosody, so Neural is always plain text).
+// There are deliberately no Gemini/Cloud/translate fallbacks for
+// English any more: a Polly failure returns 502 instead of a
+// different voice that could then be cached permanently.
+// Arabic is Gemini TTS natural voice (Kore female / Charon male)
+// via the AI_API_KEY secret shared with ai-tutor, cached the same
+// way. A Gemini failure also returns 502.
+//
+// Cache hits carry X-TTS-Engine: stored; fresh generations carry
+// polly-generative / polly / gemini. Responses keep the one-year
+// immutable Cache-Control plus a deterministic v7 ETag, so each
+// phrase is also generated at most once per browser.
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
@@ -46,23 +42,8 @@ const GEMINI_MODELS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"];
 // Gemini prebuilt voices are language-independent; accent is guided
 // by the style annotation below.
 const GEMINI_VOICES = { female: "Kore", male: "Charon" };
-// Cloud Neural2 voices, only used when GOOGLE_TTS_API_KEY is set.
-const CLOUD_VOICES: Record<string, { female: string; male: string; code: string }> = {
-  "en-US": { female: "en-US-Neural2-F", male: "en-US-Neural2-D", code: "en-US" },
-  "en": { female: "en-US-Neural2-F", male: "en-US-Neural2-D", code: "en-US" },
-  "en-GB": { female: "en-GB-Neural2-C", male: "en-GB-Neural2-B", code: "en-GB" },
-  "ar": { female: "ar-XA-Wavenet-A", male: "ar-XA-Wavenet-B", code: "ar-XA" },
-  "ar-SA": { female: "ar-XA-Wavenet-A", male: "ar-XA-Wavenet-B", code: "ar-XA" },
-};
 const CACHE = "public, max-age=31536000, immutable";
-const FALLBACK_CACHE = "public, max-age=300";
-
-async function etagFor(parts: string[]): Promise<string> {
-  const data = new TextEncoder().encode(parts.join("|"));
-  const hash = await crypto.subtle.digest("SHA-256", data);
-  const hex = [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  return '"' + hex.slice(0, 32) + '"';
-}
+const BUCKET = "tts-audio";
 
 function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64.replace(/\s+/g, ""));
@@ -93,23 +74,6 @@ function pcmToWav(pcm: Uint8Array, sampleRate: number): Uint8Array {
   v.setUint32(40, pcm.length, true);
   out.set(pcm, 44);
   return out;
-}
-
-function styleFor(lang: string, rate: number): string {
-  const accent = lang === "en-GB"
-    ? "clear British English pronunciation"
-    : lang.startsWith("ar")
-    ? "clear Modern Standard Arabic pronunciation"
-    : "clear American English pronunciation";
-  const pace = rate <= 0.7
-    ? "speaking very slowly and clearly for a language learner, about " +
-      Math.round(rate * 100) + "% of normal pace"
-    : rate < 0.85
-    ? "speaking slowly and clearly for a language learner"
-    : rate > 1.05
-    ? "speaking briskly"
-    : "natural friendly teacher pace";
-  return accent + ", " + pace;
 }
 
 // Pull base64 audio out of either response shape: Interactions API
@@ -158,13 +122,12 @@ function audioResponse(
   etag: string,
   engine: string,
   voice: string,
-  cache: string,
 ): Response {
   return new Response(bytes, {
     headers: {
       ...cors,
       "Content-Type": mime,
-      "Cache-Control": cache,
+      "Cache-Control": CACHE,
       ETag: etag,
       "X-TTS-Engine": engine,
       "X-TTS-Voice": voice,
@@ -172,30 +135,164 @@ function audioResponse(
   });
 }
 
+function hex(bytes: Uint8Array): string {
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function sha256Hex(data: string): Promise<string> {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data))));
+}
+
+// --- Supabase Storage cache -------------------------------------
+type StorageCfg = { url: string; key: string };
+
+function storageCfg(): StorageCfg | null {
+  const url = (Deno.env.get("SUPABASE_URL") || "").trim().replace(/\/+$/, "");
+  const key = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "").trim();
+  if (!url || !key) return null;
+  return { url, key };
+}
+
+function storageHeaders(cfg: StorageCfg): Record<string, string> {
+  return { apikey: cfg.key, Authorization: "Bearer " + cfg.key };
+}
+
+// Ensure the public bucket exists, once per isolate. The promise
+// is cached so concurrent requests share one check; a failure
+// clears the cache so the next request retries. Storage problems
+// never fail the audio itself: generation still serves uncached.
+let bucketReady: Promise<boolean> | null = null;
+function ensureBucket(cfg: StorageCfg): Promise<boolean> {
+  if (!bucketReady) {
+    bucketReady = (async () => {
+      try {
+        const r = await fetch(`${cfg.url}/storage/v1/bucket/${BUCKET}`, {
+          headers: storageHeaders(cfg),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (r.ok) {
+          const bucket = await r.json().catch(() => null) as
+            | { public?: boolean }
+            | null;
+          if (bucket && bucket.public !== true) {
+            // Exists but private: flip it public per design. Reads
+            // below use the service role either way, so a failed
+            // update is logged, not fatal.
+            const up = await fetch(`${cfg.url}/storage/v1/bucket/${BUCKET}`, {
+              method: "PUT",
+              headers: { ...storageHeaders(cfg), "Content-Type": "application/json" },
+              body: JSON.stringify({ public: true }),
+              signal: AbortSignal.timeout(8000),
+            });
+            if (!up.ok) console.error("tts_bucket_public_update_failed", up.status);
+          }
+          return true;
+        }
+        if (r.status !== 404) {
+          console.error("tts_bucket_check_failed", r.status);
+          return false;
+        }
+        const created = await fetch(`${cfg.url}/storage/v1/bucket`, {
+          method: "POST",
+          headers: { ...storageHeaders(cfg), "Content-Type": "application/json" },
+          body: JSON.stringify({ id: BUCKET, name: BUCKET, public: true }),
+          signal: AbortSignal.timeout(8000),
+        });
+        // 409: another isolate created it first; that is success.
+        if (created.ok || created.status === 409) return true;
+        console.error("tts_bucket_create_failed", created.status);
+        return false;
+      } catch (e) {
+        console.error("tts_bucket_ensure_error", String(e).slice(0, 120));
+        return false;
+      }
+    })();
+    bucketReady.then((ok) => {
+      if (!ok) bucketReady = null;
+    });
+  }
+  return bucketReady;
+}
+
+async function storageDownload(cfg: StorageCfg, key: string): Promise<Uint8Array | null> {
+  try {
+    const r = await fetch(`${cfg.url}/storage/v1/object/${BUCKET}/${key}`, {
+      headers: storageHeaders(cfg),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (r.status === 404) return null; // cache miss
+    if (!r.ok) {
+      console.error("tts_storage_download_failed", r.status);
+      return null;
+    }
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    return bytes.length > 100 ? bytes : null;
+  } catch (e) {
+    console.error("tts_storage_download_error", String(e).slice(0, 120));
+    return null;
+  }
+}
+
+async function storageUpload(
+  cfg: StorageCfg,
+  key: string,
+  bytes: Uint8Array,
+  mime: string,
+): Promise<boolean> {
+  try {
+    const r = await fetch(`${cfg.url}/storage/v1/object/${BUCKET}/${key}`, {
+      method: "POST",
+      headers: {
+        ...storageHeaders(cfg),
+        "Content-Type": mime,
+        // Upsert: two concurrent misses for the same phrase both
+        // generate; last write wins with equivalent audio.
+        "x-upsert": "true",
+        "cache-control": "max-age=31536000",
+      },
+      body: bytes,
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) {
+      console.error("tts_storage_upload_failed", r.status);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.error("tts_storage_upload_error", String(e).slice(0, 120));
+    return false;
+  }
+}
+
+// --- Arabic: Gemini natural voice -------------------------------
+// Fixed style at one fixed pace (rate is normalized away; the
+// client adjusts playbackRate). The verbatim transcript stays in
+// the part `text`; accent and pace go in that part's
+// `speech_metadata.style`, never read aloud. The voice is
+// generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.
+// voiceName with responseModalities ["AUDIO"] (documented Gemini
+// 3.8 TTS schema). Do NOT use the Interactions annotations shape
+// here: live deploy returned 400 Unknown name "speech_metadata"
+// at 'generation_config' on 2026-12-25.
+const ARABIC_STYLE =
+  "clear Modern Standard Arabic pronunciation, speaking slowly and clearly for a language learner, natural friendly teacher pace";
+
 async function geminiTts(
   key: string,
   text: string,
-  lang: string,
-  rate: number,
   voiceKind: "female" | "male",
 ): Promise<{ bytes: Uint8Array; mime: string; voice: string } | null> {
   const voice = GEMINI_VOICES[voiceKind];
-  // Documented generateContent schema for gemini-3.8-flash-tts:
-  // only these fields, no Interactions annotations/response_format.
-  // languageCode is BCP-47; Arabic is left to auto-detection plus
-  // the style direction (ar-XA is a Cloud TTS code, not sent here).
-  const speechConfig: Record<string, unknown> = {
-    voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
-  };
-  if (lang === "en-US" || lang === "en") speechConfig.languageCode = "en-US";
-  if (lang === "en-GB") speechConfig.languageCode = "en-GB";
+  // languageCode is left to auto-detection plus the style
+  // direction (ar-XA is a Cloud TTS code, not sent here).
   const payload = JSON.stringify({
     contents: [{
-      parts: [{ text, speech_metadata: { style: styleFor(lang, rate) } }],
+      parts: [{ text, speech_metadata: { style: ARABIC_STYLE } }],
     }],
     generationConfig: {
       responseModalities: ["AUDIO"],
-      speechConfig,
+      speechConfig: {
+        voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+      },
     },
   });
   for (const model of GEMINI_MODELS) {
@@ -211,9 +308,9 @@ async function geminiTts(
         },
       );
       if (!r.ok) {
-        // Quota/model errors: try the next model, then fallbacks.
-        // Log status, model and Google's error message only, never
-        // the key or the text, so schema errors are diagnosable.
+        // Quota/model errors: try the next model. Log status,
+        // model and Google's error message only, never the key
+        // or the text, so schema errors are diagnosable.
         const detail = (await r.text().catch(() => "")).slice(0, 300);
         console.error("gemini_tts_failed", model, r.status, detail);
         continue;
@@ -245,6 +342,7 @@ async function geminiTts(
   return null;
 }
 
+// --- English: Amazon Polly only ---------------------------------
 type PollyVoice = {
   voice: string;
   engine: "neural" | "generative";
@@ -253,7 +351,8 @@ type PollyVoice = {
 // Stephen); age voices are Neural, the only Polly engine with
 // child voices. Elders are plain Joanna/Matthew: Neural rejects
 // SSML prosody (pitch and rate alike), so Neural requests below
-// always send plain text and rate has no effect on them.
+// always send plain text. Aliases sharing a voice+engine share
+// one stored file (female = female2, elder-female = neural-female).
 const POLLY_VOICE_MAP: Record<string, PollyVoice> = {
   "female": { voice: "Ruth", engine: "generative" },
   "male": { voice: "Stephen", engine: "generative" },
@@ -270,12 +369,6 @@ const POLLY_VOICE_MAP: Record<string, PollyVoice> = {
 };
 const POLLY_REGION = "us-east-1";
 
-function hex(bytes: Uint8Array): string {
-  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-async function sha256Hex(data: string): Promise<string> {
-  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data))));
-}
 async function hmac(key: Uint8Array, data: string): Promise<Uint8Array> {
   const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(data)));
@@ -289,18 +382,17 @@ async function pollyTts(
   accessKey: string,
   secretKey: string,
   text: string,
-  rate: number,
   spec: PollyVoice,
   plainText = false,
-): Promise<{ bytes: Uint8Array; mime: string; voice: string } | null> {
+): Promise<{ bytes: Uint8Array; mime: string; voice: string; plainFallback: boolean } | null> {
   const voice = spec.voice;
   const engine = spec.engine;
-  // SSML prosody only for Generative (rate control). Neural
-  // rejects prosody outright ("Unsupported Neural feature"), so
-  // every Neural voice (child/youth/elder/neural pair) is plain.
+  // SSML prosody only for Generative, always at the normalized
+  // 90% pace regardless of the requested rate (the client adjusts
+  // playbackRate). Neural rejects prosody outright ("Unsupported
+  // Neural feature"), so every Neural voice is plain text.
   const useSsml = engine === "generative" && !plainText;
-  const pct = Math.round(rate * 100);
-  const ssml = `<speak><prosody rate="${pct}%">${xmlEscape(text)}</prosody></speak>`;
+  const ssml = `<speak><prosody rate="90%">${xmlEscape(text)}</prosody></speak>`;
   const body = JSON.stringify({
     Engine: engine,
     LanguageCode: "en-US",
@@ -341,38 +433,46 @@ async function pollyTts(
       const detail = (await r.text().catch(() => "")).slice(0, 300);
       console.error("polly_tts_failed", engine, r.status, detail);
       // Generative SSML support is partial; retry once as plain
-      // text (rate then has no effect) before giving up to Gemini.
-      // Neural never sends SSML, so it never reaches this retry.
+      // text before failing. That audio is at natural pace, not
+      // the normalized 90%, so the caller serves it but does NOT
+      // store it (plainFallback), leaving the next request free
+      // to retry SSML instead of caching the wrong pace forever.
       if (useSsml) {
-        return pollyTts(accessKey, secretKey, text, rate, spec, true);
+        return pollyTts(accessKey, secretKey, text, spec, true);
       }
       return null;
     }
     const bytes = new Uint8Array(await r.arrayBuffer());
     if (bytes.length < 100) return null;
-    return { bytes, mime: "audio/mpeg", voice };
+    return { bytes, mime: "audio/mpeg", voice, plainFallback: plainText };
   } catch (e) {
     console.error("polly_tts_error", String(e).slice(0, 120));
     return null;
   }
 }
 
-
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   if (req.method !== "GET") return new Response("method_not_allowed", { status: 405, headers: cors });
   const u = new URL(req.url);
-  const text = (u.searchParams.get("text") || "").trim();
+  const text = (u.searchParams.get("text") || "").trim().replace(/\s+/g, " ");
   const lang = u.searchParams.get("lang") || "en-US";
-  const rate = Math.min(1.5, Math.max(0.3, parseFloat(u.searchParams.get("rate") || "0.85") || 0.85));
+  // `rate` is accepted for client compatibility but normalized
+  // away: stored audio is always at the fixed pace above and the
+  // client adjusts playbackRate.
   const voiceParam = u.searchParams.get("voice") || "female";
-  // Fallback engines only know female/male; "female" contains
-  // "male", so test it first.
+  // "female" contains "male", so test it first.
   const voiceKind: "female" | "male" = voiceParam.includes("female")
     ? "female"
     : voiceParam.includes("male")
     ? "male"
     : "female";
+  if (!text || text.length > 200) return new Response("invalid_text", { status: 400, headers: cors });
+  if (!LANGS.has(lang)) return new Response("invalid_lang", { status: 400, headers: cors });
+
+  const isArabic = lang.startsWith("ar");
+  const normLang = isArabic ? "ar" : "en"; // en-GB shares en audio
+
   let pollySpec: PollyVoice = POLLY_VOICE_MAP[voiceParam] ??
     POLLY_VOICE_MAP[voiceKind];
   // engine=neural|generative still honoured for the main pair.
@@ -380,101 +480,65 @@ Deno.serve(async (req) => {
   if ((voiceParam === "female" || voiceParam === "male") && engineParam === "neural") {
     pollySpec = POLLY_VOICE_MAP["neural-" + voiceKind];
   }
-  if (!text || text.length > 200) return new Response("invalid_text", { status: 400, headers: cors });
-  if (!LANGS.has(lang)) return new Response("invalid_lang", { status: 400, headers: cors });
 
-  const awsKey = (Deno.env.get("AWS_ACCESS_KEY_ID") || "").trim();
-  const awsSecret = (Deno.env.get("AWS_SECRET_ACCESS_KEY") || "").trim();
-  const pollyReady = !!(awsKey && awsSecret && lang.startsWith("en"));
-  const geminiKey = (Deno.env.get("AI_API_KEY") || "").trim();
-  const cloudKey = (Deno.env.get("GOOGLE_TTS_API_KEY") || "").trim();
-  const intended = pollyReady
-    ? (pollySpec.engine === "generative" ? "polly-generative" : "polly")
-    : geminiKey ? "gemini" : cloudKey ? "natural" : "translate";
-  const voiceName = pollyReady
-    ? pollySpec.voice
-    : intended === "gemini"
-    ? GEMINI_VOICES[voiceKind]
-    : CLOUD_VOICES[lang][voiceKind];
-  // v6: Neural voices are plain text (no SSML prosody), so elder
-  // audio identity changed; bump so no stale elder audio is kept.
-  const etag = await etagFor([
-    "v6", intended, lang, voiceName, String(rate), text,
-  ]);
+  const voiceName = isArabic ? GEMINI_VOICES[voiceKind] : pollySpec.voice;
+  const engineKey = isArabic ? "gemini" : pollySpec.engine;
+  const engineLabel = isArabic
+    ? "gemini"
+    : pollySpec.engine === "generative"
+    ? "polly-generative"
+    : "polly";
+  const ext = isArabic ? "wav" : "mp3";
+  const mime = isArabic ? "audio/wav" : "audio/mpeg";
+  const hash = await sha256Hex(`${normLang}|${voiceName}|${text}`);
+  const storageKey = `v1/${voiceName}-${engineKey}/${hash}.${ext}`;
+  // v7: rate-normalized, storage-cached audio identity.
+  const etag = `"v7-${hash.slice(0, 32)}"`;
   if (req.headers.get("if-none-match") === etag) {
     return new Response(null, { status: 304, headers: { ...cors, "Cache-Control": CACHE, ETag: etag } });
   }
 
-  if (pollyReady) {
-    const got = await pollyTts(awsKey, awsSecret, text, rate, pollySpec);
-    if (got) return audioResponse(got.bytes, got.mime, etag, intended, got.voice, CACHE);
-  }
-
-  if (geminiKey) {
-    const got = await geminiTts(geminiKey, text, lang, rate, voiceKind);
-    if (got) {
-      const gEtag = intended === "gemini" ? etag
-        : await etagFor(["v6", "gemini", lang, got.voice, String(rate), text]);
-      return audioResponse(got.bytes, got.mime, gEtag, "gemini", got.voice,
-        intended === "gemini" ? CACHE : FALLBACK_CACHE);
+  // Cache-first: serve stored bytes when present.
+  const cfg = storageCfg();
+  if (cfg) {
+    if (await ensureBucket(cfg)) {
+      const stored = await storageDownload(cfg, storageKey);
+      if (stored) return audioResponse(stored, mime, etag, "stored", voiceName);
     }
+  } else {
+    console.error("tts_storage_not_configured");
   }
 
-  if (cloudKey) {
-    const voice = CLOUD_VOICES[lang];
-    try {
-      const r = await fetch(
-        "https://texttospeech.googleapis.com/v1/text:synthesize?key=" + encodeURIComponent(cloudKey),
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            input: { text },
-            voice: { languageCode: voice.code, name: voice[voiceKind] },
-            audioConfig: { audioEncoding: "MP3", speakingRate: rate },
-          }),
-          signal: AbortSignal.timeout(8000),
-        },
-      );
-      if (r.ok) {
-        const j = await r.json();
-        if (j && typeof j.audioContent === "string" && j.audioContent.length > 100) {
-          const cloudEtag = intended === "natural"
-            ? etag
-            : await etagFor(["v6", "natural", lang, voice[voiceKind], String(rate), text]);
-          return audioResponse(
-            base64ToBytes(j.audioContent),
-            "audio/mpeg",
-            cloudEtag,
-            "natural",
-            voice[voiceKind],
-            intended === "natural" ? CACHE : FALLBACK_CACHE,
-          );
-        }
-      }
-      console.error("cloud_tts_failed", r.status);
-    } catch (e) {
-      console.error("cloud_tts_error", String(e).slice(0, 120));
+  // Miss: generate with the one engine for the language.
+  let got: { bytes: Uint8Array; mime: string; voice: string } | null = null;
+  let storable = true;
+  if (isArabic) {
+    const geminiKey = (Deno.env.get("AI_API_KEY") || "").trim();
+    if (!geminiKey) {
+      return new Response("gemini_not_configured", { status: 502, headers: cors });
     }
+    got = await geminiTts(geminiKey, text, voiceKind);
+    if (!got) return new Response("gemini_tts_failed", { status: 502, headers: cors });
+    // Only WAV belongs under the .wav key; unexpected MP3 is
+    // served once but not stored under a misleading extension.
+    storable = got.mime === "audio/wav";
+  } else {
+    const awsKey = (Deno.env.get("AWS_ACCESS_KEY_ID") || "").trim();
+    const awsSecret = (Deno.env.get("AWS_SECRET_ACCESS_KEY") || "").trim();
+    if (!awsKey || !awsSecret) {
+      return new Response("polly_not_configured", { status: 502, headers: cors });
+    }
+    const polly = await pollyTts(awsKey, awsSecret, text, pollySpec);
+    if (!polly) return new Response("polly_tts_failed", { status: 502, headers: cors });
+    got = polly;
+    storable = !polly.plainFallback;
   }
 
-  const src = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" +
-    encodeURIComponent(lang) + "&q=" + encodeURIComponent(text);
-  try {
-    const r = await fetch(src, { headers: { "User-Agent": "Mozilla/5.0" } });
-    if (!r.ok || !r.body) return new Response("tts_upstream_" + r.status, { status: 502, headers: cors });
-    const fallbackEtag = intended === "translate"
-      ? etag
-      : await etagFor(["v6", "translate", lang, voiceName, String(rate), text]);
-    return new Response(r.body, {
-      headers: {
-        ...cors,
-        "Content-Type": "audio/mpeg",
-        "Cache-Control": intended === "translate" ? CACHE : FALLBACK_CACHE,
-        ETag: fallbackEtag,
-        "X-TTS-Engine": "translate",
-        "X-TTS-Rate": String(rate),
-      },
-    });
-  } catch { return new Response("tts_fetch_failed", { status: 502, headers: cors }); }
+  // Store before serving so a returned response means the phrase
+  // is cached for everyone; an upload failure is logged and the
+  // generated audio is still served.
+  if (cfg && storable) {
+    await storageUpload(cfg, storageKey, got.bytes, got.mime);
+  }
+  return audioResponse(got.bytes, got.mime, etag, engineLabel, got.voice);
 });
