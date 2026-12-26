@@ -16161,7 +16161,127 @@ function legacy(sec){
   for(var i=0;i<items.length;i++)if(items[i].t===titles[sec])return items[i].go();
  }catch(e){}
 }
+
+/* Dictionary = search only (Mohammed 2026-12-26): type an Arabic or
+   English word or sentence, get meaning + example + pronunciation.
+   Lesson/level cards are NOT shown here; CURR_DATA dictionary words
+   stay internal as the local search index (also used by mock exam). */
+function dictNorm(t){return String(t||'').toLowerCase().replace(/[’‘]/g,"'").replace(/[ً-ٰٟ]/g,'').replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').trim();}
+function dictIndex(){
+ var idx=[],seen={};
+ CURR_DATA.forEach(function(l){(l.words||[]).forEach(function(w){
+  if(!w||!w[0]||!w[1])return;var k=dictNorm(w[0]);if(seen[k])return;seen[k]=1;
+  idx.push({en:String(w[0]),ar:String(w[1]),ex:w[2]?String(w[2]):'',syn:w[3]?String(w[3]).replace(/^(synonym|related|antonym):\s*/i,''):'',level:l.level||''});
+ });});
+ try{var ex=window.__edDictExtra||{};Object.keys(ex).forEach(function(k){
+  if(seen[dictNorm(k)])return;seen[dictNorm(k)]=1;
+  idx.push({en:k,ar:String(ex[k]),ex:'',syn:'',level:''});
+ });}catch(e){}
+ return idx;
+}
+function dictLocal(q){
+ var n=dictNorm(q),idx=dictIndex(),exact=[],starts=[],contains=[];
+ idx.forEach(function(w){
+  var en=dictNorm(w.en),ar=dictNorm(w.ar);
+  if(en===n||ar===n)exact.push(w);
+  else if(en.indexOf(n)===0||ar.indexOf(n)===0)starts.push(w);
+  else if(en.indexOf(n)>=0||ar.indexOf(n)>=0)contains.push(w);
+ });
+ return exact.concat(starts).concat(contains).slice(0,8);
+}
+function dictCacheGet(q){try{var c=JSON.parse(localStorage.getItem('ed-dict-search-v1')||'{}');return c[dictNorm(q)]||null;}catch(e){return null;}}
+function dictCacheSet(q,v){try{var c=JSON.parse(localStorage.getItem('ed-dict-search-v1')||'{}');c[dictNorm(q)]=v;localStorage.setItem('ed-dict-search-v1',JSON.stringify(c));}catch(e){}}
+function dictCard(w){
+ var fav=store().fav||[],isFav=fav.indexOf(w.en)>=0;
+ return '<div class="card" style="margin-top:10px">'+
+  '<div style="display:flex;gap:8px;align-items:flex-start"><div style="flex:1">'+
+  '<b dir="ltr" style="font-size:1.15rem">'+esc(w.en)+'</b>'+(w.ipa?' <span dir="ltr" style="opacity:.7">'+esc(w.ipa)+'</span>':'')+(w.level?' <small style="opacity:.65">'+esc(w.level)+'</small>':'')+
+  '<div style="font-size:1.05rem;margin-top:4px">'+esc(w.ar)+'</div>'+
+  (w.extra?'<div style="opacity:.85">معانٍ إضافية: '+esc(w.extra)+'</div>':'')+
+  (w.syn?'<div dir="ltr" style="text-align:left;opacity:.85;margin-top:4px">Synonyms: '+esc(w.syn)+'</div>':'')+
+  (w.ex?'<div dir="ltr" data-grammar-interactive="true" style="text-align:left;margin-top:8px;line-height:1.8">'+esc(w.ex)+'</div>':'')+
+  (w.exAr?'<div style="opacity:.85">'+esc(w.exAr)+'</div>':'')+
+  '</div><button type="button" class="dsbtn" data-dsay="'+esc(w.en)+'" aria-label="استمع للنطق">🔊</button>'+
+  '<button type="button" class="dsbtn" data-dfav="'+esc(w.en)+'" aria-label="مفضلة">'+(isFav?'⭐':'☆')+'</button></div>'+
+  (w.ex?'<button type="button" class="dsbtn" data-dsay="'+esc(w.ex)+'" style="margin-top:8px">🔊 اسمع المثال</button>':'')+
+  '</div>';
+}
+function dictBind(el){
+ el.querySelectorAll('[data-dsay]').forEach(function(b){b.onclick=function(){say(b.dataset.dsay);};});
+ el.querySelectorAll('[data-dfav]').forEach(function(b){b.onclick=function(){
+  var c=store();c.fav=c.fav||[];var i=c.fav.indexOf(b.dataset.dfav);
+  if(i>=0)c.fav.splice(i,1);else c.fav.push(b.dataset.dfav);
+  persist();b.textContent=i>=0?'☆':'⭐';
+ };});
+}
+function dictAi(q,out){
+ var hit=dictCacheGet(q);
+ if(hit){out.innerHTML=dictCard(hit);dictBind(out);return;}
+ var sess=null;try{sess=JSON.parse(localStorage.getItem('dipl-en-sess'));}catch(e){}
+ var cfg=window.SUPABASE_CONFIG;
+ function fail(m){out.innerHTML='<div class="card" style="margin-top:10px">'+esc(m)+'</div>';}
+ if(navigator.onLine===false){fail('لا يوجد اتصال بالإنترنت، وهذه الكلمة غير موجودة في قاموس التطبيق بعد.');return;}
+ if(!sess||!sess.access_token||!cfg||!cfg.url){fail('سجّل الدخول ليترجم لك المدرس الذكي ما كتبته.');return;}
+ out.innerHTML='<div class="card" style="margin-top:10px">جارٍ البحث…</div>';
+ var prompt='أنت قاموس عربي إنجليزي لطالب عربي. ترجم ما يلي سواء كان كلمة أو جملة، عربياً كان أو إنجليزياً: "'+q+'"\n'+
+  'اكتب بهذا الترتيب فقط، كل سطر بعنوانه:\nالإنجليزية: النص بالإنجليزية\nالمعنى: المعنى بالعربية\nالنطق: النطق الصوتي IPA إن كان كلمة واحدة وإلا اتركه فارغاً\nمرادفات: مرادفات إنجليزية إن وجدت وإلا اتركه فارغاً\nمثال: جملة إنجليزية بسيطة تستخدمه\nترجمة المثال: ترجمة الجملة بالعربية';
+ fetch(cfg.url.replace(/\/$/,'')+'/functions/v1/ai-tutor',{method:'POST',
+  headers:{'Content-Type':'application/json','Authorization':'Bearer '+sess.access_token,'apikey':cfg.key},
+  body:JSON.stringify({messages:[{role:'user',content:prompt}],scenario:'dictionary_search',mode:'check',ui_lang:'ar'})})
+ .then(function(r){if(!r.ok)throw {code:r.status};return r.json();})
+ .then(function(j){
+  var reply=String(j.reply||'').trim();if(!reply)throw {code:0};
+  function pick(label){var m=reply.match(new RegExp(label+'\\s*:\\s*(.+)'));return m?m[1].trim():'';}
+  var w={en:pick('الإنجليزية')||q,ar:pick('المعنى'),ipa:pick('النطق'),syn:pick('مرادفات'),ex:pick('مثال'),exAr:pick('ترجمة المثال')};
+  if(!w.ar)throw {code:0};
+  dictCacheSet(q,w);out.innerHTML=dictCard(w);dictBind(out);
+ })
+ .catch(function(e){
+  var c=e&&e.code;
+  fail(c===429?'وصلت إلى حد المدرس الذكي اليومي، عُد غداً.':
+   c===403?'بحث القاموس بالمدرس الذكي للمشتركين الاحترافيين.':
+   c===401?'انتهت جلستك، سجّل الدخول من جديد.':
+   'تعذّر البحث الآن، تحقق من اتصالك وحاول مرة أخرى.');
+ });
+}
+function openDictionary(){
+ curSec='dictionary';curLv=null;
+ var body='<div class="card"><b>📘 القاموس · Dictionary</b>'+
+  '<p style="margin:6px 0;opacity:.85">اكتب كلمة أو جملة بالعربية أو الإنجليزية، وخذ معناها ومثالاً عليها ونطقها.</p>'+
+  '<input id="edDictQ" type="search" dir="auto" placeholder="مثال: كتاب أو book أو أريد أن أتعلم" '+
+  'style="width:100%;box-sizing:border-box;padding:14px;border-radius:14px;border:2px solid rgba(128,128,128,.4);font-size:1.05rem;background:var(--card,#fff);color:inherit">'+
+  '<button type="button" class="dsbtn" id="edDictGo" style="margin-top:10px;width:100%;padding:13px;font-size:1.05rem">🔍 ابحث</button></div>'+
+  '<div id="edDictOut"></div>';
+ var el=shell('القاموس',body);
+ ov.querySelector('#edCurrBack').onclick=close;
+ var inp=el.querySelector('#edDictQ'),out=el.querySelector('#edDictOut');
+ function go(){
+  var q=String(inp.value||'').trim();if(!q){inp.focus();return;}
+  var isSentence=q.split(/\s+/).length>3;
+  var hits=isSentence?[]:dictLocal(q);
+  if(hits.length&&(dictNorm(hits[0].en)===dictNorm(q)||dictNorm(hits[0].ar)===dictNorm(q))){
+   out.innerHTML=hits.map(dictCard).join('');dictBind(out);
+   var enr=document.createElement('button');enr.type='button';enr.className='dsbtn';
+   enr.textContent='معانٍ ومرادفات أكثر بالمدرس الذكي';
+   enr.style.cssText='margin-top:12px;width:100%;padding:12px';
+   enr.onclick=function(){dictAi(q,out);};out.appendChild(enr);return;
+  }
+  if(hits.length){
+   out.innerHTML=hits.map(dictCard).join('');dictBind(out);
+   var more=document.createElement('button');more.type='button';more.className='dsbtn';
+   more.textContent='مو هذا اللي أقصده، ابحث بالمدرس الذكي';
+   more.style.cssText='margin-top:12px;width:100%;padding:12px';
+   more.onclick=function(){dictAi(q,out);};out.appendChild(more);return;
+  }
+  dictAi(q,out);
+ }
+ el.querySelector('#edDictGo').onclick=go;
+ inp.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();go();}});
+ setTimeout(function(){try{inp.focus();}catch(e){}},50);
+}
+
 function openSection(sec){
+ if(sec==='dictionary')return openDictionary();
  curSec=sec;curLv=null;
  var meta=SECS[sec],total=lessons(sec).length,done=doneCount(sec);
  var body='<div class="card"><b>'+meta[2]+' '+meta[0]+' · '+meta[1]+'</b>'+
@@ -16172,7 +16292,6 @@ function openSection(sec){
   return '<button type="button" class="card" data-lv="'+lv+'" style="display:block;width:100%;text-align:right;cursor:pointer;margin-top:10px">'+
    '<b style="font-size:1.1rem">'+lv+' · '+LVAR[lv]+'</b> <span style="opacity:.75">'+d+'/'+n+' دروس · '+pct(d,n)+'٪</span>'+bar(d,n)+'</button>';
  }).join('');
- if(sec==='dictionary')body+='<button type="button" class="dsbtn" id="edCurrFav" style="margin-top:14px">⭐ كلماتي المفضلة ومراجعتها ('+(store().fav||[]).length+')</button>';
  body+='<button type="button" class="dsbtn" id="edCurrLegacy" style="margin-top:14px;display:block">المحتوى السابق في هذا القسم</button>';
  var el=shell(meta[0],body);
  ov.querySelector('#edCurrBack').onclick=close;
