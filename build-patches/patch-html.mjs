@@ -2069,6 +2069,8 @@ function edSyncBind(l,el){
  edSyncStop();edSync.urls={};
  edSync.els=Array.prototype.slice.call(el.querySelectorAll('.edSyncW'));
  edSync.btns={play:el.querySelector('#edCurrPlayAll'),stop:el.querySelector('#edSyncStop')};
+ el.querySelectorAll('[data-say]').forEach(function(b){b.addEventListener('click',function(){edSyncStop();},true);});
+ if(!edSync.watch)edSync.watch=setInterval(function(){if(edSync.state!=='idle'&&edSync.els&&edSync.els[0]&&!edSync.els[0].isConnected)edSyncStop();},1000);
  var restart=el.querySelector('#edSyncRestart');
  edSyncSetBtns();
  if(edSync.btns.play)edSync.btns.play.onclick=function(){
@@ -4573,7 +4575,9 @@ try{(typeof LESSONS!=="undefined"?LESSONS:[]).forEach(function(L){
    return o;
  });
  L.ex=d.ex;
- if(d.steps)L.steps=d.steps; else L.steps=null;
+ if(window.WHY)delete window.WHY[L.id];
+ if(d.steps){L.steps=d.steps;var _stg=['مقدمة','الفكرة','الفكرة','الفكرة','أمثلة','أخطاء','ملخص'];L.steps.forEach(function(st,i){if(!st.k)st.k=_stg[Math.min(i,_stg.length-1)];});}
+ else L.steps=[{k:'مقدمة',h:d.ar,b:d.tip},{k:'الكلمات',h:'كلمات الدرس',b:'<p>راجع كلمات الدرس في البطاقات التالية، واضغط أي كلمة لسماعها.</p>'},{k:'ملخص',h:'ملخص سريع',b:'<p>'+d.ar+' — الآن جرّب التمارين لتثبيت الفكرة.</p>'}];
  L.convertedTopic=true;
 });}catch(e){}
 window.__edAudit6Data=DATA;
@@ -4698,6 +4702,7 @@ function open(lv){
  el('cefrSubmit').onclick=async function(){
   var speakTx=el('cefrSpeakTx').value.trim(),writeTx=el('cefrWriteTx').value.trim(),out=el('cefrOut');
   if(!recorded){out.innerHTML='<b>سجّل إجابتك الصوتية أولاً</b> — الكلام المسجّل شرط لشهادة حقيقية.';return;}
+  if(recSec<Math.max(10,Math.round(t.sec*0.4))){out.innerHTML='<b>التسجيل قصير جداً</b> لهذا المستوى (نحو '+t.sec+' ثانية). سجّل إجابة أطول ثم أعد المحاولة.';return;}
   if(words(speakTx).length<Math.round(t.words*0.5)){out.innerHTML='<b>إجابة الكلام قصيرة جداً</b> لهذا المستوى. تحدّث أطول ثم أعد التسجيل.';return;}
   if(words(writeTx).length<t.words){out.innerHTML='<b>الكتابة أقل من '+t.words+' كلمة.</b> أكملها ثم أرسل.';return;}
   var btn=el('cefrSubmit');btn.disabled=true;out.textContent='جارٍ التقييم بمعايير CEFR…';
@@ -4712,7 +4717,7 @@ function open(lv){
     ' التقييم المحلي تقدير أساسي لا يسمع نطقك ولا يصحح كل القواعد.';
   }
   var total=Math.round((sp+wr)/2),pass=total>=70&&sp>=60&&wr>=60;
-  store()[lv]={pass:pass,score:total,speaking:sp,writing:wr,method:method,at:new Date().toISOString().slice(0,10),recSec:recSec};
+  var _prev=store()[lv];if(!(_prev&&_prev.pass&&!pass))store()[lv]={pass:pass,score:total,speaking:sp,writing:wr,method:method,at:new Date().toISOString().slice(0,10),recSec:recSec};
   persist();
   out.innerHTML='<div style="border:2px solid '+(pass?'#059669':'#dc2626')+';border-radius:12px;padding:14px">'+
    '<b>'+(pass?'🎉 نجحت في تقييم '+lv+' — الشهادة متاحة الآن للإصدار':'لم تنجح هذه المرة في تقييم '+lv)+'</b><br>'+
@@ -4726,12 +4731,16 @@ function open(lv){
 function decorate(){
  document.querySelectorAll('[data-c]').forEach(function(btn){
   var lv=btn.getAttribute('data-c');
-  if(LEVELS.indexOf(lv)<0||btn.dataset.cefrDone)return;
-  if(passed(lv))return;
-  btn.dataset.cefrDone='1';
+  if(LEVELS.indexOf(lv)<0)return;
+  if(passed(lv)){
+   if(btn.dataset.cefrDone){btn.dataset.cefrDone='';if(btn.dataset.cefrOrig)btn.innerHTML=btn.dataset.cefrOrig;
+    var r0=btn.closest('.cert');if(r0){var s0=r0.querySelector('small');if(s0)s0.textContent='نجحت في تقييم CEFR ✅ — الشهادة متاحة للإصدار';}}
+   return;}
+  if(btn.dataset.cefrDone)return;
+  btn.dataset.cefrDone='1';btn.dataset.cefrOrig=btn.innerHTML;
   var row=btn.closest('.cert');
   btn.textContent='🎓 تقييم الشهادة أولاً';
-  btn.addEventListener('click',function(e){e.stopImmediatePropagation();e.preventDefault();open(lv);},true);
+  btn.addEventListener('click',function(e){if(passed(lv))return;e.stopImmediatePropagation();e.preventDefault();open(lv);},true);
   if(row){var small=row.querySelector('small');if(small)small.textContent='أكملت المستوى ✅ — باقي تقييم الكلام والكتابة بمعايير CEFR لإصدار الشهادة';}
  });
 }
@@ -4803,12 +4812,14 @@ function streak(){
  }
  return n;
 }
-/* track active study minutes while the app is visible */
-var lastTick=Date.now(),saveAt=0;
+/* track active study minutes: visible + recent interaction only */
+var lastTick=Date.now(),saveAt=0,lastAct=Date.now();
+['pointerdown','keydown','touchstart','scroll'].forEach(function(ev){document.addEventListener(ev,function(){lastAct=Date.now();},{passive:true});});
 setInterval(function(){
  var now=Date.now(),dt=now-lastTick;lastTick=now;
  try{
   if(document.visibilityState!=='visible')return;
+  if(now-lastAct>120000)return;
   if(dt>90000)return;
   var st=state();if(!st)return;
   var k=today();
