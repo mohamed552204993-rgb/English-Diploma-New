@@ -5,8 +5,8 @@
 // SigV4-signed with AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
 // secrets, for English. Age voices (Polly Neural): child-female
 // Ivy, child-male Justin, youth-female Kimberly, youth-male Kevin,
-// elder-female Joanna and elder-male Matthew (slower, lower pitch
-// via SSML prosody). voice=neural-female|neural-male keeps the old
+// elder-female Joanna and elder-male Matthew (slower via SSML
+// prosody rate; Polly Neural rejects prosody pitch, so no pitch). voice=neural-female|neural-male keeps the old
 // Joanna/Matthew pair reachable; female2/male2 alias the mains.
 // Arabic and any
 // Polly failure fall through to Gemini TTS (gemini-3.8-flash-tts, then the flash-lite TTS
@@ -246,12 +246,13 @@ async function geminiTts(
 type PollyVoice = {
   voice: string;
   engine: "neural" | "generative";
-  pitch?: string;
   rateMul?: number;
 };
 // Voice parameter -> Polly voice. Mains are Generative (Ruth /
 // Stephen); age voices are Neural, the only Polly engine with
-// child voices. Elders reuse Joanna/Matthew slowed and lowered.
+// child voices. Elders reuse Joanna/Matthew at a slower rate
+// only: Neural SSML does not support prosody pitch and Polly
+// rejects the whole request if it is present.
 const POLLY_VOICE_MAP: Record<string, PollyVoice> = {
   "female": { voice: "Ruth", engine: "generative" },
   "male": { voice: "Stephen", engine: "generative" },
@@ -263,8 +264,8 @@ const POLLY_VOICE_MAP: Record<string, PollyVoice> = {
   "child-male": { voice: "Justin", engine: "neural" },
   "youth-female": { voice: "Kimberly", engine: "neural" },
   "youth-male": { voice: "Kevin", engine: "neural" },
-  "elder-female": { voice: "Joanna", engine: "neural", pitch: "-8%", rateMul: 0.92 },
-  "elder-male": { voice: "Matthew", engine: "neural", pitch: "-12%", rateMul: 0.9 },
+  "elder-female": { voice: "Joanna", engine: "neural", rateMul: 0.92 },
+  "elder-male": { voice: "Matthew", engine: "neural", rateMul: 0.9 },
 };
 const POLLY_REGION = "us-east-1";
 
@@ -294,8 +295,7 @@ async function pollyTts(
   const voice = spec.voice;
   const engine = spec.engine;
   const pct = Math.round(rate * (spec.rateMul ?? 1) * 100);
-  const pitch = spec.pitch ? ` pitch="${spec.pitch}"` : "";
-  const ssml = `<speak><prosody rate="${pct}%"${pitch}>${xmlEscape(text)}</prosody></speak>`;
+  const ssml = `<speak><prosody rate="${pct}%">${xmlEscape(text)}</prosody></speak>`;
   const body = JSON.stringify({
     Engine: engine,
     LanguageCode: "en-US",
@@ -335,9 +335,10 @@ async function pollyTts(
     if (!r.ok) {
       const detail = (await r.text().catch(() => "")).slice(0, 300);
       console.error("polly_tts_failed", engine, r.status, detail);
-      // Generative SSML support is partial; retry once as plain
+      // SSML support is partial (Generative especially; Neural
+      // rejects some prosody attributes); retry once as plain
       // text (rate then has no effect) before giving up to Gemini.
-      if (engine === "generative" && !plainText) {
+      if (!plainText) {
         return pollyTts(accessKey, secretKey, text, rate, spec, true);
       }
       return null;
@@ -390,10 +391,10 @@ Deno.serve(async (req) => {
     : intended === "gemini"
     ? GEMINI_VOICES[voiceKind]
     : CLOUD_VOICES[lang][voiceKind];
-  // v5: main voices changed to Ruth/Stephen; elder pitch/rate are
+  // v5: main voices changed to Ruth/Stephen; elder rate is
   // part of the audio identity, so they join the ETag too.
   const etag = await etagFor([
-    "v5", intended, lang, voiceName, pollySpec.pitch ?? "",
+    "v5", intended, lang, voiceName, String(pollySpec.rateMul ?? 1),
     String(rate), text,
   ]);
   if (req.headers.get("if-none-match") === etag) {
