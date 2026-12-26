@@ -3665,5 +3665,259 @@ window.__edSpeakProd={promptFor:promptFor,similarity:similarity,localAnswerCheck
   }
 })();
 
+/* Spaced repetition (SRS) + cumulative review every 5 core lessons
+   (2026-12-26, audit item #2). Cards are seeded from lessons the student
+   actually completed (S.done): vocabulary + grammar exercises of those
+   lessons. SM-2-lite scheduling (1/3/7/14/30/60 days, lapses reset).
+   State lives in S.srs (synced with progress like S.speakProd).
+   Cumulative review: after every block of 5 completed lessons in a level,
+   a 15-question mixed review of those 5 lessons, +10 XP once.
+   Free (part of core lessons), no energy deduction. */
+(function(){
+  var block = String.raw`<script id="english-diploma-srs">
+/* ===== SRS + cumulative review (2026-12-26) ===== */
+(function(){
+'use strict';
+if(window.__edSRS)return;
+var DAY=86400000, STEPS=[1,3,7,14,30,60,120];
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function hash(s){var n=0;for(var i=0;i<String(s).length;i++)n=(n*31+String(s).charCodeAt(i))>>>0;return n;}
+function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
+function state(){
+ try{
+  if(typeof S==='undefined')return null;
+  if(!S.srs||typeof S.srs!=='object')S.srs={};
+  if(!S.srs.cards)S.srs.cards={};
+  if(!S.srs.cum)S.srs.cum={};
+  if(!S.srs.seeded)S.srs.seeded={};
+  return S.srs;
+ }catch(e){return null;}
+}
+function persist(){try{if(typeof save==='function')save();}catch(e){}}
+function lessons(){try{return (typeof LESSONS!=='undefined'&&LESSONS)||[];}catch(e){return[];}}
+function doneLessons(){
+ var st=state();if(!st)return[];
+ return lessons().filter(function(L){try{return S.done&&S.done[L.id]!=null;}catch(e){return false;}});
+}
+/* Seed cards for newly completed lessons. Vocab card id v:<lid>:<en>,
+   grammar card id g:<lid>:<hash of question>. New cards due tomorrow,
+   except the first batch for existing students is spread over 3 days
+   so nobody faces hundreds of cards at once. */
+function seed(){
+ var st=state();if(!st)return 0;
+ var now=Date.now(),added=0,first=!Object.keys(st.seeded).length;
+ doneLessons().forEach(function(L,li){
+  if(st.seeded[L.id])return;
+  st.seeded[L.id]=now;
+  var spread=first?(li%3):0;
+  (L.vocab||[]).forEach(function(v,i){
+   if(!v||!v.en||!v.ar)return;
+   var id='v:'+L.id+':'+String(v.en).toLowerCase();
+   if(!st.cards[id]){st.cards[id]={due:now+(1+spread)*DAY,step:0,reps:0,lapses:0};added++;}
+  });
+  (L.ex||[]).forEach(function(x){
+   if(!x||x.t!=='mc'||!x.q||!x.o||x.a==null)return;
+   var id='g:'+L.id+':'+hash(x.q);
+   if(!st.cards[id]){st.cards[id]={due:now+(1+spread)*DAY,step:0,reps:0,lapses:0};added++;}
+  });
+ });
+ if(added)persist();
+ return added;
+}
+function cardData(id){
+ var p=id.split(':');var lid=p[1];
+ var L=lessons().filter(function(x){return x.id===lid;})[0];
+ if(!L)return null;
+ if(p[0]==='v'){
+  var en=p.slice(2).join(':');
+  var v=(L.vocab||[]).filter(function(x){return String(x.en).toLowerCase()===en;})[0];
+  if(!v)return null;
+  var others=shuffle(lessons().reduce(function(acc,x){return acc.concat(x.vocab||[]);},[])
+    .filter(function(x){return x.ar&&x.ar!==v.ar;}))
+    .filter(function(x,i,a){return a.findIndex(function(y){return y.ar===x.ar;})===i;})
+    .slice(0,3).map(function(x){return x.ar;});
+  var opts=shuffle([v.ar].concat(others));
+  return {kind:'vocab',lid:lid,level:L.level,q:'ما معنى: '+v.en+'؟',say:v.en,
+    o:opts,a:opts.indexOf(v.ar),why:v.en+' = '+v.ar+(v.ex?' — '+v.ex:'')};
+ }
+ var h=Number(p[2]);
+ var x=(L.ex||[]).filter(function(e){return e.t==='mc'&&hash(e.q)===h;})[0];
+ if(!x)return null;
+ return {kind:'grammar',lid:lid,level:L.level,q:x.q,o:x.o,a:x.a,why:x.why||''};
+}
+function dueCards(){
+ var st=state();if(!st)return[];
+ var now=Date.now();
+ return Object.keys(st.cards).filter(function(id){return st.cards[id].due<=now;})
+  .sort(function(a,b){return st.cards[a].due-st.cards[b].due;});
+}
+function grade(id,ok){
+ var st=state();if(!st||!st.cards[id])return;
+ var c=st.cards[id];c.reps=(c.reps||0)+1;c.last=Date.now();
+ if(ok){c.step=Math.min((c.step||0)+1,STEPS.length-1);}
+ else{c.step=0;c.lapses=(c.lapses||0)+1;}
+ c.due=Date.now()+STEPS[c.step]*DAY;
+ persist();
+}
+/* Cumulative blocks: per level, lessons in order, blocks of 5. A block is
+   ready when all its lessons are done and it was not reviewed yet. */
+function cumBlocks(){
+ var st=state();if(!st)return[];
+ var byLevel={};
+ lessons().forEach(function(L){(byLevel[L.level]=byLevel[L.level]||[]).push(L);});
+ var out=[];
+ Object.keys(byLevel).forEach(function(lv){
+  var ls=byLevel[lv];
+  for(var i=0;i+5<=ls.length;i+=5){
+   var blockLs=ls.slice(i,i+5);
+   var key=lv+'-'+(i/5+1);
+   var allDone=blockLs.every(function(L){return S.done&&S.done[L.id]!=null;});
+   if(allDone&&!st.cum[key])out.push({key:key,level:lv,lessons:blockLs,from:i+1,to:i+5});
+  }
+ });
+ return out;
+}
+function cumQuestions(block){
+ var qs=[];
+ block.lessons.forEach(function(L){
+  (L.vocab||[]).slice(0,2).forEach(function(v){
+   var d=cardData('v:'+L.id+':'+String(v.en).toLowerCase());
+   if(d)qs.push(d);
+  });
+  (L.ex||[]).filter(function(x){return x.t==='mc';}).slice(0,1).forEach(function(x){
+   qs.push({kind:'grammar',lid:L.id,level:L.level,q:x.q,o:x.o,a:x.a,why:x.why||''});
+  });
+ });
+ return shuffle(qs).slice(0,15);
+}
+/* ---------- UI: overlay session ---------- */
+function overlay(){
+ var ov=document.getElementById('edSrsOv');
+ if(ov)return ov;
+ ov=document.createElement('div');ov.id='edSrsOv';
+ ov.style.cssText='position:fixed;inset:0;z-index:9998;background:rgba(10,20,30,.55);display:flex;align-items:flex-end;justify-content:center';
+ ov.innerHTML='<div id="edSrsCard" style="background:#fff;color:#14202b;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px 18px 28px;font-family:inherit"></div>';
+ ov.addEventListener('click',function(e){if(e.target===ov)closeOv();});
+ document.body.appendChild(ov);
+ return ov;
+}
+function closeOv(){var ov=document.getElementById('edSrsOv');if(ov)ov.remove();try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}refreshCard();}
+function btn(label,primary){
+ return '<button type="button" data-srs-btn="'+label+'" style="display:block;width:100%;margin:8px 0;padding:14px;border-radius:14px;border:2px solid '+(primary?'#0a7d5c':'#d7e3ea')+';background:'+(primary?'#0a7d5c':'#fff')+';color:'+(primary?'#fff':'#14202b')+';font-size:17px;font-weight:700;cursor:pointer;text-align:center">'+label+'</button>';
+}
+function runSession(title,items,onDone){
+ var card=overlay().querySelector('#edSrsCard');
+ var i=0,correct=0,answered=false;
+ function show(){
+  answered=false;
+  if(i>=items.length){
+   var pct=items.length?Math.round(correct/items.length*100):0;
+   card.innerHTML='<h2 style="margin:4px 0 8px">'+esc(title)+'</h2>'+
+    '<p style="font-size:18px">نتيجتك: <b>'+correct+' من '+items.length+'</b> ('+pct+'٪)</p>'+
+    '<p style="color:#5a6b78">الكلمات والأسئلة الصحيحة تعود بعد أيام أطول، والخاطئة تعود غداً حتى تثبت.</p>'+
+    btn('إغلاق',true);
+   card.querySelector('[data-srs-btn]').onclick=function(){closeOv();if(onDone)onDone(correct,items.length);};
+   return;
+  }
+  var it=items[i];
+  var opts=it.o.map(function(o,oi){
+   return '<button type="button" data-opt="'+oi+'" style="display:block;width:100%;margin:8px 0;padding:13px;border-radius:14px;border:2px solid #d7e3ea;background:#fff;color:#14202b;font-size:17px;cursor:pointer;text-align:right">'+esc(o)+'</button>';
+  }).join('');
+  card.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:4px 0;font-size:20px">'+esc(title)+'</h2><span style="color:#5a6b78">'+(i+1)+' / '+items.length+'</span></div>'+
+   '<div style="height:8px;background:#e6eef3;border-radius:99px;margin:8px 0 14px"><div style="height:8px;width:'+Math.round(i/items.length*100)+'%;background:#0a7d5c;border-radius:99px"></div></div>'+
+   '<p style="font-size:19px;font-weight:700;line-height:1.7" dir="auto">'+esc(it.q)+'</p>'+
+   (it.say?'<button type="button" id="edSrsSay" style="margin:2px 0 8px;padding:9px 16px;border-radius:99px;border:2px solid #0a7d5c;background:#e9f7f1;color:#0a7d5c;font-weight:700;cursor:pointer">🔊 اسمع الكلمة</button>':'')+
+   opts+'<div id="edSrsFb"></div>';
+  var say=card.querySelector('#edSrsSay');
+  if(say)say.onclick=function(){try{if(typeof speak==='function')speak(it.say);}catch(e){}};
+  card.querySelectorAll('[data-opt]').forEach(function(b){
+   b.onclick=function(){
+    if(answered)return;answered=true;
+    var pick=Number(b.dataset.opt),ok=pick===it.a;
+    if(ok)correct++;
+    if(it.cardId)grade(it.cardId,ok);
+    card.querySelectorAll('[data-opt]').forEach(function(x,xi){
+     x.style.borderColor=xi===it.a?'#0a7d5c':(xi===pick?'#d33':'#d7e3ea');
+     x.style.background=xi===it.a?'#e9f7f1':(xi===pick?'#fdecec':'#fff');
+    });
+    var fb=card.querySelector('#edSrsFb');
+    fb.innerHTML='<p style="font-size:16px;line-height:1.7">'+(ok?'✅ أحسنت! ':'❌ الإجابة الصحيحة مظللة بالأخضر. ')+esc(it.why||'')+'</p>'+btn(i+1>=items.length?'عرض النتيجة':'التالي',true);
+    fb.querySelector('[data-srs-btn]').onclick=function(){i++;show();};
+   };
+  });
+ }
+ show();
+}
+function openReview(){
+ seed();
+ var ids=dueCards().slice(0,20);
+ if(!ids.length)return;
+ var items=ids.map(function(id){var d=cardData(id);if(d)d.cardId=id;return d;}).filter(Boolean);
+ runSession('🔁 مراجعة اليوم',items,function(correct){
+  var st=state();var today=new Date().toLocaleDateString('en-CA');
+  if(st&&correct>=5&&st.xpDay!==today){st.xpDay=today;try{if(typeof addXP==='function')addXP(5);}catch(e){}persist();}
+ });
+}
+function openCum(block){
+ var items=cumQuestions(block);
+ if(!items.length)return;
+ runSession('📚 مراجعة تراكمية '+block.level+' · دروس '+block.from+'–'+block.to,items,function(correct,total){
+  var st=state();if(!st)return;
+  st.cum[block.key]={at:Date.now(),correct:correct,total:total};
+  try{if(typeof addXP==='function')addXP(10);}catch(e){}
+  persist();refreshCard();
+ });
+}
+/* ---------- home card ---------- */
+function refreshCard(){
+ seed();
+ var host=document.getElementById('page')||document.body;
+ var old=document.getElementById('edSrsHome');
+ var due=dueCards().length,blocks=cumBlocks();
+ if(!due&&!blocks.length){if(old)old.remove();return;}
+ /* only on home view */
+ try{if(typeof R!=='undefined'&&R.view!=='index'){if(old)old.remove();return;}}catch(e){}
+ var el=old||document.createElement('div');
+ el.id='edSrsHome';
+ el.style.cssText='margin:14px 16px;padding:16px;border-radius:18px;background:#e9f7f1;border:2px solid #bfe6d6;color:#14202b';
+ var html='<div style="font-size:19px;font-weight:800">🔁 المراجعة المتباعدة</div>';
+ if(due)html+='<p style="margin:6px 0 10px;color:#33505f">عندك <b>'+due+'</b> بطاقة مستحقة اليوم من دروسك المكتملة. عشر دقائق تثبّتها في ذاكرتك.</p>'+btn('ابدأ مراجعة اليوم ('+Math.min(due,20)+')',true);
+ blocks.forEach(function(b){
+  html+='<p style="margin:10px 0 6px;color:#33505f">أكملت ٥ دروس في '+b.level+' — وقت المراجعة التراكمية (دروس '+b.from+'–'+b.to+') و+10 XP.</p>'+
+   '<button type="button" data-cum="'+b.key+'" style="display:block;width:100%;margin:8px 0;padding:14px;border-radius:14px;border:2px solid #0a7d5c;background:#fff;color:#0a7d5c;font-size:17px;font-weight:700;cursor:pointer">📚 مراجعة تراكمية '+b.level+' · '+b.from+'–'+b.to+'</button>';
+ });
+ el.innerHTML=html;
+ if(!old){
+  var anchor=host.querySelector('h1,h2');
+  if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(el,anchor.nextSibling);
+  else host.insertBefore(el,host.firstChild);
+ }
+ var start=el.querySelector('[data-srs-btn]');
+ if(start)start.onclick=openReview;
+ el.querySelectorAll('[data-cum]').forEach(function(b){
+  b.onclick=function(){
+   var blk=cumBlocks().filter(function(x){return x.key===b.dataset.cum;})[0];
+   if(blk)openCum(blk);
+  };
+ });
+}
+var lastDone=-1;
+function tick(){
+ try{
+  var n=doneLessons().length;
+  if(n!==lastDone){lastDone=n;seed();}
+  refreshCard();
+ }catch(e){}
+}
+setInterval(tick,2500);
+setTimeout(tick,800);
+window.__edSRS={seed:seed,due:dueCards,grade:grade,cumBlocks:cumBlocks,cardData:cardData,openReview:openReview,state:state,STEPS:STEPS};
+})();
+</script>`;
+  if(!html.includes('english-diploma-srs')){
+    html=html.replace('</body>',block+'\n</body>');
+  }
+})();
+
 fs.writeFileSync(file, html, 'utf8');
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
