@@ -16167,27 +16167,150 @@ function legacy(sec){
    Lesson/level cards are NOT shown here; CURR_DATA dictionary words
    stay internal as the local search index (also used by mock exam). */
 function dictNorm(t){return String(t||'').toLowerCase().replace(/[’‘]/g,"'").replace(/[ً-ٰٟ]/g,'').replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').trim();}
+
+/* Core common words with ALL main senses first (Mohammed 2026-12-26):
+   book must show كتاب (noun) before يحجز (verb). These outrank
+   curriculum/extra entries for the same English word. */
+var DICT_CORE=[
+["book","noun · اسم","كتاب","This is a good book.","هذا كتاب جيد.","/bʊk/",""],
+["book","verb · فعل","يحجز","I want to book a room.","أريد أن أحجز غرفة.","/bʊk/","reserve"],
+["bank","noun · اسم","بنك / مصرف","The bank opens at nine.","يفتح البنك في التاسعة.","/bæŋk/",""],
+["bank","noun · اسم","ضفة نهر","We sat on the river bank.","جلسنا على ضفة النهر.","/bæŋk/","shore"],
+["watch","verb · فعل","يشاهد","I watch TV at night.","أشاهد التلفاز ليلاً.","/wɒtʃ/",""],
+["watch","noun · اسم","ساعة يد","My watch is new.","ساعة يدي جديدة.","/wɒtʃ/",""],
+["play","verb · فعل","يلعب","Children play in the park.","يلعب الأطفال في الحديقة.","/pleɪ/",""],
+["play","noun · اسم","مسرحية","We saw a play yesterday.","شاهدنا مسرحية أمس.","/pleɪ/",""],
+["light","noun · اسم","ضوء / نور","Turn on the light.","شغّل الضوء.","/laɪt/",""],
+["light","adjective · صفة","خفيف","This bag is light.","هذه الحقيبة خفيفة.","/laɪt/",""],
+["right","adjective · صفة","صحيح","Your answer is right.","إجابتك صحيحة.","/raɪt/","correct"],
+["right","noun · اسم","يمين / حق","Turn right here.","انعطف يميناً هنا.","/raɪt/",""],
+["left","noun · اسم","يسار","The shop is on the left.","المتجر على اليسار.","/left/",""],
+["left","verb · فعل","غادر / ترك","He left early.","غادر مبكراً.","/left/",""],
+["kind","adjective · صفة","لطيف / طيّب","She is very kind.","هي لطيفة جداً.","/kaɪnd/","nice"],
+["kind","noun · اسم","نوع / صنف","What kind of food do you like?","ما نوع الطعام الذي تحبه؟","/kaɪnd/","type"],
+["mean","verb · فعل","يعني","What does this word mean?","ماذا تعني هذه الكلمة؟","/miːn/",""],
+["mean","adjective · صفة","لئيم / بخيل","Do not be mean to him.","لا تكن لئيماً معه.","/miːn/",""],
+["present","noun · اسم","هدية / الحاضر","I bought a present for her.","اشتريت هدية لها.","/ˈpreznt/","gift"],
+["present","adjective · صفة","حاضر / موجود","All students are present.","كل الطلاب حاضرون.","/ˈpreznt/",""],
+["record","noun · اسم","سجل / رقم قياسي","Keep a record of your progress.","احتفظ بسجل لتقدمك.","/ˈrekɔːd/",""],
+["record","verb · فعل","يسجّل","Record your voice.","سجّل صوتك.","/rɪˈkɔːd/",""],
+["close","verb · فعل","يغلق","Close the door, please.","أغلق الباب من فضلك.","/kləʊz/","shut"],
+["close","adjective · صفة","قريب","The school is close to my house.","المدرسة قريبة من بيتي.","/kləʊs/","near"],
+["live","verb · فعل","يعيش / يسكن","I live in Riyadh.","أعيش في الرياض.","/lɪv/",""],
+["live","adjective · صفة","مباشر / حي","The match is live.","المباراة مباشرة.","/laɪv/",""],
+["spring","noun · اسم","الربيع / نبع ماء","Flowers grow in spring.","تنمو الزهور في الربيع.","/sprɪŋ/",""],
+["fall","verb · فعل","يسقط / يقع","Be careful, do not fall.","انتبه، لا تسقط.","/fɔːl/",""],
+["fall","noun · اسم","الخريف","Leaves fall in the fall.","تسقط الأوراق في الخريف.","/fɔːl/","autumn"],
+["park","noun · اسم","حديقة عامة","We walk in the park.","نمشي في الحديقة.","/pɑːk/",""],
+["park","verb · فعل","يوقف السيارة","Park the car here.","أوقف السيارة هنا.","/pɑːk/",""],
+["fly","verb · فعل","يطير / يسافر بالطائرة","Birds fly south.","تطير الطيور جنوباً.","/flaɪ/",""],
+["fly","noun · اسم","ذبابة","A fly is in the kitchen.","توجد ذبابة في المطبخ.","/flaɪ/",""],
+["ring","noun · اسم","خاتم / حلقة","She wears a gold ring.","ترتدي خاتماً ذهبياً.","/rɪŋ/",""],
+["ring","verb · فعل","يرن / يتصل","Ring me tonight.","اتصل بي الليلة.","/rɪŋ/","call"],
+["match","noun · اسم","مباراة","The match starts at seven.","تبدأ المباراة في السابعة.","/mætʃ/","game"],
+["match","verb · فعل","يطابق / يناسب","These colors match.","هذه الألوان متناسقة.","/mætʃ/",""],
+["letter","noun · اسم","حرف / رسالة","Write a letter to your friend.","اكتب رسالة لصديقك.","/ˈletə/",""],
+["note","noun · اسم","ملاحظة / ورقة نقدية","Take a note of this word.","دوّن ملاحظة عن هذه الكلمة.","/nəʊt/",""],
+["change","verb · فعل","يغيّر","Change your answer.","غيّر إجابتك.","/tʃeɪndʒ/",""],
+["change","noun · اسم","تغيير / باقي النقود","Keep the change.","احتفظ بالباقي.","/tʃeɪndʒ/",""],
+["check","verb · فعل","يتحقق / يفحص","Check your answers.","تحقق من إجاباتك.","/tʃek/",""],
+["train","noun · اسم","قطار","The train is fast.","القطار سريع.","/treɪn/",""],
+["train","verb · فعل","يتدرب / يدرّب","I train every day.","أتدرب كل يوم.","/treɪn/","practice"],
+["work","verb · فعل","يعمل","I work in a school.","أعمل في مدرسة.","/wɜːk/",""],
+["work","noun · اسم","عمل / وظيفة","My work starts at eight.","يبدأ عملي في الثامنة.","/wɜːk/","job"],
+["run","verb · فعل","يركض / يدير","I run every morning.","أركض كل صباح.","/rʌn/",""],
+["point","noun · اسم","نقطة","You get one point.","تحصل على نقطة واحدة.","/pɔɪnt/",""],
+["point","verb · فعل","يشير إلى","Point to the picture.","أشر إلى الصورة.","/pɔɪnt/",""],
+["hand","noun · اسم","يد","Raise your hand.","ارفع يدك.","/hænd/",""],
+["head","noun · اسم","رأس / مدير","My head hurts.","رأسي يؤلمني.","/hed/",""],
+["face","noun · اسم","وجه","Wash your face.","اغسل وجهك.","/feɪs/",""],
+["water","noun · اسم","ماء","Drink more water.","اشرب ماءً أكثر.","/ˈwɔːtə/",""],
+["fire","noun · اسم","نار / حريق","The fire is hot.","النار حارة.","/ˈfaɪə/",""],
+["time","noun · اسم","وقت / مرة","What time is it?","كم الساعة؟","/taɪm/",""],
+["day","noun · اسم","يوم","Have a nice day.","أتمنى لك يوماً سعيداً.","/deɪ/",""],
+["way","noun · اسم","طريقة / طريق","This is the best way.","هذه أفضل طريقة.","/weɪ/","method"],
+["man","noun · اسم","رجل","The man is tall.","الرجل طويل.","/mæn/",""],
+["woman","noun · اسم","امرأة","The woman is a teacher.","المرأة معلمة.","/ˈwʊmən/",""],
+["child","noun · اسم","طفل","The child is happy.","الطفل سعيد.","/tʃaɪld/","kid"],
+["school","noun · اسم","مدرسة","My school is big.","مدرستي كبيرة.","/skuːl/",""],
+["house","noun · اسم","بيت / منزل","Their house is near the sea.","بيتهم قريب من البحر.","/haʊs/","home"],
+["home","noun · اسم","بيت / موطن","I am at home.","أنا في البيت.","/həʊm/","house"],
+["family","noun · اسم","عائلة / أسرة","My family is small.","عائلتي صغيرة.","/ˈfæməli/",""],
+["friend","noun · اسم","صديق","He is my best friend.","هو أفضل صديق لي.","/frend/",""],
+["food","noun · اسم","طعام","The food is delicious.","الطعام لذيذ.","/fuːd/",""],
+["money","noun · اسم","مال / نقود","Save your money.","وفّر مالك.","/ˈmʌni/",""],
+["price","noun · اسم","سعر","What is the price?","ما السعر؟","/praɪs/","cost"],
+["car","noun · اسم","سيارة","My car is white.","سيارتي بيضاء.","/kɑː/",""],
+["road","noun · اسم","طريق / شارع","This road is long.","هذا الطريق طويل.","/rəʊd/","street"],
+["city","noun · اسم","مدينة","Riyadh is a big city.","الرياض مدينة كبيرة.","/ˈsɪti/",""],
+["country","noun · اسم","بلد / دولة / ريف","Saudi Arabia is my country.","السعودية بلدي.","/ˈkʌntri/",""],
+["language","noun · اسم","لغة","English is a global language.","الإنجليزية لغة عالمية.","/ˈlæŋɡwɪdʒ/",""],
+["word","noun · اسم","كلمة","Learn a new word every day.","تعلّم كلمة جديدة كل يوم.","/wɜːd/",""],
+["sentence","noun · اسم","جملة","Write a full sentence.","اكتب جملة كاملة.","/ˈsentəns/",""],
+["question","noun · اسم","سؤال","Answer the question.","أجب عن السؤال.","/ˈkwestʃən/",""],
+["answer","noun · اسم","إجابة / جواب","Your answer is correct.","إجابتك صحيحة.","/ˈɑːnsə/",""],
+["answer","verb · فعل","يجيب","Answer me, please.","أجبني من فضلك.","/ˈɑːnsə/","reply"],
+["teacher","noun · اسم","معلّم / معلّمة","Our teacher is kind.","معلمنا لطيف.","/ˈtiːtʃə/",""],
+["student","noun · اسم","طالب / طالبة","I am a student.","أنا طالب.","/ˈstjuːdnt/",""],
+["lesson","noun · اسم","درس","Today's lesson is easy.","درس اليوم سهل.","/ˈlesn/",""],
+["exam","noun · اسم","اختبار / امتحان","The exam is tomorrow.","الاختبار غداً.","/ɪɡˈzæm/","test"],
+["test","noun · اسم","اختبار","We have a test today.","عندنا اختبار اليوم.","/test/","exam"],
+["read","verb · فعل","يقرأ","Read this book.","اقرأ هذا الكتاب.","/riːd/",""],
+["write","verb · فعل","يكتب","Write your name here.","اكتب اسمك هنا.","/raɪt/",""],
+["speak","verb · فعل","يتحدث / يتكلم","Speak slowly, please.","تحدث ببطء من فضلك.","/spiːk/","talk"],
+["listen","verb · فعل","يستمع","Listen to the teacher.","استمع إلى المعلم.","/ˈlɪsn/",""],
+["learn","verb · فعل","يتعلم","I learn English every day.","أتعلم الإنجليزية كل يوم.","/lɜːn/","study"],
+["study","verb · فعل","يدرس / يذاكر","Study hard for the exam.","ذاكر جيداً للاختبار.","/ˈstʌdi/","learn"],
+["understand","verb · فعل","يفهم","I understand now.","أفهم الآن.","/ˌʌndəˈstænd/",""],
+["remember","verb · فعل","يتذكر","Remember this word.","تذكّر هذه الكلمة.","/rɪˈmembə/",""],
+["forget","verb · فعل","ينسى","Do not forget your book.","لا تنسَ كتابك.","/fəˈɡet/",""],
+["good","adjective · صفة","جيد / طيّب","This is a good idea.","هذه فكرة جيدة.","/ɡʊd/",""],
+["bad","adjective · صفة","سيئ","That is a bad habit.","تلك عادة سيئة.","/bæd/",""],
+["big","adjective · صفة","كبير","The house is big.","البيت كبير.","/bɪɡ/","large"],
+["small","adjective · صفة","صغير","The room is small.","الغرفة صغيرة.","/smɔːl/","little"],
+["new","adjective · صفة","جديد","I have a new phone.","عندي هاتف جديد.","/njuː/",""],
+["old","adjective · صفة","قديم / كبير في السن","This book is old.","هذا الكتاب قديم.","/əʊld/",""],
+["happy","adjective · صفة","سعيد","I am happy today.","أنا سعيد اليوم.","/ˈhæpi/","glad"],
+["easy","adjective · صفة","سهل","English is easy with practice.","الإنجليزية سهلة مع التدريب.","/ˈiːzi/","simple"],
+["hard","adjective · صفة","صعب / قاسٍ","This question is hard.","هذا السؤال صعب.","/hɑːd/","difficult"],
+["fast","adjective · صفة","سريع","He runs fast.","يركض بسرعة.","/fɑːst/","quick"],
+["slow","adjective · صفة","بطيء","Speak slow, please.","تحدث ببطء من فضلك.","/sləʊ/",""]
+];
+
 function dictIndex(){
- var idx=[],seen={};
+ var idx=[],seen={},coreEn={};
+ DICT_CORE.forEach(function(w){
+  coreEn[dictNorm(w[0])]=1;
+  idx.push({en:w[0],pos:w[1],ar:w[2],ex:w[3],exAr:w[4],ipa:w[5],syn:w[6],level:'',core:1});
+ });
  CURR_DATA.forEach(function(l){(l.words||[]).forEach(function(w){
-  if(!w||!w[0]||!w[1])return;var k=dictNorm(w[0]);if(seen[k])return;seen[k]=1;
-  idx.push({en:String(w[0]),ar:String(w[1]),ex:w[2]?String(w[2]):'',syn:w[3]?String(w[3]).replace(/^(synonym|related|antonym):\s*/i,''):'',level:l.level||''});
+  if(!w||!w[0]||!w[1])return;
+  var en=dictNorm(w[0]);if(coreEn[en])return;
+  var k=en+'|'+dictNorm(w[1]);if(seen[k])return;seen[k]=1;
+  idx.push({en:String(w[0]),ar:String(w[1]),ex:w[2]?String(w[2]):'',syn:w[3]?String(w[3]).replace(/^(synonym|related|antonym):s*/i,''):'',level:l.level||''});
  });});
  try{var ex=window.__edDictExtra||{};Object.keys(ex).forEach(function(k){
-  if(seen[dictNorm(k)])return;seen[dictNorm(k)]=1;
+  var en=dictNorm(k);if(coreEn[en])return;
+  var key=en+'|'+dictNorm(ex[k]);if(seen[key])return;seen[key]=1;
   idx.push({en:k,ar:String(ex[k]),ex:'',syn:'',level:''});
  });}catch(e){}
  return idx;
 }
 function dictLocal(q){
- var n=dictNorm(q),idx=dictIndex(),exact=[],starts=[],contains=[];
+ var n=dictNorm(q),idx=dictIndex();
+ var tiers=[[],[],[],[],[],[]];
  idx.forEach(function(w){
   var en=dictNorm(w.en),ar=dictNorm(w.ar);
-  if(en===n||ar===n)exact.push(w);
-  else if(en.indexOf(n)===0||ar.indexOf(n)===0)starts.push(w);
-  else if(en.indexOf(n)>=0||ar.indexOf(n)>=0)contains.push(w);
+  var arParts=ar.split('/').map(function(x){return x.trim();});
+  if(en===n)tiers[0].push(w);
+  else if(ar===n||arParts.indexOf(n)>=0)tiers[1].push(w);
+  else if(en.indexOf(n)===0)tiers[2].push(w);
+  else if(ar.indexOf(n)===0)tiers[3].push(w);
+  else if(en.indexOf(n)>=0)tiers[4].push(w);
+  else if(ar.indexOf(n)>=0)tiers[5].push(w);
  });
- return exact.concat(starts).concat(contains).slice(0,8);
+ var out=[];tiers.forEach(function(t){out=out.concat(t);});
+ return out.slice(0,8);
 }
 function dictCacheGet(q){try{var c=JSON.parse(localStorage.getItem('ed-dict-search-v1')||'{}');return c[dictNorm(q)]||null;}catch(e){return null;}}
 function dictCacheSet(q,v){try{var c=JSON.parse(localStorage.getItem('ed-dict-search-v1')||'{}');c[dictNorm(q)]=v;localStorage.setItem('ed-dict-search-v1',JSON.stringify(c));}catch(e){}}
@@ -16195,7 +16318,7 @@ function dictCard(w){
  var fav=store().fav||[],isFav=fav.indexOf(w.en)>=0;
  return '<div class="card" style="margin-top:10px">'+
   '<div style="display:flex;gap:8px;align-items:flex-start"><div style="flex:1">'+
-  '<b dir="ltr" style="font-size:1.15rem">'+esc(w.en)+'</b>'+(w.ipa?' <span dir="ltr" style="opacity:.7">'+esc(w.ipa)+'</span>':'')+(w.level?' <small style="opacity:.65">'+esc(w.level)+'</small>':'')+
+  '<b dir="ltr" style="font-size:1.15rem">'+esc(w.en)+'</b>'+(w.ipa?' <span dir="ltr" style="opacity:.7">'+esc(w.ipa)+'</span>':'')+(w.pos?' <small style="opacity:.75">'+esc(w.pos)+'</small>':'')+(w.level?' <small style="opacity:.65">'+esc(w.level)+'</small>':'')+
   '<div style="font-size:1.05rem;margin-top:4px">'+esc(w.ar)+'</div>'+
   (w.extra?'<div style="opacity:.85">معانٍ إضافية: '+esc(w.extra)+'</div>':'')+
   (w.syn?'<div dir="ltr" style="text-align:left;opacity:.85;margin-top:4px">Synonyms: '+esc(w.syn)+'</div>':'')+
