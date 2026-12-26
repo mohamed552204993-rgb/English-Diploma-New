@@ -2304,5 +2304,495 @@ try{
  }
 })();
 
+
+// ===== Leaderboard, leagues, hall of champions, redeem code, quiz
+// feedback colours, A4 certificate PDF + WhatsApp share (2026-12-26) =====
+(function(){
+  function rep(oldStr,newStr,label){
+    if(html.includes(oldStr)){html=html.replace(oldStr,newStr);return;}
+    if(html.includes(newStr.slice(0,60)))return; /* already applied */
+    console.warn('leaderboard patch: anchor not found: '+label);
+  }
+  /* certificate PDF: true A4 landscape (841.89 x 595.28 pt) */
+  if(html.includes('561.26'))html=html.replaceAll('561.26','595.28');
+  /* certificate PDF filename: English-Diploma-<level>-<name>.pdf */
+  rep("'English-Diploma-'+lv+'-certificate.pdf'",
+      "'English-Diploma-'+lv+'-'+(String(S.certName||'student').trim().replace(/[^A-Za-z0-9\u0600-\u06FF]+/g,'-').replace(/^-+|-+$/g,'')||'student')+'.pdf'",
+      'cert pdf filename');
+  /* WhatsApp share button next to the existing share button */
+  rep("'<button type=\"button\" class=\"dsbtn\" id=\"edCertShare\">'+T('مشاركة','Share')+'</button>'+",
+      "'<button type=\"button\" class=\"dsbtn\" id=\"edCertShare\">'+T('مشاركة','Share')+'</button>'+\n    '<button type=\"button\" class=\"dsbtn\" id=\"edCertWhats\">'+T('مشاركة واتساب','WhatsApp share')+'</button>'+",
+      'cert whatsapp button');
+  rep("var arBtn=ov.querySelector('#edCertAr'),showingAr=false;",
+      "var waBtn=ov.querySelector('#edCertWhats');\n  if(waBtn)waBtn.addEventListener('click',function(){\n    certPdf(canvas).then(function(b){\n      var fn='English-Diploma-'+lv+'-'+(String(S.certName||'student').trim().replace(/[^A-Za-z0-9\\u0600-\\u06FF]+/g,'-').replace(/^-+|-+$/g,'')||'student')+'.pdf';\n      var f=new File([b],fn,{type:'application/pdf'});\n      if(navigator.canShare&&navigator.canShare({files:[f]})){\n        navigator.share({files:[f],title:'English Diploma Certificate',text:T('شهادتي من English Diploma','My English Diploma certificate')}).catch(function(){});\n      }else{\n        certDownload(b,fn);\n        try{toast(T('تم تنزيل الشهادة PDF — افتح واتساب وأرفق الملف من التنزيلات لمشاركتها','Certificate PDF downloaded — open WhatsApp and attach it from Downloads to share'));}catch(_){}\n      }\n    });});\n  var arBtn=ov.querySelector('#edCertAr'),showingAr=false;",
+      'cert whatsapp handler');
+  /* curriculum quiz: mark chosen wrong red, correct green (radio circles) */
+  rep("  l.q.forEach(function(q,i){\n   var sel=el.querySelector('input[name=\"cq'+i+'\"]:checked');\n   if(sel&&+sel.value===q[2])correct++;\n  });",
+      "  l.q.forEach(function(q,i){\n   var sel=el.querySelector('input[name=\"cq'+i+'\"]:checked');\n   if(sel&&+sel.value===q[2])correct++;\n   el.querySelectorAll('input[name=\"cq'+i+'\"]').forEach(function(inp){\n    var lab=inp.closest('label');if(!lab)return;\n    lab.classList.remove('ed-q-right','ed-q-wrong');\n    if(+inp.value===q[2])lab.classList.add('ed-q-right');\n    else if(inp.checked)lab.classList.add('ed-q-wrong');\n   });\n  });",
+      'curriculum quiz marking');
+  /* skills quiz (reading/listening radios): same marking + XP hook */
+  rep("const max=d.q.length,passed=score/max>=.7;record(skillUI.level,skillUI.skill,{score,max,passed,answers});",
+      "const max=d.q.length,passed=score/max>=.7;\n d.q.forEach((q,i)=>{document.querySelectorAll('input[name=\"skillq'+i+'\"]').forEach(inp=>{const lab=inp.closest('label');if(!lab)return;lab.classList.remove('ed-q-right','ed-q-wrong');if(Number(inp.value)===q[2])lab.classList.add('ed-q-right');else if(inp.checked)lab.classList.add('ed-q-wrong');});});\n record(skillUI.level,skillUI.skill,{score,max,passed,answers});\n try{if(window.__edRecordXp)window.__edRecordXp(10,'skill_quiz','skill:'+skillUI.level+':'+skillUI.skill);}catch(e){}",
+      'skills quiz marking');
+  /* daily challenge options: green correct / red chosen-wrong after answering */
+  rep("dc-option '+(chosen!=null&&Number(chosen)===j?'selected':'')",
+      "dc-option '+(chosen!=null&&Number(chosen)===j?'selected ':'')+(chosen!=null?(j===t.correct?'ed-q-right':(Number(chosen)===j?'ed-q-wrong':'')):'')",
+      'daily challenge marking');
+  /* favourites quiz buttons */
+  rep("el.querySelector('#edCurrFavRes').textContent=b.dataset.opt===target?'صحيح ✅':'الصحيح: '+target;",
+      "el.querySelectorAll('[data-opt]').forEach(function(x){x.classList.toggle('ed-q-right',x.dataset.opt===target);x.classList.toggle('ed-q-wrong',x===b&&b.dataset.opt!==target);});\n   el.querySelector('#edCurrFavRes').textContent=b.dataset.opt===target?'صحيح ✅':'الصحيح: '+target;",
+      'favourites quiz marking');
+  var block=String.raw`<style id="ed-leaderboard-css">
+/* quiz feedback: radio circle + option colours, all quiz types */
+.opt::before,.dc-option::before{content:"";display:inline-block;width:16px;height:16px;border-radius:50%;border:2px solid rgba(128,128,128,.65);margin-inline-end:9px;vertical-align:-3px;box-sizing:border-box;background:transparent}
+.opt.right,.opt.ok,.dc-option.ed-q-right{border-color:#16a34a!important;background:rgba(22,163,74,.16)!important;color:inherit}
+.opt.right::before,.opt.ok::before,.dc-option.ed-q-right::before{border-color:#16a34a;background:#16a34a;box-shadow:inset 0 0 0 3px #fff}
+.opt.wrong,.opt.no,.dc-option.ed-q-wrong{border-color:#dc2626!important;background:rgba(220,38,38,.14)!important;color:inherit}
+.opt.wrong::before,.opt.no::before,.dc-option.ed-q-wrong::before{border-color:#dc2626;background:#dc2626;box-shadow:inset 0 0 0 3px #fff}
+label.ed-q-right{display:block;border:1.5px solid #16a34a;background:rgba(22,163,74,.14);border-radius:10px;padding:8px 10px}
+label.ed-q-wrong{display:block;border:1.5px solid #dc2626;background:rgba(220,38,38,.12);border-radius:10px;padding:8px 10px}
+label.ed-q-right input[type=radio]{accent-color:#16a34a;width:20px;height:20px;vertical-align:-4px}
+label.ed-q-wrong input[type=radio]{accent-color:#dc2626;width:20px;height:20px;vertical-align:-4px}
+button[data-opt].ed-q-right{border:2px solid #16a34a!important;background:rgba(22,163,74,.16)!important}
+button[data-opt].ed-q-wrong{border:2px solid #dc2626!important;background:rgba(220,38,38,.14)!important}
+/* leaderboard */
+.edlb-page{width:100%;max-width:760px;margin-inline:auto;box-sizing:border-box;background:var(--paper,#fff);color:var(--ink,#0f172a);border-radius:24px;padding:18px 16px 90px;box-shadow:0 8px 30px rgba(15,118,110,.08)}
+.edlb-page h1{margin:4px 0 2px;font-size:1.45rem}.edlb-sub{opacity:.75;margin:0 0 14px}
+.edlb-tabs{display:flex;gap:8px;margin:12px 0}.edlb-tabs button{flex:1;padding:12px;border-radius:14px;border:1.5px solid rgba(128,128,128,.35);background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}
+.edlb-tabs button[aria-selected=true]{background:#0f766e;color:#fff;border-color:#0f766e}
+.edlb-podium{display:flex;align-items:flex-end;gap:10px;justify-content:center;margin:18px 0 6px;text-align:center}
+.edlb-pod{flex:1;max-width:190px;border-radius:16px;padding:14px 8px;background:rgba(245,158,11,.14);border:1.5px solid rgba(245,158,11,.5)}
+.edlb-pod .cup{font-size:2.1rem;line-height:1}.edlb-pod b{display:block;margin:6px 0 2px;word-break:break-word}.edlb-pod small{opacity:.8}
+.edlb-pod.p1{padding-top:26px;padding-bottom:26px;background:rgba(245,158,11,.24)}
+.edlb-search{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1.5px solid rgba(128,128,128,.4);background:transparent;color:inherit;font:inherit;margin:10px 0}
+.edlb-row{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:14px;border:1px solid rgba(128,128,128,.25);margin:7px 0}
+.edlb-row .rk{font-weight:800;min-width:38px;text-align:center}.edlb-row .nm{flex:1;word-break:break-word}.edlb-row .xp{font-weight:800;white-space:nowrap}
+.edlb-row.me{outline:2.5px solid #0f766e}
+.edlb-zone-up{background:rgba(22,163,74,.13);border-color:rgba(22,163,74,.55)}
+.edlb-zone-mid{background:rgba(128,128,128,.07)}
+.edlb-zone-down{background:rgba(220,38,38,.11);border-color:rgba(220,38,38,.5)}
+.edlb-arrow{font-size:.85rem;min-width:30px;text-align:center}
+.edlb-card{border:1.5px solid rgba(128,128,128,.3);border-radius:16px;padding:14px;margin:14px 0}
+.edlb-leagues{display:flex;gap:8px;overflow-x:auto;padding:6px 2px 12px}
+.edlb-league{flex:0 0 auto;text-align:center;border:1.5px solid rgba(128,128,128,.35);border-radius:14px;padding:10px 12px;min-width:82px}
+.edlb-league .ic{font-size:1.5rem;display:block}.edlb-league.cur{border-color:#f59e0b;background:rgba(245,158,11,.18);font-weight:800}
+.edlb-legend{display:flex;gap:8px;flex-wrap:wrap;font-size:.88rem;margin:8px 0}
+.edlb-legend span{border-radius:999px;padding:4px 10px}
+.edlb-empty{text-align:center;padding:34px 14px;opacity:.85}
+.edlb-mebar{position:sticky;bottom:76px;background:#0f766e;color:#fff;border-radius:16px;padding:13px 15px;margin-top:16px;box-shadow:0 8px 24px rgba(15,118,110,.35)}
+.edlb-count{font-weight:800}
+#edLbProfile .edlb-card{margin:12px 0}
+#edLbProfile input[type=text]{flex:1;min-width:160px;padding:11px;border-radius:10px;border:1.5px solid rgba(128,128,128,.4);background:transparent;color:inherit;font:inherit}
+</style>
+<script id="english-diploma-leaderboard">
+(function(){
+'use strict';
+var LEAGUES=[['البرونزية','Bronze','🥉'],['الفضية','Silver','🥈'],['الذهبية','Gold','🥇'],['الياقوتية','Sapphire','💙'],['الزمردية','Emerald','💚'],['الأرجوانية','Amethyst','💜'],['الماسية','Diamond','💎'],['الأسطورية','Legendary','👑']];
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function sess(){try{var j=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}
+function cfg(){return window.SUPABASE_CONFIG||{};}
+function toast2(t){try{if(typeof toast==='function')toast(t);}catch(e){}}
+async function rpc(fn,body,retried){
+  var c=cfg();if(!c.url||!c.key)return{ok:false,status:0,j:null};
+  var s=sess();
+  try{
+    var r=await fetch(c.url.replace(/\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',
+      headers:{'Content-Type':'application/json','apikey':c.key,'Authorization':'Bearer '+(s?s.access_token:c.key)},
+      body:JSON.stringify(body||{})});
+    if(r.status===401&&!retried&&s&&s.refresh_token){
+      var rr=await fetch(c.url.replace(/\/$/,'')+'/auth/v1/token?grant_type=refresh_token',{method:'POST',
+        headers:{'Content-Type':'application/json','apikey':c.key},body:JSON.stringify({refresh_token:s.refresh_token})});
+      if(rr.ok){var jj=await rr.json();if(jj.access_token){
+        try{localStorage.setItem('dipl-en-sess',JSON.stringify({access_token:jj.access_token,refresh_token:jj.refresh_token||s.refresh_token}));}catch(e){}
+        return rpc(fn,body,true);}}
+    }
+    var j=null;try{j=await r.json();}catch(e){}
+    return{ok:r.ok,status:r.status,j:j};
+  }catch(e){return{ok:false,status:0,j:null};}
+}
+async function rpcFlex(fn,bodies){
+  var last=null;
+  for(var i=0;i<bodies.length;i++){last=await rpc(fn,bodies[i]);
+    if(last.ok)return last;
+    if(last.status!==400&&last.status!==404)break;}
+  return last||{ok:false,status:0,j:null};
+}
+/* ---------- XP recording: idempotent queue over ed_record_xp ---------- */
+var XPQ='dipl-en-xp-queue-v1',XPDONE='dipl-en-xp-done-v1',flushing=false;
+function qGet(){try{return JSON.parse(localStorage.getItem(XPQ)||'[]');}catch(e){return[];}}
+function qSet(q){try{localStorage.setItem(XPQ,JSON.stringify(q.slice(-300)));}catch(e){}}
+function recordXp(amount,source,ref){
+  amount=Math.round(Number(amount)||0);if(amount<=0)return;
+  if(ref){try{var done=JSON.parse(localStorage.getItem(XPDONE)||'{}');
+    if(done[ref])return;done[ref]=Date.now();
+    var keys=Object.keys(done);if(keys.length>500)keys.slice(0,keys.length-500).forEach(function(k){delete done[k];});
+    localStorage.setItem(XPDONE,JSON.stringify(done));}catch(e){}}
+  var q=qGet();
+  q.push({id:'xp-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10),
+    amount:amount,source:source||'activity',ref:ref||null,at:new Date().toISOString()});
+  qSet(q);flushXp();
+}
+async function flushXp(){
+  if(flushing||!sess())return;flushing=true;
+  try{
+    var q=qGet();
+    while(q.length){
+      var it=q[0];
+      var r=await rpcFlex('ed_record_xp',[
+        {p_amount:it.amount,p_event_id:it.id,p_source:it.source},
+        {amount:it.amount,event_id:it.id,source:it.source},
+        {p_amount:it.amount,p_event_id:it.id}]);
+      if(!r.ok)break; /* keep the same event id for the next retry: idempotent */
+      q.shift();qSet(q);
+    }
+  }finally{flushing=false;}
+}
+window.__edRecordXp=recordXp;
+try{
+  if(typeof addXP==='function'&&!window.__edXpWrapped){
+    window.__edXpWrapped=true;var _addXP=addXP;
+    addXP=function(n){_addXP(n);
+      recordXp(n,n>=100?'exam':n>=10?'lesson_or_quiz':'activity');};
+  }
+}catch(e){}
+window.addEventListener('online',flushXp);
+setTimeout(flushXp,2500);setInterval(flushXp,60000);
+/* ---------- leaderboard data normalisation (no fake users) ---------- */
+function rowsOf(j){
+  if(Array.isArray(j))return j;
+  if(!j||typeof j!=='object')return[];
+  var keys=['rows','items','data','members','results','leaderboard','entries','players'];
+  for(var i=0;i<keys.length;i++){var v=j[keys[i]];
+    if(Array.isArray(v))return v;
+    if(v&&typeof v==='object'){var inner=rowsOf(v);if(inner.length)return inner;}}
+  return[];
+}
+function num(v){var n=Number(v);return isFinite(n)?n:null;}
+function normRow(r,i){
+  if(!r||typeof r!=='object')return null;
+  var rank=num(r.rank!=null?r.rank:r.position!=null?r.position:r.rn);
+  var xp=num(r.xp!=null?r.xp:r.total_xp!=null?r.total_xp:r.weekly_xp!=null?r.weekly_xp:r.points!=null?r.points:r.score);
+  var name=r.nickname||r.display_name||r.name||r.username||r.student_name||'طالب';
+  var mv=num(r.movement!=null?r.movement:r.delta!=null?r.delta:r.rank_change);
+  return{rank:rank!=null?rank:i+1,name:String(name),xp:xp!=null?xp:0,
+    me:!!(r.is_me||r.me||r.is_current_user||r.is_self),movement:mv,
+    league:r.league||r.league_name||r.tier||null};
+}
+function normRows(j){return rowsOf(j).map(normRow).filter(Boolean)
+  .sort(function(a,b){return a.rank-b.rank;});}
+function meOf(j,rows){
+  var m=rows.filter(function(r){return r.me;})[0]||null;
+  if(j&&typeof j==='object'&&!Array.isArray(j)){
+    var cand=j.me||j.my||j.my_row||j.current_user;
+    if(cand&&typeof cand==='object'){var n=normRow(cand,0);if(n){n.me=true;m=m||n;}}
+    var mr=num(j.my_rank!=null?j.my_rank:j.me_rank);
+    if(!m&&mr!=null)m={rank:mr,name:'أنت',xp:num(j.my_xp)!=null?num(j.my_xp):0,me:true,movement:null};
+    if(m&&mr!=null)m.rank=mr;
+  }
+  return m;
+}
+function endsOf(j){
+  if(!j||typeof j!=='object')return null;
+  var v=j.ends_at||j.week_ends_at||j.endsAt||j.reset_at||j.week_end||null;
+  if(!v&&j.league&&typeof j.league==='object')v=endsOf(j.league);
+  var d=v?new Date(v):null;return d&&isFinite(d)?d:null;
+}
+function nextWeekEnd(){
+  var d=new Date();d.setHours(0,0,0,0);
+  var add=(8-d.getDay())%7;if(add===0)add=7; /* next Monday 00:00 local */
+  d.setDate(d.getDate()+add);return d;
+}
+function leagueIndex(v){
+  if(v==null)return -1;
+  var n=num(v);if(n!=null)return n>=1&&n<=8?n-1:(n>=0&&n<=7?n:-1);
+  var s=String(v).toLowerCase();
+  for(var i=0;i<LEAGUES.length;i++)
+    if(s.indexOf(LEAGUES[i][0])>=0||s.indexOf(LEAGUES[i][1].toLowerCase())>=0)return i;
+  return -1;
+}
+/* ---------- leaderboard page ---------- */
+var state={tab:'global',global:null,weekly:null,league:null,query:'',timer:null,loading:false};
+function zoneOf(rank,total){
+  if(rank<=10)return'up';
+  if(total>10&&rank>total-5)return'down';
+  return'mid';
+}
+function arrowHtml(r,zone){
+  if(r.movement!=null&&r.movement!==0)
+    return r.movement>0?'<span class="edlb-arrow" style="color:#16a34a">▲'+Math.abs(r.movement)+'</span>'
+                       :'<span class="edlb-arrow" style="color:#dc2626">▼'+Math.abs(r.movement)+'</span>';
+  if(zone==='up')return'<span class="edlb-arrow" style="color:#16a34a" title="منطقة الصعود">▲</span>';
+  if(zone==='down')return'<span class="edlb-arrow" style="color:#dc2626" title="منطقة الهبوط">▼</span>';
+  return'<span class="edlb-arrow" style="opacity:.55" title="منطقة آمنة">➖</span>';
+}
+function rowHtml(r,total,zoned){
+  var z=zoned?zoneOf(r.rank,total):'mid';
+  var cup=r.rank===1?'🏆':r.rank===2?'🥈':r.rank===3?'🥉':'';
+  return '<div class="edlb-row'+(zoned?' edlb-zone-'+z:'')+(r.me?' me':'')+'">'+
+    '<span class="rk">'+(cup||r.rank)+'</span>'+
+    '<span class="nm">'+esc(r.name)+(r.me?' <b>(أنت)</b>':'')+'</span>'+
+    (zoned?arrowHtml(r,z):'')+
+    '<span class="xp">⚡ '+r.xp+' XP</span></div>';
+}
+function podiumHtml(rows){
+  if(!rows.length)return'';
+  var top=rows.slice(0,3),order=top.length===3?[top[1],top[0],top[2]]:top;
+  var cups={1:'🏆',2:'🥈',3:'🥉'};
+  return '<div class="edlb-podium">'+order.map(function(r){
+    return '<div class="edlb-pod p'+r.rank+'"><span class="cup">'+(cups[r.rank]||'🏅')+'</span>'+
+      '<b>'+esc(r.name)+'</b><small>المركز '+r.rank+' · ⚡ '+r.xp+' XP</small></div>';}).join('')+'</div>';
+}
+function leaguesHtml(curIdx){
+  return '<div class="edlb-card"><h3 style="margin:0 0 4px">الدوريات الثمانية</h3>'+
+    '<p style="margin:0;opacity:.75">اصعد دورياً كل أسبوع: أول 10 يصعدون، وآخر 5 يهبطون.</p>'+
+    '<div class="edlb-leagues">'+LEAGUES.map(function(l,i){
+      return '<div class="edlb-league'+(i===curIdx?' cur':'')+'"><span class="ic">'+l[2]+'</span>'+l[0]+
+        (i===curIdx?'<br><small>دوريك الحالي</small>':'')+'</div>';}).join('')+'</div></div>';
+}
+function gapText(me,rows){
+  if(!me)return'';
+  var parts=[];
+  var above=rows.filter(function(r){return r.rank===me.rank-1;})[0];
+  if(above)parts.push('ينقصك <b>'+Math.max(1,above.xp-me.xp+1)+' XP</b> لتجاوز المركز '+above.rank);
+  else if(me.rank===1)parts.push('أنت في الصدارة 🏆 حافظ على مركزك');
+  var tenth=rows.filter(function(r){return r.rank===10;})[0];
+  if(me.rank>10&&tenth)parts.push('و<b>'+Math.max(1,tenth.xp-me.xp+1)+' XP</b> لدخول منطقة الصعود (أول 10)');
+  return parts.join(' · ');
+}
+function fmtCountdown(ms){
+  if(ms<0)ms=0;
+  var s=Math.floor(ms/1000),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),
+      m=Math.floor(s%3600/60),sec=s%60;
+  return (d?d+' يوم و':'')+h+' ساعة و'+m+' دقيقة و'+sec+' ثانية';
+}
+function renderLeaderboard(){
+  var page=document.getElementById('page');if(!page)return;
+  document.body.setAttribute('data-tab','leaderboard');
+  var ttl=document.querySelector('#dsTop .ttl');if(ttl)ttl.textContent='المتصدرون 🏆';
+  document.querySelectorAll('#dsNav [data-tab]').forEach(function(b){
+    if(b.getAttribute('data-tab')==='leaderboard')b.setAttribute('aria-current','page');
+    else b.removeAttribute('aria-current');});
+  var data=state.tab==='global'?state.global:state.weekly;
+  var rows=data?data.rows:[],me=data?data.me:null;
+  var leagueRows=state.league?state.league.rows:[];
+  var zoned=state.tab==='weekly';
+  var listRows=zoned&&leagueRows.length?leagueRows:rows;
+  var q=state.query.trim().toLowerCase();
+  var shown=q?listRows.filter(function(r){return r.name.toLowerCase().indexOf(q)>=0;}):listRows;
+  var ends=(data&&data.ends)||(state.league&&state.league.ends)||nextWeekEnd();
+  var curIdx=state.league?leagueIndex(state.league.league):-1;
+  var html='<div class="dsPage edlb-page" data-edlb="1">'+
+    '<h1>المتصدرون 🏆</h1><p class="edlb-sub">تنافس مع الطلاب في نقاط الخبرة XP واصعد بين الدوريات.</p>'+
+    '<div class="edlb-tabs" role="tablist">'+
+    '<button type="button" role="tab" data-edlb-tab="global" aria-selected="'+(state.tab==='global')+'">🌍 الترتيب العام</button>'+
+    '<button type="button" role="tab" data-edlb-tab="weekly" aria-selected="'+(state.tab==='weekly')+'">📅 الدوري الأسبوعي</button></div>';
+  if(state.loading&&!data)html+='<div class="edlb-empty">جارٍ تحميل الترتيب…</div>';
+  else if(!rows.length&&!leagueRows.length)
+    html+='<div class="edlb-empty">🏆<br><b>لا يوجد متصدرون بعد</b><br>'+
+      (sess()?'أكمل درساً أو اختباراً لتكسب XP وتظهر هنا.':'سجّل الدخول وأكمل درساً لتظهر في الترتيب.')+'</div>';
+  else{
+    html+=podiumHtml(rows);
+    html+='<input class="edlb-search" id="edLbSearch" type="search" placeholder="🔎 ابحث باسم الطالب…" value="'+esc(state.query)+'" aria-label="بحث باسم الطالب">';
+    if(zoned){
+      html+='<div class="edlb-legend"><span class="edlb-zone-up">▲ منطقة الصعود: 1–10</span>'+
+        '<span class="edlb-zone-mid">➖ المنطقة الآمنة: 11–25</span>'+
+        '<span class="edlb-zone-down">▼ منطقة الهبوط: آخر 5</span></div>';
+      html+=leaguesHtml(curIdx);
+      if(state.league&&state.league.league)
+        html+='<p style="margin:4px 0"><b>دوريك الحالي:</b> '+esc(state.league.league)+
+          (state.league.rank?' · مركزك '+state.league.rank:'')+'</p>';
+    }
+    html+='<div id="edLbList">'+(shown.length?shown.map(function(r){
+        return rowHtml(r,listRows.length,zoned);}).join('')
+      :'<div class="edlb-empty">لا توجد نتائج مطابقة لبحثك.</div>')+'</div>';
+  }
+  if(zoned||state.tab==='weekly')
+    html+='<div class="edlb-card">⏳ ينتهي الأسبوع خلال <span class="edlb-count" id="edLbCount">'+
+      fmtCountdown(ends-Date.now())+'</span></div>';
+  else
+    html+='<div class="edlb-card">⏳ ينتهي أسبوع الدوري خلال <span class="edlb-count" id="edLbCount">'+
+      fmtCountdown(ends-Date.now())+'</span></div>';
+  if(me){
+    var gap=gapText(me,listRows.length?listRows:rows);
+    html+='<div class="edlb-mebar"><b>مركزك: '+me.rank+'</b> · ⚡ '+me.xp+' XP'+
+      (gap?'<br><small>'+gap+'</small>':'')+'</div>';
+  }else if(sess()&&(rows.length||leagueRows.length))
+    html+='<div class="edlb-mebar">لم تظهر في الترتيب بعد — أكمل درساً أو اختباراً لتكسب XP.</div>';
+  html+='</div>';
+  page.innerHTML=html;
+  page.querySelectorAll('[data-edlb-tab]').forEach(function(b){
+    b.onclick=function(){state.tab=b.getAttribute('data-edlb-tab');renderLeaderboard();loadLeaderboard();};});
+  var search=page.querySelector('#edLbSearch');
+  if(search)search.addEventListener('input',function(){
+    state.query=search.value;
+    var list=page.querySelector('#edLbList');if(!list)return;
+    var qq=state.query.trim().toLowerCase();
+    var sh=qq?listRows.filter(function(r){return r.name.toLowerCase().indexOf(qq)>=0;}):listRows;
+    list.innerHTML=sh.length?sh.map(function(r){return rowHtml(r,listRows.length,zoned);}).join('')
+      :'<div class="edlb-empty">لا توجد نتائج مطابقة لبحثك.</div>';
+  });
+  if(state.timer)clearInterval(state.timer);
+  state.timer=setInterval(function(){
+    var el=document.getElementById('edLbCount');
+    if(!el){clearInterval(state.timer);state.timer=null;return;}
+    el.textContent=fmtCountdown(ends-Date.now());
+  },1000);
+  window.scrollTo(0,0);
+}
+async function loadLeaderboard(){
+  if(state.loading)return;state.loading=true;
+  try{
+    var jobs=[];
+    if(!state.global)jobs.push(rpcFlex('ed_leaderboard_global',[{}, {p_limit:50}]).then(function(r){
+      var rows=r.ok?normRows(r.j):[];
+      state.global={rows:rows,me:meOf(r.j,rows),ends:endsOf(r.j)};}));
+    if(!state.weekly)jobs.push(rpcFlex('ed_leaderboard_weekly',[{}, {p_limit:50}]).then(function(r){
+      var rows=r.ok?normRows(r.j):[];
+      state.weekly={rows:rows,me:meOf(r.j,rows),ends:endsOf(r.j)};}));
+    if(!state.league)jobs.push(rpcFlex('ed_my_league',[{}]).then(function(r){
+      if(!r.ok){state.league={rows:[],league:null,rank:null,ends:null};return;}
+      var j=Array.isArray(r.j)?(r.j[0]||{}):(r.j||{});
+      var rows=normRows(r.j);
+      state.league={rows:rows,league:j.league||j.league_name||j.tier||null,
+        rank:num(j.rank!=null?j.rank:j.my_rank),ends:endsOf(r.j)};
+      if(state.weekly&&!state.weekly.me)state.weekly.me=meOf(r.j,rows);
+    }));
+    await Promise.all(jobs);
+  }finally{state.loading=false;}
+  if(document.querySelector('[data-edlb]'))renderLeaderboard();
+}
+function openLeaderboard(){renderLeaderboard();loadLeaderboard();}
+window.__edLeaderboard={open:openLeaderboard,recordXp:recordXp};
+/* ---------- bottom nav: replace الدروس with المتصدرون 🏆 ---------- */
+function convertNav(){
+  var nav=document.getElementById('dsNav');if(!nav)return;
+  var btn=nav.querySelector('[data-tab="learn"]');
+  if(btn){
+    btn.setAttribute('data-tab','leaderboard');
+    btn.setAttribute('aria-label','المتصدرون');
+    var svg=btn.querySelector('svg');
+    if(svg){var sp=document.createElement('span');sp.textContent='🏆';
+      sp.style.cssText='font-size:22px;line-height:1';svg.replaceWith(sp);}
+    var label=btn.querySelector('span:last-child')||btn.querySelector('span');
+    if(label)label.textContent='المتصدرون';
+  }
+  var lb=nav.querySelector('[data-tab="leaderboard"]');
+  if(lb){var spans=lb.querySelectorAll('span');
+    spans.forEach(function(s){if(s.textContent.trim()==='الدروس')s.textContent='المتصدرون';});}
+}
+document.addEventListener('click',function(e){
+  var b=e.target.closest?e.target.closest('#dsNav [data-tab]'):null;
+  if(!b)return;
+  if(b.getAttribute('data-tab')==='leaderboard'){
+    e.preventDefault();e.stopPropagation();
+    try{document.body.classList.remove('edr-home');document.body.classList.remove('edr-map');}catch(x){}
+    openLeaderboard();
+  }else if(state.timer){clearInterval(state.timer);state.timer=null;}
+},true);
+/* ---------- profile: hall of champions + redeem code + my certificates ---------- */
+function awardHtml(a){
+  if(!a||typeof a!=='object')return'';
+  var title=a.title||a.name||a.award||'بطولة أسبوعية';
+  var when=a.week_start||a.week||a.awarded_at||a.created_at||a.date||'';
+  var lg=a.league||a.league_name||'';
+  var rk=a.rank!=null?a.rank:a.position;
+  var cup=rk===1?'🏆':rk===2?'🥈':rk===3?'🥉':'🏅';
+  return '<div class="edlb-row"><span class="rk">'+cup+'</span><span class="nm"><b>'+esc(title)+'</b>'+
+    (lg?' · '+esc(lg):'')+(rk?' · المركز '+esc(rk):'')+
+    (when?'<br><small style="opacity:.75">'+esc(String(when).slice(0,10))+'</small>':'')+
+    '</span>'+(a.xp!=null?'<span class="xp">⚡ '+esc(a.xp)+' XP</span>':'')+'</div>';
+}
+async function loadAwards(box){
+  var r=await rpcFlex('ed_my_awards',[{}]);
+  var rows=r.ok?rowsOf(r.j):[];
+  box.innerHTML=rows.length?rows.map(awardHtml).join('')
+    :'<p style="opacity:.8;margin:6px 0">لا توجد بطولات بعد — تصدّر دوريك الأسبوعي لتُخلَّد هنا 🏆</p>';
+}
+async function redeem(code,msg,btn){
+  code=String(code||'').trim().toUpperCase();
+  if(!code){msg.textContent='أدخل الكود أولاً.';return;}
+  if(!sess()){msg.textContent='سجّل الدخول أولاً ثم فعّل الكود.';return;}
+  btn.disabled=true;msg.textContent='جارٍ تفعيل الكود…';
+  try{
+    var r=await rpcFlex('ed_redeem_code',[{p_code:code},{code:code}]);
+    if(r.ok){
+      var j=r.j,row=Array.isArray(j)?j[0]:j;
+      if(row&&(row.ok===false||row.status==='rejected'||row.status==='invalid')){
+        msg.textContent='❌ '+(row.message||row.reason||'هذا الكود غير صالح أو منتهي.');
+      }else{
+        msg.textContent='🎉 '+(row&&row.message?row.message:'تم تفعيل الكود بنجاح!');
+        toast2('🎉 تم تفعيل الكود');
+      }
+      return;
+    }
+    if(r.status&&r.status!==404&&r.status!==400){
+      msg.textContent='❌ تعذّر تفعيل الكود الآن. حاول مرة أخرى.';return;
+    }
+    /* fallback: existing referral claim flow */
+    try{
+      if(localStorage.getItem('dipl-en-ref-claimed')!==code)
+        localStorage.removeItem('dipl-en-ref-claimed');
+      localStorage.setItem('dipl-en-ref',code);
+    }catch(e){}
+    if(window.__edSubscriptions&&window.__edSubscriptions.tryClaim){
+      var j2=await window.__edSubscriptions.tryClaim();
+      if(j2&&j2.status==='rewarded')
+        msg.textContent='🎉 تم التفعيل! حصلت أنت وصديقك على 7 أيام احترافية.';
+      else if(j2&&j2.status==='pending')
+        msg.textContent='⏳ الكود قيد التحقق — أكّد بريدك الإلكتروني ثم عد هنا.';
+      else if(j2)
+        msg.textContent='❌ هذا الكود غير صالح، أو سبق تفعيل دعوة على هذا الحساب.';
+      else msg.textContent='❌ تعذّر الاتصال بالخدمة. حاول مرة أخرى.';
+    }else msg.textContent='❌ تعذّر تفعيل الكود الآن. حاول مرة أخرى.';
+  }finally{btn.disabled=false;}
+}
+function certsHtml(){
+  var certs={};try{certs=(typeof S!=='undefined'&&S.certs)||{};}catch(e){}
+  var levels=Object.keys(certs);
+  if(!levels.length)return '<p style="opacity:.8;margin:6px 0">لا توجد شهادات صادرة بعد — أكمل مستوى لتحصل على شهادتك.</p>';
+  return levels.sort().map(function(lv){var c=certs[lv]||{};
+    return '<div class="edlb-row"><span class="rk">🎓</span><span class="nm"><b>شهادة '+esc(lv)+'</b>'+
+      (c.id?'<br><small style="opacity:.75">'+esc(c.id)+(c.date?' · '+esc(c.date):'')+'</small>':'')+
+      '</span></div>';}).join('');
+}
+function injectProfile(){
+  if(document.getElementById('edLbProfile'))return;
+  var page=document.querySelector('.dsPage');if(!page)return;
+  if(!page.querySelector('[data-act^="theme:"]'))return; /* profile page only */
+  var head=page.querySelector('.dsh');if(!head)return;
+  var wrap=document.createElement('div');wrap.id='edLbProfile';
+  wrap.innerHTML=
+    '<div class="edlb-card"><h3 style="margin:0 0 6px">🏆 قاعة الأبطال</h3>'+
+    '<div id="edHall"><p style="opacity:.8;margin:6px 0">جارٍ التحميل…</p></div></div>'+
+    '<div class="edlb-card"><h3 style="margin:0 0 6px">🎟️ تفعيل كود</h3>'+
+    '<p style="margin:0 0 10px;opacity:.8">أدخل كود دعوة صديق أو كوداً ترويجياً لتفعيله على حسابك.</p>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
+    '<input id="edRedeemCode" type="text" dir="ltr" placeholder="EDXXXXXXXX" autocomplete="off" autocapitalize="characters" maxlength="40">'+
+    '<button type="button" class="dsbtn" id="edRedeemBtn">تفعيل الكود</button></div>'+
+    '<p id="edRedeemMsg" style="margin:8px 0" aria-live="polite"></p></div>'+
+    '<div class="edlb-card"><h3 style="margin:0 0 6px">🎓 شهاداتي</h3>'+certsHtml()+
+    '<button type="button" class="dsbtn" id="edMyCerts" style="margin-top:10px">عرض الشهادات وتنزيلها PDF</button></div>';
+  var anchor=document.getElementById('edSubCard')||head;
+  anchor.parentNode.insertBefore(wrap,anchor.nextSibling);
+  loadAwards(wrap.querySelector('#edHall'));
+  var btn=wrap.querySelector('#edRedeemBtn'),inp=wrap.querySelector('#edRedeemCode'),
+      msg=wrap.querySelector('#edRedeemMsg');
+  btn.onclick=function(){redeem(inp.value,msg,btn);};
+  inp.addEventListener('keydown',function(e){if(e.key==='Enter')redeem(inp.value,msg,btn);});
+  wrap.querySelector('#edMyCerts').onclick=function(){
+    if(window.__dsx&&window.__dsx.certs)window.__dsx.certs();
+    else toast2('الشهادات غير متاحة الآن');};
+}
+function tick(){convertNav();injectProfile();}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',tick);else tick();
+setInterval(tick,1200);
+})();
+</script>
+`;
+  if(!html.includes('english-diploma-leaderboard')){
+    html=html.replace('</body>',block+'\n</body>');
+  }
+})();
+
 fs.writeFileSync(file, html, 'utf8');
 console.log('Applied audio clip fallback, first-tap microphone permission flow, native TTS bridge, icon links, and Google auth return.');
