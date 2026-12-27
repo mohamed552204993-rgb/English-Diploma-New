@@ -1,7 +1,17 @@
 // English Diploma — AI tutor Edge Function.
 // The app POSTs { messages, level, scenario, mode, ui_lang } with the
 // learner's Supabase access token and expects
-// { reply, corrections: [{original, better, why}], improved }.
+// { reply, corrections: [{original, better, why}], improved, score }.
+//
+// Language rule (Mohammed 2026-12-28): an A1 learner understands nothing
+// when the correction is all English. In Arabic UI mode (ui_lang "ar",
+// the default) every explanation, score label and encouragement is in
+// simple Arabic suited to the learner's level, while the corrected /
+// improved English text itself stays English. In English UI mode
+// (ui_lang "en") everything stays English. This covers writing_check,
+// speaking_check (incl. the CEFR certificate assessment), dictionary /
+// word translation, and tutor chat corrections; the chat role-play reply
+// itself stays simple English so the learner keeps practising.
 //
 // Secrets (Supabase Dashboard > Edge Functions > Secrets, never in git):
 //   AI_API_KEY   provider key (required)
@@ -197,20 +207,105 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
     : "A2";
   const mode = payload.mode === "check" ? "check" : "chat";
   const scenario = String(payload.scenario ?? "free").slice(0, 60);
+  // Explanation language follows the app UI: English mode stays fully
+  // English; Arabic mode (and any missing/unknown value, since the
+  // learners are Arabic speakers) explains in Arabic.
+  const uiLang = payload.ui_lang === "en" ? "en" : "ar";
+  const ar = uiLang === "ar";
+  const isWriting = mode === "check" && scenario === "writing_check";
+  // How simple the Arabic must be, by level: an A1 learner must
+  // understand every word of the explanation.
+  const arStyle = level === "A1" || level === "A2"
+    ? "Use VERY simple, short Arabic sentences with everyday words only, " +
+      "as if explaining to a complete beginner. Avoid grammar terms; if " +
+      "you must use one, explain it in plain Arabic with a tiny example. " +
+      "One idea per sentence."
+    : level === "B1" || level === "B2"
+    ? "Use simple, clear Arabic with short sentences. Explain any grammar " +
+      "term in plain Arabic the first time you use it."
+    : "Use clear, precise Arabic; you may use grammar terms but keep " +
+      "sentences short and explanations concrete.";
+  const explainLang = ar
+    ? "ALL explanations, labels, reasons and encouragement MUST be in " +
+      "Arabic (never English). " + arStyle +
+      " Only the learner's quoted English, the corrected English text and " +
+      "English examples stay in English."
+    : "ALL explanations, labels, reasons and encouragement MUST be in " +
+      "English (never Arabic), in simple words suited to level " + level + ".";
+
+  let task: string[];
+  if (isWriting) {
+    // Structured exactly like the free local check the student already
+    // knows: score, each error quoted with why it is wrong, corrected
+    // version, encouragement.
+    task = ar
+      ? [
+        "The learner pasted English writing to check. Correct it gently",
+        "and put in \"reply\" ONLY these sections, in this exact order,",
+        "each heading on its own line:",
+        "النتيجة: <number>/100",
+        "النص المصحّح: <the learner's whole text corrected, in English>",
+        "الأخطاء: a numbered list; for EACH error quote its exact place",
+        "from the learner's text, then the correction, then why it is",
+        "wrong in simple Arabic, like:",
+        "1. «I is» ← «I am» — مع I نستخدم am دائماً، لا is.",
+        "If there are no errors write: الأخطاء: لا توجد أخطاء. أحسنت!",
+        "صياغة أفضل: <a natural, slightly better English version>",
+        "تشجيع: <one warm encouragement sentence in Arabic>",
+        "The score must be fair for level " + level + " and always present.",
+      ]
+      : [
+        "The learner pasted English writing to check. Correct it gently",
+        "and put in \"reply\" ONLY these sections, in this exact order,",
+        "each heading on its own line:",
+        "Score: <number>/100",
+        "Corrected text: <the learner's whole text corrected>",
+        "Mistakes: a numbered list; for EACH error quote its exact place",
+        "from the learner's text, then the correction, then why it is",
+        "wrong in simple English, like:",
+        "1. \"I is\" -> \"I am\" - with I we always use am, not is.",
+        "If there are no errors write: Mistakes: No mistakes. Well done!",
+        "Better version: <a natural, slightly better English version>",
+        "Encouragement: <one warm encouragement sentence>",
+        "The score must be fair for level " + level + " and always present.",
+      ];
+  } else if (mode === "check") {
+    // speaking_check (incl. CEFR assessment), dictionary_search,
+    // word_translate: the app prompt already names the exact sections
+    // and language; follow it exactly instead of overriding it.
+    task = [
+      "The learner's message is a task with its own requested format.",
+      "Follow that format and its section headings EXACTLY as asked,",
+      "in the order asked, and put the whole answer in \"reply\".",
+      "Any score the task asks for must be present and clear (number/100).",
+    ];
+  } else {
+    task = [
+      "Role-play the scenario '" + scenario + "' and keep the conversation going.",
+      "The \"reply\" itself is the role-play: simple English suited to",
+      "level " + level + ", short (2-4 sentences), ending with a question",
+      "so the learner keeps practising.",
+      ar
+        ? "If the learner writes in Arabic or asks what something means, " +
+          "answer that part in simple Arabic first, then continue the " +
+          "role-play in simple English."
+        : "If the learner asks what something means, explain it in simple English.",
+    ];
+  }
 
   const system = [
     "You are a friendly English tutor for Arabic-speaking learners in the",
     "English Diploma app. The learner's CEFR level is " + level + ".",
-    mode === "check"
-      ? "The learner pasted writing to check. Correct it gently."
-      : "Role-play the scenario '" + scenario + "' and keep the conversation going.",
-    "Reply mainly in simple English suited to the level; use Arabic only",
-    "briefly inside correction explanations. Keep replies short (2-4 sentences)",
-    "and end chat replies with a question so the learner keeps practising.",
+    ...task,
+    explainLang,
     "Respond with ONLY a JSON object, no markdown, in this exact shape:",
     '{"reply":"...","corrections":[{"original":"...","better":"...","why":"..."}],"improved":"..."}',
-    "corrections: up to 3 real mistakes from the learner's last message,",
-    "empty array if none. improved: a better version of the learner's last",
+    "corrections: up to " + (isWriting ? "5" : "3") +
+      " real mistakes from the learner's last message, empty array if none.",
+    "original: the learner's exact wrong words, quoted. better: the",
+    "corrected English. why: why it is wrong, in " +
+      (ar ? "simple Arabic suited to level " + level : "simple English") + ".",
+    "improved: the corrected English version of the learner's last",
     "message, or empty string if it was already good.",
   ].join(" ");
 
@@ -244,7 +339,10 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
         body: JSON.stringify({
           model: candidate,
           temperature: 0.6,
-          max_tokens: 700,
+          // A structured writing correction (corrected text + better
+          // version + Arabic explanations) needs more room than a chat
+          // reply, or it truncates mid-section for longer texts.
+          max_tokens: mode === "check" ? 1600 : 700,
           response_format: { type: "json_object" },
           messages: [{ role: "system", content: system }, ...history],
         }),
@@ -284,11 +382,17 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
   }
   if (!parsed.reply) return json({ error: "empty_reply" }, 502);
 
+  // Surface the writing score as a number too, so the app can show it
+  // clearly without re-parsing; the labelled score stays in the reply.
+  const scoreMatch = isWriting
+    ? String(parsed.reply).match(/(\d{1,3})\s*\/\s*100/)
+    : null;
   return json({
     reply: String(parsed.reply),
     corrections: Array.isArray(parsed.corrections)
-      ? parsed.corrections.slice(0, 3)
+      ? parsed.corrections.slice(0, isWriting ? 5 : 3)
       : [],
     improved: typeof parsed.improved === "string" ? parsed.improved : "",
+    score: scoreMatch ? Math.min(100, Number(scoreMatch[1])) : null,
   });
 }
