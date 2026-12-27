@@ -37,7 +37,21 @@ async function resolveTarget(email:string){
   if(!r||!r.user_id) return null;
   return r;
 }
-const isAdmin=(u:any)=>!!u&&String(u.email||"").toLowerCase()===ADMIN_EMAIL;
+// Admin allowlist is public.ed_support_admins(email) on the live schema
+// (there is no ed_admins table). Cached 60s; hardcoded owner email is
+// only a fallback if the table read itself fails, to avoid lockout.
+let adminCache:{at:number,emails:Set<string>}|null=null;
+async function isAdmin(u:any){
+  if(!u||!u.email) return false;
+  const email=String(u.email).toLowerCase();
+  try{
+    if(!adminCache||Date.now()-adminCache.at>60000){
+      const rows=await db("ed_support_admins?select=email");
+      adminCache={at:Date.now(),emails:new Set((rows||[]).map((r:any)=>String(r.email||"").toLowerCase()))};
+    }
+    return adminCache.emails.has(email);
+  }catch{ return email===ADMIN_EMAIL; }
+}
 const clip=(v:any,n:number)=>String(v??"").trim().slice(0,n);
 async function queueEmail(subject:string,body:string,kind:string,ref:string){
   const rows=await db("ed_email_queue",{method:"POST",body:JSON.stringify(
@@ -98,16 +112,16 @@ Deno.serve(async(req)=>{
     }
     if(action==="my_tickets"){
       const rows=await db(`ed_support_tickets?user_id=eq.${u.id}&select=ref,category,title,status,admin_reply,created_at,updated_at&order=created_at.desc&limit=30`);
-      return J({ok:true,tickets:rows,is_admin:isAdmin(u)});
+      return J({ok:true,tickets:rows,is_admin:await isAdmin(u)});
     }
-    if(action==="whoami") return J({ok:true,email:u.email,is_admin:isAdmin(u)});
+    if(action==="whoami") return J({ok:true,email:u.email,is_admin:await isAdmin(u)});
     if(action==="ban_status"){
       const r=await db("rpc/ed_ban_status",{method:"POST",
         body:JSON.stringify({p_user:u.id})}).catch(()=>null);
       return J({ok:true,...(r||{banned:false,warnings:0})});
     }
     // ---- admin only below ----
-    if(!isAdmin(u)) return J({ok:false,error:"forbidden"},403);
+    if(!(await isAdmin(u))) return J({ok:false,error:"forbidden"},403);
     if(action==="admin_stats"){
       const [tickets,errors,queue,users,subs,refs]=await Promise.all([
         db("ed_support_tickets?select=status"),db("ed_error_events?select=status,occurrences"),
@@ -155,6 +169,8 @@ Deno.serve(async(req)=>{
     if(action==="admin_warn"||action==="admin_unban"||action==="admin_delete_account"){
       const email=clip(b.email,200).toLowerCase();
       if(!email||email===ADMIN_EMAIL) return J({ok:false,error:"invalid_target"},400);
+      const adm=await db(`ed_support_admins?email=eq.${encodeURIComponent(email)}&select=email`).catch(()=>[]);
+      if(Array.isArray(adm)&&adm.length) return J({ok:false,error:"cannot_moderate_admin"},400);
       const target=await resolveTarget(email);
       if(!target) return J({ok:false,error:"user_not_found"},404);
       if(action==="admin_warn"){
