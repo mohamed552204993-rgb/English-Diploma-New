@@ -17098,8 +17098,22 @@ function openLesson(l){
  var skipBtn=el.querySelector('#edCurrSkip');
  if(skipBtn)skipBtn.onclick=function(){
   try{if(window.__edAM)window.__edAM.stop();}catch(e){}
-  var list=lessons(l.section,l.level),idx=list.indexOf(l);
-  if(idx>=0&&idx<list.length-1)openLesson(list[idx+1]);else openLevel(l.section,l.level);
+  if(skipBtn.disabled)return;
+   skipBtn.disabled=true;skipBtn.textContent='⏭️ تم التخطي — اضغط «متابعة»';
+   if(!el.querySelector('[data-ed-curr-skip-continue]')){
+    var contBtn=document.createElement('button');
+    contBtn.type='button';contBtn.className='btn';
+    contBtn.setAttribute('data-ed-curr-skip-continue','1');
+    contBtn.style.cssText='display:block;width:100%;margin:14px 0 6px;padding:14px;min-height:52px;font-size:calc(17px*var(--ed-font-scale,1));font-weight:700;position:static';
+    contBtn.textContent='متابعة';
+    contBtn.onclick=function(){
+     if(contBtn.disabled)return;contBtn.disabled=true;
+     var list=lessons(l.section,l.level),idx=list.indexOf(l);
+     if(idx>=0&&idx<list.length-1)openLesson(list[idx+1]);else openLevel(l.section,l.level);
+    };
+    skipBtn.parentNode.insertBefore(contBtn,skipBtn.nextSibling);
+    setTimeout(function(){try{contBtn.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){}},60);
+  }
  };
  var submit=el.querySelector('#edCurrSubmit');
  if(submit)submit.onclick=function(){
@@ -18983,9 +18997,9 @@ function renderProd(ex,host,prev,cb){
   Object.keys(active).forEach(function(k){try{active[k].cancel();}catch(e){}});
   var store=saved();
   if(!store[ex.lid]||!store[ex.lid].done){store[ex.lid]={done:false,skipped:true,at:Date.now()};persist();}
-  el('fb-done').innerHTML='⏭️ تم التخطي دون خصم طاقة — ننتقل للنشاط التالي. مهمة التحدث تبقى متى أردت المحاولة.';
+  el('fb-done').innerHTML='⏭️ تم التخطي دون خصم طاقة — اضغط «متابعة» للانتقال للنشاط التالي. مهمة التحدث تبقى متى أردت المحاولة.';
   sendCb({ok:false,skipped:true,produce:true,skippedTask:true,heard:''});
-  setTimeout(function(){if(window.__edAutoNext)window.__edAutoNext();else{var nx=document.querySelector('.dsPager .btn:not(.ghost)');if(nx&&!nx.disabled)nx.click();}},60);
+  /* no auto-advance after skip: «متابعة» below (2026-12-28) */
  };
  el('ai').onclick=async function(){
   var out=el('fb-ai'),btn=el('ai');
@@ -19626,14 +19640,14 @@ function renderExt(ex,host,prev,cb){
  });
  var skip=host.querySelector('#ext-skip');
  if(skip)skip.onclick=function(){
-  if(done){var r0=host.querySelector('#ext-result');if(r0)r0.innerHTML='أكملت أو تخطيت هذه الخطوة — انتقل للتالي.';setTimeout(function(){if(window.__edAutoNext)window.__edAutoNext();else{var nx=document.querySelector('.dsPager .btn:not(.ghost)');if(nx&&!nx.disabled)nx.click();}},60);return;}
+  if(done){var r0=host.querySelector('#ext-result');if(r0)r0.innerHTML='أكملت أو تخطيت هذه الخطوة — انتقل للتالي.';/* no auto-advance after skip: «متابعة» below (2026-12-28) */return;}
   done=true;stopPlay();
   var st=store();
   if(!st[ex.lid]||!st[ex.lid].done){st[ex.lid]={done:false,skipped:true,piece:p.id,at:Date.now()};persist();}
   skip.disabled=true;skip.textContent='⏭️ تم التخطي';
-  var r1=host.querySelector('#ext-result');if(r1)r1.innerHTML='تم التخطي دون خصم طاقة — ننتقل للنشاط التالي…';
+  var r1=host.querySelector('#ext-result');if(r1)r1.innerHTML='تم التخطي دون خصم طاقة — اضغط «متابعة» للانتقال للنشاط التالي…';
   if(cb)cb({ok:false,skipped:true,extended:true,skippedTask:true});
-  setTimeout(function(){if(window.__edAutoNext)window.__edAutoNext();else{var nx=document.querySelector('.dsPager .btn:not(.ghost)');if(nx&&!nx.disabled)nx.click();}},60);
+  /* no auto-advance after skip: «متابعة» below (2026-12-28) */
  };
 }
 try{
@@ -19910,13 +19924,13 @@ function renderWrite(ex,host,prev,cb){
   else el('done').textContent='قريب! اكتب '+task.min+' كلمة على الأقل لتُحسب المهمة منجزة (عندك '+res.wordCount+').';
  };
  if(el('skip'))el('skip').onclick=function(){
-  if(finished){setTimeout(function(){if(window.__edAutoNext)window.__edAutoNext();else{var nx=document.querySelector('.dsPager .btn:not(.ghost)');if(nx&&!nx.disabled)nx.click();}},60);return;}
+  if(finished){/* no auto-advance after skip: «متابعة» below (2026-12-28) */return;}
   finished=true;
   var st=store(),r=st[ex.lid]||{};
   if(!r.done){r.skipped=true;r.draft=draft.value;r.at=Date.now();st[ex.lid]=r;persist();}
-  try{el('done').innerHTML='⏭️ تم التخطي دون خصم طاقة — ننتقل للنشاط التالي…';}catch(e){}
+  try{el('done').innerHTML='⏭️ تم التخطي دون خصم طاقة — اضغط «متابعة» للانتقال للنشاط التالي…';}catch(e){}
   if(cb)cb({ok:false,skipped:true,writing:true,skippedTask:true});
-  setTimeout(function(){if(window.__edAutoNext)window.__edAutoNext();else{var nx=document.querySelector('.dsPager .btn:not(.ghost)');if(nx&&!nx.disabled)nx.click();}},60);
+  /* no auto-advance after skip: «متابعة» below (2026-12-28) */
  };
 }
 try{
@@ -22762,14 +22776,35 @@ try{
  if(typeof renderEx==='function'&&!renderEx.__edPhaseB){
   var _rxB=renderEx;
   var wrappedB=function(ex,host,prev,cb){
-   if(prev||!cb)return _rxB(ex,host,prev,cb);
+   if(!cb)return _rxB(ex,host,prev,cb);
+    if(prev){
+     /* Resumed / returned-to answered or skipped question
+        (Mohammed 2026-12-28): feedback renders as before, then
+        «متابعة» below all content; one tap = one step. */
+     var outPrev=_rxB(ex,host,prev,cb);
+     try{
+      if(!host.querySelector('[data-ed-continue]')){
+       var sigPrev=contextSig();
+       var bPrev=document.createElement('button');
+       bPrev.type='button';bPrev.className='btn';
+       bPrev.setAttribute('data-ed-continue','1');
+       bPrev.setAttribute('data-ed-resume-continue','1');
+       bPrev.style.cssText='display:block;width:100%;margin:14px 0 6px;padding:14px;min-height:52px;font-size:calc(17px*var(--ed-font-scale,1));font-weight:700;position:static';
+       bPrev.textContent='متابعة';
+       bPrev.onclick=function(){if(bPrev.disabled)return;bPrev.disabled=true;if(contextSig()===sigPrev)window.__edAutoNext();};
+       host.appendChild(bPrev);
+      }
+     }catch(e){}
+     return outPrev;
+    }
    var fired=false;
    var cb2=function(res){
     if(fired)return;fired=true;
     var sig=contextSig();
     if(cb)cb(res);
     try{
-     if(res&&res.skippedTask)return; /* recording skip already advances */
+     /* Skipped tasks get «متابعة» too (Mohammed 2026-12-28):
+        no auto-advance after skip either. */
      /* No auto-advance after answering (Mohammed 2026-12-27):
         feedback stays until the student taps «متابعة» below it. */
      if(host.querySelector('[data-ed-continue]'))return;
@@ -23551,6 +23586,50 @@ function scan(){
 function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(scan);}
 try{new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true});}catch(e){}
 document.addEventListener("change",schedule,true);
+document.addEventListener("click",function(){setTimeout(schedule,60);},true);
+schedule();
+})();
+</script>
+<script id="english-diploma-continue-resume-skip">
+(function(){
+'use strict';
+if(window.__edContinueResumeSkip)return;window.__edContinueResumeSkip=true;
+var BTN_CSS="display:block;width:100%;margin:14px 0 6px;padding:14px;min-height:52px;font-size:calc(17px*var(--ed-font-scale,1));font-weight:700;position:static";
+function makeBtn(onTap){
+ var b=document.createElement("button");
+ b.type="button";b.className="btn edContBtn";b.setAttribute("data-ed-continue-resume-skip","1");
+ b.style.cssText=BTN_CSS;b.textContent="متابعة";
+ b.onclick=function(){onTap();};return b;
+}
+function scrollToEl(el){if(el)try{el.scrollIntoView({behavior:"smooth",block:"start"});}catch(e){}}
+function hasBtn(el){return !!(el&&el.querySelector("[data-ed-continue-resume-skip]"));}
+function scanDaily(){
+ document.querySelectorAll(".dc-task").forEach(function(task){
+  var fb=task.querySelector(".dc-feedback");
+  if(!fb||hasBtn(task))return;
+  task.appendChild(makeBtn(function(){
+   var tasks=Array.prototype.slice.call(document.querySelectorAll(".dc-task"));
+   var idx=tasks.indexOf(task);
+   for(var k=idx+1;k<tasks.length;k++){if(!tasks[k].querySelector(".dc-feedback")){scrollToEl(tasks[k]);return;}}
+   scrollToEl(document.getElementById("dc-finish")||document.querySelector(".dc-finish"));
+  }));
+ });
+}
+function scanTipCheck(){
+ document.querySelectorAll(".qc").forEach(function(qc){
+  var r=qc.querySelector(".qr");
+  if(!r||r.hidden||!r.textContent.trim()||hasBtn(qc))return;
+  qc.appendChild(makeBtn(function(){
+   var nxt=document.querySelector("[data-tsn]")||document.querySelector(".dsPager .btn:not(.ghost)");
+   if(nxt&&!nxt.disabled){nxt.click();return;}
+   if(window.__edAutoNext)window.__edAutoNext();
+  }));
+ });
+}
+var scheduled=false;
+function scan(){scheduled=false;try{scanDaily();}catch(e){}try{scanTipCheck();}catch(e){}}
+function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(scan);}
+try{new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true});}catch(e){}
 document.addEventListener("click",function(){setTimeout(schedule,60);},true);
 schedule();
 })();
