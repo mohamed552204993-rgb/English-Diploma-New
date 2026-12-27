@@ -20366,4 +20366,83 @@ setInterval(function(){ensureBtn();if(on)applyAll();},1500);
 syncState();
 })();
 </script>
+<script id="english-diploma-display-name">
+(function(){
+'use strict';
+if(window.__edDisplayName)return;window.__edDisplayName=true;
+function vs(){return window.__edVoiceShare;}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function toast2(t){try{if(typeof toast==='function')toast(t);}catch(e){}}
+function applyOverride(){
+ var nm=null;try{nm=localStorage.getItem('ed-display-name');}catch(e){}
+ if(!nm)return;
+ document.querySelectorAll('h1,h2,h3,b').forEach(function(el){
+  if(el.children.length===0&&el.textContent.trim()&&el.getAttribute('data-ed-old-name')===nm)return;
+ });
+}
+async function load(card){
+ var st=card.querySelector('[data-dn-status]'),inp=card.querySelector('[data-dn-input]'),
+     btn=card.querySelector('[data-dn-btn]'),v=vs();
+ if(!v||!v.sess||!v.sess()){st.textContent='سجّل الدخول أولاً لتسجيل اسمك.';btn.disabled=true;return;}
+ var r=await v.rpc('ed_profile_name_status',{});
+ if(!r.ok||!r.j||!r.j.ok){st.textContent='تعذّر تحميل حالة الاسم الآن.';return;}
+ var j=r.j;inp.value=j.display_name||'';
+ try{localStorage.setItem('ed-display-name',j.display_name||'');}catch(e){}
+ if(j.free){st.innerHTML='أول مرة <b>مجاناً</b> 🎁 سجّل الاسم اللي تبيه ويظهر في الملف والمتصدرون والمجتمع.';
+  btn.textContent='✏️ سجّل اسمي مجاناً';btn.disabled=false;}
+ else if(!j.can_change){
+  var d=j.next_at?new Date(j.next_at).toLocaleDateString('ar-EG',{day:'numeric',month:'long',year:'numeric'}):'';
+  st.innerHTML='غيّرت اسمك مؤخراً. التغيير الجاي بعد شهر: <b>'+esc(d)+'</b> وبيكلّف 50 💎.';
+  btn.textContent='🔒 متاح بعد شهر';btn.disabled=true;}
+ else{st.innerHTML='تغيير الاسم يكلّف <b>50 💎</b> (معك '+esc(j.gems)+' 💎)، وبعدها تنتظر شهر للتغيير الجاي.';
+  btn.textContent='✏️ غيّر اسمي بـ 50 💎';btn.disabled=false;}
+ card.__dn=j;
+}
+function inject(){
+ if(document.body.getAttribute('data-tab')!=='profile')return;
+ if(document.getElementById('edDisplayNameCard'))return;
+ var anchor=document.getElementById('edSubCard');
+ var page=document.querySelector('#page .dsPage')||document.getElementById('page');
+ if(!anchor&&!page)return;
+ var card=document.createElement('div');card.id='edDisplayNameCard';
+ card.className='edlb-card';
+ card.style.cssText='margin:12px 0;padding:16px;border:1px solid var(--line,#e5e7eb);border-radius:16px;line-height:1.8';
+ card.innerHTML='<h3 style="margin:0 0 6px">✏️ اسمك في التطبيق</h3>'+
+  '<p data-dn-status style="margin:0 0 8px;opacity:.85">جارٍ التحميل…</p>'+
+  '<input data-dn-input maxlength="40" placeholder="اكتب اسمك اللي تبيه" '+
+  'style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid var(--line,#ccc);font:inherit;margin-bottom:8px">'+
+  '<button type="button" class="dsbtn" data-dn-btn style="width:100%;padding:12px">✏️ سجّل اسمي</button>'+
+  '<p data-dn-msg aria-live="polite" style="margin:8px 0 0"></p>';
+ if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(card,anchor.nextSibling);
+ else page.appendChild(card);
+ var btn=card.querySelector('[data-dn-btn]'),inp=card.querySelector('[data-dn-input]'),
+     msg=card.querySelector('[data-dn-msg]');
+ btn.onclick=async function(){
+  var nm=inp.value.trim(),v=vs(),j=card.__dn||{};
+  if(nm.length<2){msg.textContent='اكتب اسماً من حرفين على الأقل.';return;}
+  if(!j.free&&!confirm('تغيير الاسم بيخصم 50 💎 من جواهرك، وما تقدر تغيّره مرة ثانية إلا بعد شهر. متأكد؟'))return;
+  btn.disabled=true;msg.textContent='جارٍ الحفظ…';
+  var r=await v.rpc('ed_set_display_name',{p_name:nm});
+  var out=r&&r.j;
+  if(r.ok&&out&&out.ok){
+   try{localStorage.setItem('ed-display-name',out.display_name);}catch(e){}
+   msg.textContent='✅ صار اسمك: '+out.display_name+(out.cost?' (انخصم '+out.cost+' 💎)':' مجاناً 🎁');
+   toast2('✅ تم تحديث اسمك');
+   load(card);
+  }else{
+   btn.disabled=false;
+   var e=out&&out.error;
+   msg.textContent=e==='cooldown'?'لسا ما مر شهر على آخر تغيير.':
+    e==='insufficient_gems'?'جواهرك ما تكفي، تحتاج 50 💎 ومعك '+(out.gems||0)+'.':
+    e==='same_name'?'هذا اسمك الحالي أصلاً.':
+    e==='invalid_name'?'الاسم غير صالح، جرّب اسماً ثانياً.':
+    e==='login_required'?'سجّل الدخول أولاً.':'تعذّر الحفظ الآن، حاول مجدداً.';
+  }
+ };
+ load(card);
+}
+setInterval(inject,1200);
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',inject);else inject();
+})();
+</script>
 </body></html>
