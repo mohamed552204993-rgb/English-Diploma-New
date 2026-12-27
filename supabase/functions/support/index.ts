@@ -92,12 +92,12 @@ Deno.serve(async(req)=>{
       const [tickets,errors,queue,users,subs,refs]=await Promise.all([
         db("ed_support_tickets?select=status"),db("ed_error_events?select=status,occurrences"),
         db("ed_email_queue?select=status"),
-        fetch(`${SUPABASE_URL}/auth/v1/admin/users?per_page=1`,{headers:{apikey:SERVICE,Authorization:`Bearer ${SERVICE}`}}).then(r=>r.json()).catch(()=>null),
+        fetch(`${SUPABASE_URL}/rest/v1/rpc/ed_admin_users_count`,{method:"POST",headers:{apikey:SERVICE,Authorization:`Bearer ${SERVICE}`,"Content-Type":"application/json"},body:"{}"}).then(r=>r.ok?r.json():null).catch(()=>null),
         db("subscriptions?select=plan,status,current_period_end").catch(()=>[]),
         db("referrals?select=status").catch(()=>[])]);
       const now=Date.now();
       return J({ok:true,stats:{
-        users:users?.total??null,
+        users:(typeof users==="number"?users:(users?.total??null)),
         pro_active:(subs||[]).filter((s:any)=>s.plan==="pro"&&s.current_period_end&&new Date(s.current_period_end).getTime()>now).length,
         tickets_new:tickets.filter((t:any)=>t.status==="new").length,tickets_total:tickets.length,
         errors_new:errors.filter((e:any)=>e.status==="new").length,errors_total:errors.length,
