@@ -26,6 +26,18 @@ function replaceRequired(pattern, replacement, label) {
   html = html.replace(pattern, replacement);
 }
 
+// Replace-by-id upsert: the patch is authoritative. Re-running it on an
+// already-patched file replaces the previous block instead of keeping a
+// stale insert-if-absent copy (which silently diverged from the patch).
+function upsertBlock(id, block) {
+  const pattern = new RegExp('<script id="' + id + '">[\\s\\S]*?</' + 'script>');
+  if (pattern.test(html)) html = html.replace(pattern, () => block);
+  else {
+    if (!html.includes('</body>')) throw new Error('Required source not found: </body> for ' + id);
+    html = html.replace('</body>', block + '\n</body>');
+  }
+}
+
 // 1) Natural stored/Polly voice only. No device/system voice, no embedded
 // AUDIO/AN clips and no direct Google translate_tts fallback: if the natural
 // audio cannot be fetched (and is not already in the HTTP cache) the student
@@ -1034,11 +1046,8 @@ certReplace('/* certificate artwork drawn on a canvas (2000 x 1414, A4 landscape
 
 // Energy/gems/streak/chests/shop UI. Isolated script; server RPCs are
 // source of truth when signed in, local wallet for guests.
-const edEnergyUi = "<script id=\"english-diploma-energy\">\n(function(){\n'use strict';\nvar KEY='dipl-en-wallet-v1';\nfunction ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){return null;}}\nfunction sess(){try{var j=JSON.parse(ls('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}\nfunction cfg(){return window.SUPABASE_CONFIG||{};}\nfunction ar(){try{return (document.documentElement.lang||'ar').indexOf('en')!==0;}catch(e){return true;}}\nfunction t(a,e){return ar()?a:e;}\nfunction esc(s){return String(s==null?'':s).replace(/[&<>\"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c];});}\nfunction toast2(x){try{if(typeof toast==='function')toast(x);}catch(e){}}\nfunction sessUid(){try{var s=sess();if(!s)return null;var part=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');while(part.length%4)part+='=';return JSON.parse(atob(part)).sub||null;}catch(e){return null;}}\nfunction isPro(){try{var uid=sessUid();if(!uid)return false;var j=JSON.parse(ls('dipl-en-pro')||'null');return !!(j&&j.pro&&j.uid===uid&&(!j.exp||Date.parse(j.exp)>Date.now()));}catch(e){return false;}}\nfunction uid(){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,6);}\n/* ---- guest/local wallet (same rules; server is source of truth when signed in) ---- */\nfunction localLoad(){try{var w=JSON.parse(ls(KEY)||'null');if(w&&typeof w.energy==='number')return w;}catch(e){}\n return {energy:100,gems:0,streak:0,updated:Date.now(),events:[],chests:[]};}\nfunction localSave(w){w.events=(w.events||[]).slice(-400);ls(KEY,JSON.stringify(w));}\nfunction regen(w){var now=Date.now();\n if(w.energy>=100){w.updated=now;return w;}\n var pts=Math.floor((now-w.updated)/360000);\n if(pts>0){w.energy=Math.min(100,w.energy+pts);w.updated=w.energy>=100?now:w.updated+pts*360000;}\n return w;}\nfunction nextIn(w){if(w.energy>=100)return 0;return Math.max(0,360-Math.floor((Date.now()-w.updated)/1000)%360);}\nvar state=null; /* {energy,gems,streak,next,chests,server} */\nfunction fromLocal(){var w=regen(localLoad());localSave(w);\n return {energy:w.energy,gems:w.gems,streak:w.streak,next:nextIn(w),\n  chests:w.chests.filter(function(c){return c.status==='unopened';}),server:false};}\nfunction fromServer(j){return {energy:j.energy,gems:j.gems,streak:j.streak,\n next:j.next_in_seconds||0,chests:j.chests||[],server:true};}\nasync function rpc(fn,body,retried){\n var c=cfg(),s=sess();if(!c.url||!s)return null;\n try{\n  var r=await fetch(c.url.replace(/\\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',\n   headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.access_token,'apikey':c.key},\n   body:JSON.stringify(body||{})});\n  var j=null;try{j=await r.json();}catch(e){}\n  if(r.status===401&&!retried&&s.refresh_token){\n   var rr=await fetch(c.url.replace(/\\/$/,'')+'/auth/v1/token?grant_type=refresh_token',\n    {method:'POST',headers:{'Content-Type':'application/json','apikey':c.key},\n     body:JSON.stringify({refresh_token:s.refresh_token})});\n   if(rr.ok){var jj=await rr.json();\n    if(jj.access_token){ls('dipl-en-sess',JSON.stringify({access_token:jj.access_token,refresh_token:jj.refresh_token||s.refresh_token}));\n     return rpc(fn,body,true);}}}\n  return j;\n }catch(e){return null;}\n}\nasync function refresh(){\n if(sess()){var j=await rpc('ed_wallet_status',{});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();return state;}}\n state=fromLocal();renderHud();return state;\n}\n/* ---- HUD ---- */\nvar css=document.createElement('style');css.id='ed-energy-css';\ncss.textContent=\n'#edHud{position:static;display:flex;justify-content:flex-end;gap:6px;max-width:880px;margin:0 auto;padding:10px 16px 2px;box-sizing:border-box}'+\n'#edHud button{display:flex;align-items:center;gap:4px;border:1px solid var(--line,#ddd);background:var(--paper,#fff);color:var(--ink,#123);border-radius:999px;padding:5px 11px;font:700 .85rem/1 inherit;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.08)}'+\n'#edHud .en{color:#b8860b}#edHud .gm{color:#0e7490}'+\n'#edOv{position:fixed;inset:0;z-index:100002;background:rgba(8,15,35,.55);display:flex;align-items:flex-end;justify-content:center}'+\n'#edOv .card{background:var(--paper,#fff);color:var(--ink,#123);width:min(520px,100%);max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px}'+\n'@media(min-width:640px){#edOv{align-items:center}#edOv .card{border-radius:20px}}'+\n'#edOv h2{margin:0 0 4px;font-size:1.15rem}#edOv .sub{opacity:.75;font-size:.9rem;margin-bottom:12px}'+\n'#edOv .packs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}'+\n'#edOv .pack{border:1px solid var(--line,#ddd);border-radius:14px;padding:12px 6px;text-align:center;background:transparent;color:inherit;cursor:pointer;font:inherit}'+\n'#edOv .pack b{display:block;font-size:1.05rem}#edOv .pack:disabled{opacity:.45;cursor:not-allowed}'+\n'#edOv .chests{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin:10px 0}'+\n'#edOv .chest{border:1px solid var(--line,#ddd);border-radius:14px;padding:14px 6px;text-align:center;background:transparent;color:inherit;cursor:pointer;font:inherit}'+\n'#edOv .chest .ic{font-size:2rem;display:block}'+\n'#edOv .close{width:100%;padding:12px;border:0;border-radius:12px;background:var(--accent,#2563eb);color:#fff;font:700 1rem inherit;cursor:pointer;margin-top:8px}'+\n'.edPop{position:fixed;inset:0;z-index:100003;display:flex;align-items:center;justify-content:center;pointer-events:none}'+\n'.edPop .in{background:var(--paper,#fff);color:var(--ink,#123);border-radius:20px;padding:26px 34px;text-align:center;font-size:1.2rem;font-weight:800;box-shadow:0 18px 50px rgba(0,0,0,.3);animation:edPopA .45s cubic-bezier(.2,1.6,.4,1)}'+\n'.edPop .big{font-size:3rem;display:block;animation:edBounce .6s ease infinite alternate}'+\n'@keyframes edPopA{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}'+\n'@keyframes edBounce{from{transform:translateY(0) rotate(-4deg)}to{transform:translateY(-10px) rotate(4deg)}}'+\n'.edShake{animation:edShakeA .5s ease}@keyframes edShakeA{0%,100%{transform:rotate(0)}25%{transform:rotate(-6deg) scale(1.08)}75%{transform:rotate(6deg) scale(1.08)}}';\ndocument.head.appendChild(css);\nvar hud=document.createElement('div');hud.id='edHud';\nhud.innerHTML='<button type=\"button\" id=\"edHudBtn\" aria-label=\"Energy and gems\">'+\n '<span class=\"en\">⚡ <b id=\"edEnergy\">100</b></span>'+\n '<span class=\"gm\">💎 <b id=\"edGems\">0</b></span></button>';\n/* in-flow strip between sticky header and #dsMain: reserves its own\n   space, so it can never cover header icons or the CEFR level pill */\nfunction placeHud(){var main=document.getElementById('dsMain');\n if(main&&main.parentNode){if(hud.parentNode!==main.parentNode||hud.nextSibling!==main)main.parentNode.insertBefore(hud,main);}\n else if(!hud.parentNode)document.body.appendChild(hud);}\nplaceHud();setInterval(placeHud,1500);\ndocument.addEventListener('ed-pro-changed',function(){renderHud();});\nfunction fmtNext(s){if(!s)return '';var m=Math.floor(s/60),ss=s%60;\n return t('النقطة التالية بعد ','Next point in ')+m+':'+String(ss).padStart(2,'0');}\nfunction renderHud(){var hudEl=document.getElementById('edHud');var pro=isPro();if(hudEl)hudEl.style.display='flex';var e=document.getElementById('edEnergy');if(e)e.textContent=pro?'∞':(state?state.energy:100);if(!state)return;\n var g=document.getElementById('edGems');\n if(g)g.textContent=state.gems;\n var b=document.getElementById('edHudBtn');\n if(b)b.title=t('الطاقة ','Energy ')+(pro?'∞':state.energy+'/100')+' · '+\n   t('الجواهر ','Gems ')+state.gems+(state.next?' · '+fmtNext(state.next):'');\n}\nsetInterval(function(){if(!state)return;\n if(state.next>0){state.next--;if(state.next===0)refresh();else renderHud();}\n},1000);\nfunction celebrate(icon,text){\n var d=document.createElement('div');d.className='edPop';\n d.innerHTML='<div class=\"in\"><span class=\"big\">'+icon+'</span>'+esc(text)+'</div>';\n document.body.appendChild(d);setTimeout(function(){d.remove();},2200);\n}\n/* ---- shop + chests sheet ---- */\nvar PACKS=[[20,10],[50,20],[100,35]];\nfunction chestName(ty){return ty==='legendary'?t('أسطوري','Legendary'):ty==='rare'?t('نادر','Rare'):t('عادي','Normal');}\nfunction chestIcon(ty){return ty==='legendary'?'👑':ty==='rare'?'🎁':'📦';}\nasync function openSheet(){\n await refresh();\n var ov=document.createElement('div');ov.id='edOv';\n var packs=PACKS.map(function(p){\n  var dis=(isPro()||state.energy+p[0]>100||state.gems<p[1])?' disabled':'';\n  return '<button type=\"button\" class=\"pack\" data-pack=\"'+p[0]+'\"'+dis+'>⚡<b>+'+p[0]+'</b>'+\n   t('طاقة','energy')+'<br>💎 '+p[1]+'</button>';}).join('');\n var chests=state.chests.length?state.chests.map(function(c){\n  return '<button type=\"button\" class=\"chest\" data-chest=\"'+esc(c.id)+'\">'+\n   '<span class=\"ic\">'+chestIcon(c.type)+'</span>'+chestName(c.type)+'<br>'+\n   t('اضغط للفتح','Tap to open')+'</button>';}).join('')\n  :'<p class=\"sub\">'+t('لا صناديق بعد — أكمل درساً أو تحدياً لتكسب صندوقاً.','No chests yet — finish a lesson or challenge to earn one.')+'</p>';\n ov.innerHTML='<div class=\"card\" role=\"dialog\" aria-modal=\"true\">'+\n  '<h2>⚡ '+t('الطاقة والجواهر','Energy & Gems')+'</h2>'+\n  '<div class=\"sub\">'+t('طاقتك ','Your energy ')+'<b>'+(isPro()?'∞':state.energy+'/100')+'</b> · 💎 <b>'+state.gems+'</b>'+\n  (state.next?' · '+fmtNext(state.next):'')+\n  '<br>'+t('كل سؤال يخصم نقطة طاقة، وتتجدد 10 نقاط كل ساعة. 5 إجابات صحيحة متتالية = ترجع لك 1–5 طاقة عشوائياً.',\n           'Each question costs 1 energy; +10 every hour. 5 correct in a row = +1–5 energy at random.')+'</div>'+\n  '<h3>🛒 '+t('متجر الطاقة','Energy shop')+'</h3><div class=\"packs\">'+packs+'</div>'+\n  '<h3>🎁 '+t('صناديق المكافآت','Reward chests')+' ('+state.chests.length+')</h3>'+\n  '<div class=\"chests\">'+chests+'</div>'+\n  '<button type=\"button\" class=\"close\" id=\"edClose\">'+t('إغلاق','Close')+'</button></div>';\n document.body.appendChild(ov);\n ov.addEventListener('click',function(ev){if(ev.target===ov)ov.remove();});\n ov.querySelector('#edClose').onclick=function(){ov.remove();};\n ov.querySelectorAll('[data-pack]').forEach(function(b){\n  b.onclick=async function(){b.disabled=true;await buy(+b.dataset.pack);ov.remove();openSheet();};});\n ov.querySelectorAll('[data-chest]').forEach(function(b){\n  b.onclick=async function(){b.disabled=true;b.classList.add('edShake');\n   var award=await openChest(b.dataset.chest);\n   ov.remove();\n   if(award!=null)celebrate('💎','+'+award+' '+t('جوهرة!','gems!'));};});\n}\ndocument.getElementById('edHudBtn').onclick=openSheet;\nwindow.edOpenEnergyShop=openSheet;\n/* ---- actions ---- */\nasync function buy(pack){\n if(isPro()){toast2(t('طاقتك غير محدودة ∞','Your energy is unlimited ∞'));return;}\n var price={20:10,50:20,100:35}[pack];if(!price)return;\n if(sess()){var j=await rpc('ed_buy_energy',{p_pack:pack,p_event_key:'buy:'+uid()});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   toast2(j.ok?t('تم شراء الطاقة ⚡','Energy purchased ⚡')\n     :j.error==='energy_full'?t('طاقتك ممتلئة تقريباً','Energy almost full')\n     :t('جواهرك لا تكفي','Not enough gems'));return;}}\n var w=regen(localLoad());\n if(w.energy+pack>100){toast2(t('طاقتك ممتلئة تقريباً','Energy almost full'));return;}\n if(w.gems<price){toast2(t('جواهرك لا تكفي','Not enough gems'));return;}\n w.energy+=pack;w.gems-=price;localSave(w);state=fromLocal();renderHud();\n toast2(t('تم شراء الطاقة ⚡','Energy purchased ⚡'));\n}\nasync function openChest(id){\n if(sess()){var j=await rpc('ed_open_chest',{p_chest_id:id});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   return j.award_gems!=null?j.award_gems:null;}\n  return null;}\n var w=regen(localLoad());\n var c=w.chests.filter(function(x){return x.id===id;})[0];\n if(!c||c.status==='opened')return c?c.gems_awarded:null;\n var award=c.type==='legendary'?30+Math.floor(Math.random()*31)\n          :c.type==='rare'?10+Math.floor(Math.random()*16)\n          :3+Math.floor(Math.random()*8);\n c.status='opened';c.gems_awarded=award;w.gems+=award;localSave(w);\n state=fromLocal();renderHud();return award;\n}\nasync function grantChest(sourceKey,type){\n if(sess()){var j=await rpc('ed_grant_chest',{p_source_key:sourceKey,p_type:type});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   if(j.granted)celebrate(chestIcon(type),t('كسبت صندوقاً ','You earned a ')+chestName(type)+t('!',' chest!'));\n   return;}}\n var w=regen(localLoad());\n if(w.chests.some(function(c){return c.source_key===sourceKey;}))return;\n w.chests.push({id:uid(),type:type,source_key:sourceKey,status:'unopened'});\n localSave(w);state=fromLocal();renderHud();\n celebrate(chestIcon(type),t('كسبت صندوقاً ','You earned a ')+chestName(type)+t('!',' chest!'));\n}\nasync function answer(correct,eventKey){\n if(isPro()){\n  var pw=regen(localLoad());\n  if(pw.events.indexOf(eventKey)>=0)return{duplicate:true,unlimited:true};\n  pw.events.push(eventKey);pw.streak=correct?pw.streak+1:0;var paward=0;\n  if(pw.streak>=5){paward=1+Math.floor(Math.random()*5);pw.gems+=paward;pw.streak=0;}\n  localSave(pw);if(state){state.gems=pw.gems;state.streak=pw.streak;}renderHud();\n  if(paward)celebrate('💎','+'+paward+' '+t('جواهر! 5 صحيحة متتالية 🔥','gems! 5 in a row 🔥'));\n  return{ok:true,award_gems:paward,unlimited:true};\n }\n if(sess()){var j=await rpc('ed_answer',{p_event_key:eventKey,p_correct:!!correct});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   var saw=j.award_energy!=null?j.award_energy:0;\n   if(saw)celebrate('⚡','+'+saw+' '+t('طاقة! 5 صحيحة متتالية 🔥','energy! 5 in a row 🔥'));\n   return j;}\n  /* server unreachable or RPC absent: local wallet keeps free rules */ }\n var w=regen(localLoad());\n if(w.events.indexOf(eventKey)>=0){state=fromLocal();renderHud();return{duplicate:true};}\n if(w.energy<=0){state=fromLocal();renderHud();return{ok:false,error:'no_energy'};}\n w.energy--;w.events.push(eventKey);\n w.streak=correct?w.streak+1:0;var award=0;\n if(w.streak>=5){award=1+Math.floor(Math.random()*5);w.energy=Math.min(100,w.energy+award);w.streak=0;}\n localSave(w);state=fromLocal();renderHud();\n if(award)celebrate('⚡','+'+award+' '+t('طاقة! 5 صحيحة متتالية 🔥','energy! 5 in a row 🔥'));\n return{ok:true,award_energy:award};\n}\n/* ---- hook every question attempt (renderEx is the single question renderer) ---- */\nfunction hookQuestions(){\n if(typeof renderEx!=='function'||renderEx.__edEnergy)return;\n var orig=renderEx;\n var wrapped=function(ex,host,prev,cb){\n  if(prev)return orig(ex,host,prev,cb); /* already answered: no charge */\n  if(!isPro()&&state&&state.energy<=0){ /* free/guest: zero energy blocks questions */\n   host.innerHTML='<div style=\"text-align:center;padding:22px 10px\">'+\n    '<div style=\"font-size:2.6rem\">⚡</div><h3>'+t('نفدت طاقتك','Out of energy')+'</h3>'+\n    '<p>'+t('تتجدد الطاقة 10 نقاط كل ساعة','Energy refills +10 every hour')+\n    (state.next?' · <span id=\"edBlockNext\">'+fmtNext(state.next)+'</span>':'')+'</p>'+\n    '<button type=\"button\" class=\"btn\" id=\"edShopBtn\">🛒 '+t('اشترِ طاقة بالجواهر','Buy energy with gems')+'</button></div>';\n   var b=host.querySelector('#edShopBtn');if(b)b.onclick=openSheet;\n   return;\n  }\n  var done=false,eventKey='ans:'+uid();\n  return orig(ex,host,prev,function(res){\n   if(!done&&res&&!res.skipped){done=true;answer(!!res.ok,eventKey);}\n   if(cb)cb(res);\n  });\n };\n wrapped.__edEnergy=true;\n try{renderEx=wrapped;}catch(e){window.renderEx=wrapped;}\n}\n/* ---- chests from lesson / exam / daily-challenge completion ---- */\nvar SEEN_KEY='dipl-en-wallet-seen-v1';\nfunction seenLoad(){try{return JSON.parse(ls(SEEN_KEY)||'null');}catch(e){return null;}}\nfunction checkCompletions(){\n try{\n  var done=S.done||{},exams=S.exams||{},seen=seenLoad();\n  if(!seen){ /* first run: seed existing progress, no retroactive chests */\n   ls(SEEN_KEY,JSON.stringify({done:Object.keys(done),exams:Object.keys(exams)}));return;}\n  var changed=false;\n  Object.keys(done).forEach(function(k){\n   if(seen.done.indexOf(k)<0){seen.done.push(k);changed=true;\n    grantChest('lesson:'+k,done[k]>=0.9?'rare':'normal');}});\n  Object.keys(exams).forEach(function(k){\n   if(seen.exams.indexOf(k)<0){seen.exams.push(k);changed=true;\n    grantChest('exam:'+k,k.charAt(0)==='L'?'legendary':'rare');}});\n  if(changed)ls(SEEN_KEY,JSON.stringify(seen));\n }catch(e){}\n}\nfunction hookRewards(){\n if(typeof addXP!=='function'||addXP.__edEnergy)return;\n var orig=addXP;\n var wrapped=function(n){\n  var r=orig(n);\n  try{if(n===20)grantChest('daily:'+new Date().toISOString().slice(0,10),'normal');}catch(e){}\n  setTimeout(checkCompletions,300);\n  return r;\n };\n wrapped.__edEnergy=true;\n try{addXP=wrapped;}catch(e){window.addXP=wrapped;}\n checkCompletions();setInterval(checkCompletions,4000);\n}\nrefresh().then(function(){hookQuestions();hookRewards();});\ndocument.addEventListener('visibilitychange',function(){if(!document.hidden)refresh();});\nwindow.edWalletRefresh=refresh;\n})();\n</script>\n";
-if (!html.includes('english-diploma-energy')) {
-  if (!html.includes('</body>')) throw new Error('Required source not found: </body> for energy UI');
-  html = html.replace('</body>', edEnergyUi + '</body>');
-}
+const edEnergyUi = "<script id=\"english-diploma-energy\">\n(function(){\n'use strict';\nvar KEY='dipl-en-wallet-v1';\nfunction ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){return null;}}\nfunction sess(){try{var j=JSON.parse(ls('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}\nfunction cfg(){return window.SUPABASE_CONFIG||{};}\nfunction ar(){try{return (document.documentElement.lang||'ar').indexOf('en')!==0;}catch(e){return true;}}\nfunction t(a,e){return ar()?a:e;}\nfunction esc(s){return String(s==null?'':s).replace(/[&<>\"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c];});}\nfunction toast2(x){try{if(typeof toast==='function')toast(x);}catch(e){}}\nfunction sessUid(){try{var s=sess();if(!s)return null;var part=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');while(part.length%4)part+='=';return JSON.parse(atob(part)).sub||null;}catch(e){return null;}}\nfunction isPro(){try{var uid=sessUid();if(!uid)return false;var j=JSON.parse(ls('dipl-en-pro')||'null');return !!(j&&j.pro&&j.uid===uid&&(!j.exp||Date.parse(j.exp)>Date.now()));}catch(e){return false;}}\nfunction uid(){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,6);}\n/* ---- guest/local wallet (same rules; server is source of truth when signed in) ---- */\nfunction localLoad(){try{var w=JSON.parse(ls(KEY)||'null');if(w&&typeof w.energy==='number')return w;}catch(e){}\n return {energy:100,gems:0,streak:0,updated:Date.now(),events:[],chests:[]};}\nfunction localSave(w){w.events=(w.events||[]).slice(-400);ls(KEY,JSON.stringify(w));}\nfunction regen(w){var now=Date.now();\n if(w.energy>=100){w.updated=now;return w;}\n var pts=Math.floor((now-w.updated)/360000);\n if(pts>0){w.energy=Math.min(100,w.energy+pts);w.updated=w.energy>=100?now:w.updated+pts*360000;}\n return w;}\nfunction nextIn(w){if(w.energy>=100)return 0;return Math.max(0,360-Math.floor((Date.now()-w.updated)/1000)%360);}\nvar state=null; /* {energy,gems,streak,next,chests,server} */\nfunction fromLocal(){var w=regen(localLoad());localSave(w);\n return {energy:w.energy,gems:w.gems,streak:w.streak,next:nextIn(w),\n  chests:w.chests.filter(function(c){return c.status==='unopened';}),server:false};}\nfunction fromServer(j){return {energy:j.energy,gems:j.gems,streak:j.streak,\n next:j.next_in_seconds||0,chests:j.chests||[],server:true};}\nasync function rpc(fn,body,retried){\n var c=cfg(),s=sess();if(!c.url||!s)return null;\n try{\n  var r=await fetch(c.url.replace(/\\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',\n   headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.access_token,'apikey':c.key},\n   body:JSON.stringify(body||{})});\n  var j=null;try{j=await r.json();}catch(e){}\n  if(r.status===401&&!retried&&s.refresh_token){\n   var rr=await fetch(c.url.replace(/\\/$/,'')+'/auth/v1/token?grant_type=refresh_token',\n    {method:'POST',headers:{'Content-Type':'application/json','apikey':c.key},\n     body:JSON.stringify({refresh_token:s.refresh_token})});\n   if(rr.ok){var jj=await rr.json();\n    if(jj.access_token){ls('dipl-en-sess',JSON.stringify({access_token:jj.access_token,refresh_token:jj.refresh_token||s.refresh_token}));\n     return rpc(fn,body,true);}}}\n  return j;\n }catch(e){return null;}\n}\nasync function refresh(){\n if(sess()){var j=await rpc('ed_wallet_status',{});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();return state;}}\n state=fromLocal();renderHud();return state;\n}\n/* ---- HUD ---- */\nvar css=document.createElement('style');css.id='ed-energy-css';\ncss.textContent=\n'#edHud{position:static;display:flex;justify-content:flex-end;gap:6px;max-width:880px;margin:0 auto;padding:10px 16px 2px;box-sizing:border-box}'+\n'#edHud button{display:flex;align-items:center;gap:4px;border:1px solid var(--line,#ddd);background:var(--paper,#fff);color:var(--ink,#123);border-radius:999px;padding:5px 11px;font:700 .85rem/1 inherit;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.08)}'+\n'#edHud .en{color:#b8860b}#edHud .gm{color:#0e7490}'+\n'#edOv{position:fixed;inset:0;z-index:100002;background:rgba(8,15,35,.55);display:flex;align-items:flex-end;justify-content:center}'+\n'#edOv .card{background:var(--paper,#fff);color:var(--ink,#123);width:min(520px,100%);max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px}'+\n'@media(min-width:640px){#edOv{align-items:center}#edOv .card{border-radius:20px}}'+\n'#edOv h2{margin:0 0 4px;font-size:1.15rem}#edOv .sub{opacity:.75;font-size:.9rem;margin-bottom:12px}'+\n'#edOv .packs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}'+\n'#edOv .pack{border:1px solid var(--line,#ddd);border-radius:14px;padding:12px 6px;text-align:center;background:transparent;color:inherit;cursor:pointer;font:inherit}'+\n'#edOv .pack b{display:block;font-size:1.05rem}#edOv .pack:disabled{opacity:.45;cursor:not-allowed}'+\n'#edOv .chests{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin:10px 0}'+\n'#edOv .chest{border:1px solid var(--line,#ddd);border-radius:14px;padding:14px 6px;text-align:center;background:transparent;color:inherit;cursor:pointer;font:inherit}'+\n'#edOv .chest .ic{font-size:2rem;display:block}'+\n'#edOv .close{width:100%;padding:12px;border:0;border-radius:12px;background:var(--accent,#2563eb);color:#fff;font:700 1rem inherit;cursor:pointer;margin-top:8px}'+\n'.edPop{position:fixed;inset:0;z-index:100003;display:flex;align-items:center;justify-content:center;pointer-events:none}'+\n'.edPop .in{background:var(--paper,#fff);color:var(--ink,#123);border-radius:20px;padding:26px 34px;text-align:center;font-size:1.2rem;font-weight:800;box-shadow:0 18px 50px rgba(0,0,0,.3);animation:edPopA .45s cubic-bezier(.2,1.6,.4,1)}'+\n'.edPop .big{font-size:3rem;display:block;animation:edBounce .6s ease infinite alternate}'+\n'@keyframes edPopA{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}'+\n'@keyframes edBounce{from{transform:translateY(0) rotate(-4deg)}to{transform:translateY(-10px) rotate(4deg)}}'+\n'.edShake{animation:edShakeA .5s ease}@keyframes edShakeA{0%,100%{transform:rotate(0)}25%{transform:rotate(-6deg) scale(1.08)}75%{transform:rotate(6deg) scale(1.08)}}';\ndocument.head.appendChild(css);\nvar hud=document.createElement('div');hud.id='edHud';\nhud.innerHTML='<button type=\"button\" id=\"edHudBtn\" aria-label=\"Energy and gems\">'+\n '<span class=\"en\">⚡ <b id=\"edEnergy\">100</b></span>'+\n '<span class=\"gm\">💎 <b id=\"edGems\">0</b></span></button>';\n/* in-flow strip between sticky header and #dsMain: reserves its own\n   space, so it can never cover header icons or the CEFR level pill */\nfunction placeHud(){\n /* Home: badge lives in the home header slot (brand row area), placed\n    synchronously by renderHome via __edPlaceHud; elsewhere the in-flow\n    strip before #dsMain. Stale edr-map cannot hide it on home because\n    renderHome fixes body classes before its sig guard. */\n var slot=document.getElementById('edHudSlot');\n if(slot&&document.body.getAttribute('data-tab')==='home'&&\n    document.querySelector('#page [data-edr-home]')){\n   if(hud.parentNode!==slot)slot.appendChild(hud);\n   hud.classList.add('in-home');hud.style.display='flex';return;\n }\n hud.classList.remove('in-home');\n var main=document.getElementById('dsMain');\n if(main&&main.parentNode){if(hud.parentNode!==main.parentNode||hud.nextSibling!==main)main.parentNode.insertBefore(hud,main);}\n else if(!hud.parentNode)document.body.appendChild(hud);}\nwindow.__edPlaceHud=placeHud;\nplaceHud();setInterval(placeHud,1500);\ndocument.addEventListener('ed-pro-changed',function(){renderHud();});\nfunction fmtNext(s){if(!s)return '';var m=Math.floor(s/60),ss=s%60;\n return t('النقطة التالية بعد ','Next point in ')+m+':'+String(ss).padStart(2,'0');}\nfunction renderHud(){var hudEl=document.getElementById('edHud');var pro=isPro();if(hudEl)hudEl.style.display='flex';var e=document.getElementById('edEnergy');if(e)e.textContent=pro?'∞':(state?state.energy:100);if(!state)return;\n var g=document.getElementById('edGems');\n if(g)g.textContent=state.gems;\n var b=document.getElementById('edHudBtn');\n if(b)b.title=t('الطاقة ','Energy ')+(pro?'∞':state.energy+'/100')+' · '+\n   t('الجواهر ','Gems ')+state.gems+(state.next?' · '+fmtNext(state.next):'');\n}\nsetInterval(function(){if(!state)return;\n if(state.next>0){state.next--;if(state.next===0)refresh();else renderHud();}\n},1000);\nfunction celebrate(icon,text){\n var d=document.createElement('div');d.className='edPop';\n d.innerHTML='<div class=\"in\"><span class=\"big\">'+icon+'</span>'+esc(text)+'</div>';\n document.body.appendChild(d);setTimeout(function(){d.remove();},2200);\n}\n/* ---- shop + chests sheet ---- */\nvar PACKS=[[20,10],[50,20],[100,35]];\nfunction chestName(ty){return ty==='legendary'?t('أسطوري','Legendary'):ty==='rare'?t('نادر','Rare'):t('عادي','Normal');}\nfunction chestIcon(ty){return ty==='legendary'?'👑':ty==='rare'?'🎁':'📦';}\nasync function openSheet(){\n await refresh();\n var ov=document.createElement('div');ov.id='edOv';\n var packs=PACKS.map(function(p){\n  var dis=(isPro()||state.energy+p[0]>100||state.gems<p[1])?' disabled':'';\n  return '<button type=\"button\" class=\"pack\" data-pack=\"'+p[0]+'\"'+dis+'>⚡<b>+'+p[0]+'</b>'+\n   t('طاقة','energy')+'<br>💎 '+p[1]+'</button>';}).join('');\n var chests=state.chests.length?state.chests.map(function(c){\n  return '<button type=\"button\" class=\"chest\" data-chest=\"'+esc(c.id)+'\">'+\n   '<span class=\"ic\">'+chestIcon(c.type)+'</span>'+chestName(c.type)+'<br>'+\n   t('اضغط للفتح','Tap to open')+'</button>';}).join('')\n  :'<p class=\"sub\">'+t('لا صناديق بعد — أكمل درساً أو تحدياً لتكسب صندوقاً.','No chests yet — finish a lesson or challenge to earn one.')+'</p>';\n ov.innerHTML='<div class=\"card\" role=\"dialog\" aria-modal=\"true\">'+\n  '<h2>⚡ '+t('الطاقة والجواهر','Energy & Gems')+'</h2>'+\n  '<div class=\"sub\">'+t('طاقتك ','Your energy ')+'<b>'+(isPro()?'∞':state.energy+'/100')+'</b> · 💎 <b>'+state.gems+'</b>'+\n  (state.next?' · '+fmtNext(state.next):'')+\n  '<br>'+t('كل سؤال يخصم نقطة طاقة، وتتجدد 10 نقاط كل ساعة. 5 إجابات صحيحة متتالية = ترجع لك 1–5 طاقة عشوائياً.',\n           'Each question costs 1 energy; +10 every hour. 5 correct in a row = +1–5 energy at random.')+'</div>'+\n  '<h3>🛒 '+t('متجر الطاقة','Energy shop')+'</h3><div class=\"packs\">'+packs+'</div>'+\n  '<h3>🎁 '+t('صناديق المكافآت','Reward chests')+' ('+state.chests.length+')</h3>'+\n  '<div class=\"chests\">'+chests+'</div>'+\n  '<button type=\"button\" class=\"close\" id=\"edClose\">'+t('إغلاق','Close')+'</button></div>';\n document.body.appendChild(ov);\n ov.addEventListener('click',function(ev){if(ev.target===ov)ov.remove();});\n ov.querySelector('#edClose').onclick=function(){ov.remove();};\n ov.querySelectorAll('[data-pack]').forEach(function(b){\n  b.onclick=async function(){b.disabled=true;await buy(+b.dataset.pack);ov.remove();openSheet();};});\n ov.querySelectorAll('[data-chest]').forEach(function(b){\n  b.onclick=async function(){b.disabled=true;b.classList.add('edShake');\n   var award=await openChest(b.dataset.chest);\n   ov.remove();\n   if(award!=null)celebrate('💎','+'+award+' '+t('جوهرة!','gems!'));};});\n}\ndocument.getElementById('edHudBtn').onclick=openSheet;\nwindow.edOpenEnergyShop=openSheet;\n/* ---- actions ---- */\nasync function buy(pack){\n if(isPro()){toast2(t('طاقتك غير محدودة ∞','Your energy is unlimited ∞'));return;}\n var price={20:10,50:20,100:35}[pack];if(!price)return;\n if(sess()){var j=await rpc('ed_buy_energy',{p_pack:pack,p_event_key:'buy:'+uid()});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   toast2(j.ok?t('تم شراء الطاقة ⚡','Energy purchased ⚡')\n     :j.error==='energy_full'?t('طاقتك ممتلئة تقريباً','Energy almost full')\n     :t('جواهرك لا تكفي','Not enough gems'));return;}}\n var w=regen(localLoad());\n if(w.energy+pack>100){toast2(t('طاقتك ممتلئة تقريباً','Energy almost full'));return;}\n if(w.gems<price){toast2(t('جواهرك لا تكفي','Not enough gems'));return;}\n w.energy+=pack;w.gems-=price;localSave(w);state=fromLocal();renderHud();\n toast2(t('تم شراء الطاقة ⚡','Energy purchased ⚡'));\n}\nasync function openChest(id){\n if(sess()){var j=await rpc('ed_open_chest',{p_chest_id:id});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   return j.award_gems!=null?j.award_gems:null;}\n  return null;}\n var w=regen(localLoad());\n var c=w.chests.filter(function(x){return x.id===id;})[0];\n if(!c||c.status==='opened')return c?c.gems_awarded:null;\n var award=c.type==='legendary'?30+Math.floor(Math.random()*31)\n          :c.type==='rare'?10+Math.floor(Math.random()*16)\n          :3+Math.floor(Math.random()*8);\n c.status='opened';c.gems_awarded=award;w.gems+=award;localSave(w);\n state=fromLocal();renderHud();return award;\n}\nasync function grantChest(sourceKey,type){\n if(sess()){var j=await rpc('ed_grant_chest',{p_source_key:sourceKey,p_type:type});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   if(j.granted)celebrate(chestIcon(type),t('كسبت صندوقاً ','You earned a ')+chestName(type)+t('!',' chest!'));\n   return;}}\n var w=regen(localLoad());\n if(w.chests.some(function(c){return c.source_key===sourceKey;}))return;\n w.chests.push({id:uid(),type:type,source_key:sourceKey,status:'unopened'});\n localSave(w);state=fromLocal();renderHud();\n celebrate(chestIcon(type),t('كسبت صندوقاً ','You earned a ')+chestName(type)+t('!',' chest!'));\n}\nasync function answer(correct,eventKey){\n if(isPro()){\n  var pw=regen(localLoad());\n  if(pw.events.indexOf(eventKey)>=0)return{duplicate:true,unlimited:true};\n  pw.events.push(eventKey);pw.streak=correct?pw.streak+1:0;var paward=0;\n  if(pw.streak>=5){paward=1+Math.floor(Math.random()*5);pw.gems+=paward;pw.streak=0;}\n  localSave(pw);if(state){state.gems=pw.gems;state.streak=pw.streak;}renderHud();\n  if(paward)celebrate('💎','+'+paward+' '+t('جواهر! 5 صحيحة متتالية 🔥','gems! 5 in a row 🔥'));\n  return{ok:true,award_gems:paward,unlimited:true};\n }\n if(sess()){var j=await rpc('ed_answer',{p_event_key:eventKey,p_correct:!!correct});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   var saw=j.award_energy!=null?j.award_energy:0;\n   if(saw)celebrate('⚡','+'+saw+' '+t('طاقة! 5 صحيحة متتالية 🔥','energy! 5 in a row 🔥'));\n   return j;}\n  /* server unreachable or RPC absent: local wallet keeps free rules */ }\n var w=regen(localLoad());\n if(w.events.indexOf(eventKey)>=0){state=fromLocal();renderHud();return{duplicate:true};}\n if(w.energy<=0){state=fromLocal();renderHud();return{ok:false,error:'no_energy'};}\n w.energy--;w.events.push(eventKey);\n w.streak=correct?w.streak+1:0;var award=0;\n if(w.streak>=5){award=1+Math.floor(Math.random()*5);w.energy=Math.min(100,w.energy+award);w.streak=0;}\n localSave(w);state=fromLocal();renderHud();\n if(award)celebrate('⚡','+'+award+' '+t('طاقة! 5 صحيحة متتالية 🔥','energy! 5 in a row 🔥'));\n return{ok:true,award_energy:award};\n}\n/* ---- hook every question attempt (renderEx is the single question renderer) ---- */\nfunction hookQuestions(){\n if(typeof renderEx!=='function'||renderEx.__edEnergy)return;\n var orig=renderEx;\n var wrapped=function(ex,host,prev,cb){\n  if(prev)return orig(ex,host,prev,cb); /* already answered: no charge */\n  if(!isPro()&&state&&state.energy<=0){ /* free/guest: zero energy blocks questions */\n   host.innerHTML='<div style=\"text-align:center;padding:22px 10px\">'+\n    '<div style=\"font-size:2.6rem\">⚡</div><h3>'+t('نفدت طاقتك','Out of energy')+'</h3>'+\n    '<p>'+t('تتجدد الطاقة 10 نقاط كل ساعة','Energy refills +10 every hour')+\n    (state.next?' · <span id=\"edBlockNext\">'+fmtNext(state.next)+'</span>':'')+'</p>'+\n    '<button type=\"button\" class=\"btn\" id=\"edShopBtn\">🛒 '+t('اشترِ طاقة بالجواهر','Buy energy with gems')+'</button></div>';\n   var b=host.querySelector('#edShopBtn');if(b)b.onclick=openSheet;\n   return;\n  }\n  var done=false,eventKey='ans:'+uid();\n  return orig(ex,host,prev,function(res){\n   if(!done&&res&&!res.skipped){done=true;answer(!!res.ok,eventKey);}\n   if(cb)cb(res);\n  });\n };\n wrapped.__edEnergy=true;\n try{renderEx=wrapped;}catch(e){window.renderEx=wrapped;}\n}\n/* ---- chests from lesson / exam / daily-challenge completion ---- */\nvar SEEN_KEY='dipl-en-wallet-seen-v1';\nfunction seenLoad(){try{return JSON.parse(ls(SEEN_KEY)||'null');}catch(e){return null;}}\nfunction checkCompletions(){\n try{\n  var done=S.done||{},exams=S.exams||{},seen=seenLoad();\n  if(!seen){ /* first run: seed existing progress, no retroactive chests */\n   ls(SEEN_KEY,JSON.stringify({done:Object.keys(done),exams:Object.keys(exams)}));return;}\n  var changed=false;\n  Object.keys(done).forEach(function(k){\n   if(seen.done.indexOf(k)<0){seen.done.push(k);changed=true;\n    grantChest('lesson:'+k,done[k]>=0.9?'rare':'normal');}});\n  Object.keys(exams).forEach(function(k){\n   if(seen.exams.indexOf(k)<0){seen.exams.push(k);changed=true;\n    grantChest('exam:'+k,k.charAt(0)==='L'?'legendary':'rare');}});\n  if(changed)ls(SEEN_KEY,JSON.stringify(seen));\n }catch(e){}\n}\nfunction hookRewards(){\n if(typeof addXP!=='function'||addXP.__edEnergy)return;\n var orig=addXP;\n var wrapped=function(n){\n  var r=orig(n);\n  try{if(n===20)grantChest('daily:'+new Date().toISOString().slice(0,10),'normal');}catch(e){}\n  setTimeout(checkCompletions,300);\n  return r;\n };\n wrapped.__edEnergy=true;\n try{addXP=wrapped;}catch(e){window.addXP=wrapped;}\n checkCompletions();setInterval(checkCompletions,4000);\n}\nrefresh().then(function(){hookQuestions();hookRewards();});\ndocument.addEventListener('visibilitychange',function(){if(!document.hidden)refresh();});\nwindow.edWalletRefresh=refresh;\n})();\n</script>\n";
+upsertBlock('english-diploma-energy', edEnergyUi);
 
 // Support tickets + admin dashboard + grouped error logging.
 const edSupportUi = "<script id=\"english-diploma-support\">\n(function(){'use strict';\nfunction ls(k){try{return localStorage.getItem(k)}catch(e){return null}}\nfunction sess(){try{var j=JSON.parse(ls('dipl-en-sess')||'null');return j&&j.access_token?j:null}catch(e){return null}}\nfunction cfg(){return window.SUPABASE_CONFIG||{}}\nfunction esc(s){return String(s==null?'':s).replace(/[&<>\"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]})}\nfunction dev(){return (navigator.platform||'')+' '+(navigator.language||'')+' '+screen.width+'x'+screen.height}\nasync function call(body){\n var c=cfg(),s=sess();if(!c.url)return null;\n var h={'Content-Type':'application/json','apikey':c.key};\n if(s)h.Authorization='Bearer '+s.access_token;\n try{var r=await fetch(c.url.replace(/\\/$/,'')+'/functions/v1/support',{method:'POST',headers:h,body:JSON.stringify(body)});\n  var j=null;try{j=await r.json()}catch(e){}\n  return{ok:r.ok,status:r.status,j:j};}catch(e){return null}\n}\n/* grouped error logging (throttled, never blocks the app) */\nvar sentErr={},errCount=0;\nfunction logErr(kind,msg){\n try{\n  var k=kind+'|'+String(msg).slice(0,120);\n  if(sentErr[k]||errCount>=5)return;sentErr[k]=1;errCount++;\n  call({action:'log_error',kind:kind,message:String(msg).slice(0,500),page:location.pathname,device:dev()});\n }catch(e){}\n}\nwindow.addEventListener('error',function(e){logErr('js_error',(e&&e.message)||'error')});\nwindow.addEventListener('unhandledrejection',function(e){logErr('promise_error',String(e&&e.reason&&e.reason.message||e&&e.reason||'rejection'))});\nwindow.edLogError=logErr;\nfunction ov(html){\n var old=document.getElementById('edSupOv');if(old)old.remove();\n var o=document.createElement('div');o.id='edSupOv';\n o.setAttribute('style','position:fixed;inset:0;z-index:100003;background:rgba(0,0,0,.55);overflow:auto;padding:16px');\n o.innerHTML='<div class=\"card\" style=\"max-width:600px;margin:24px auto;background:var(--paper,#fff);color:var(--ink,#111);border-radius:16px;padding:18px\">'+html+\n '<button type=\"button\" class=\"dsbtn\" id=\"edSupClose\" style=\"margin-top:14px\">\u0625\u063a\u0644\u0627\u0642</button></div>';\n document.body.appendChild(o);\n o.querySelector('#edSupClose').onclick=function(){o.remove()};\n o.addEventListener('click',function(e){if(e.target===o)o.remove()});\n return o;\n}\nvar stAr={new:'\ud83c\udd95 \u062c\u062f\u064a\u062f',in_progress:'\u23f3 \u0642\u064a\u062f \u0627\u0644\u0645\u0639\u0627\u0644\u062c\u0629',resolved:'\u2705 \u062a\u0645 \u0627\u0644\u062d\u0644',closed:'\u0645\u063a\u0644\u0642'};\nasync function openSupport(){\n if(!sess()){ov('<h2 style=\"margin-top:0\">\u0627\u0644\u062f\u0639\u0645 \u0627\u0644\u0641\u0646\u064a</h2><p>\u0633\u062c\u0651\u0644 \u0627\u0644\u062f\u062e\u0648\u0644 \u0623\u0648\u0644\u0627\u064b \u062d\u062a\u0649 \u0646\u0642\u062f\u0631 \u0646\u062a\u0627\u0628\u0639 \u0628\u0644\u0627\u063a\u0643 \u0648\u0646\u0631\u062f \u0639\u0644\u064a\u0643.</p>');return}\n var o=ov('<h2 style=\"margin-top:0\">\ud83d\udedf \u0627\u0644\u062f\u0639\u0645 \u0627\u0644\u0641\u0646\u064a</h2>'+\n '<p>\u0639\u0646\u062f\u0643 \u0645\u0634\u0643\u0644\u0629\u061f \u0627\u0643\u062a\u0628\u0647\u0627 \u0647\u0646\u0627 \u0648\u0628\u064a\u0648\u0635\u0644 \u0628\u0644\u0627\u063a\u0643 \u0644\u0644\u0625\u062f\u0627\u0631\u0629 \u0628\u0631\u0642\u0645 \u0645\u0631\u062c\u0639 \u062a\u0642\u062f\u0631 \u062a\u062a\u0627\u0628\u0639\u0647.</p>'+\n '<label>\u0646\u0648\u0639 \u0627\u0644\u0645\u0634\u0643\u0644\u0629<br><select id=\"edSupCat\" style=\"width:100%;padding:10px;border-radius:10px;margin:4px 0 10px\">'+\n '<option value=\"login\">\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062f\u062e\u0648\u0644</option><option value=\"audio\">\u0627\u0644\u0635\u0648\u062a</option><option value=\"mic\">\u0627\u0644\u0645\u064a\u0643\u0631\u0648\u0641\u0648\u0646</option>'+\n '<option value=\"progress\">\u062d\u0641\u0638 \u0627\u0644\u062a\u0642\u062f\u0645</option><option value=\"subscription\">\u0627\u0644\u0627\u0634\u062a\u0631\u0627\u0643 \u0648\u0627\u0644\u062f\u0639\u0648\u0627\u062a</option>'+\n '<option value=\"certificate\">\u0627\u0644\u0634\u0647\u0627\u062f\u0627\u062a</option><option value=\"other\">\u0623\u062e\u0631\u0649</option></select></label>'+\n '<label>\u0627\u0644\u0639\u0646\u0648\u0627\u0646<br><input id=\"edSupTitle\" maxlength=\"140\" style=\"width:100%;padding:10px;border-radius:10px;margin:4px 0 10px\" placeholder=\"\u0645\u062b\u0627\u0644: \u0627\u0644\u0635\u0648\u062a \u0644\u0627 \u064a\u0639\u0645\u0644 \u0641\u064a \u062f\u0631\u0633 \u0627\u0644\u0627\u0633\u062a\u0645\u0627\u0639\"></label>'+\n '<label>\u0627\u0634\u0631\u062d \u0627\u0644\u0645\u0634\u0643\u0644\u0629<br><textarea id=\"edSupBody\" rows=\"4\" maxlength=\"4000\" style=\"width:100%;padding:10px;border-radius:10px;margin:4px 0 10px\" placeholder=\"\u0627\u064a\u0634 \u0635\u0627\u0631 \u0628\u0627\u0644\u0636\u0628\u0637\u061f \u0648\u0645\u062a\u0649\u061f\"></textarea></label>'+\n '<button type=\"button\" class=\"dsbtn\" id=\"edSupSend\">\u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0628\u0644\u0627\u063a</button><p id=\"edSupMsg\"></p>'+\n '<h3>\u0628\u0644\u0627\u063a\u0627\u062a\u064a</h3><div id=\"edSupMine\">\u062c\u0627\u0631\u064d \u0627\u0644\u062a\u062d\u0645\u064a\u0644\u2026</div>');\n o.querySelector('#edSupSend').onclick=async function(){\n  var btn=this,msg=o.querySelector('#edSupMsg');\n  var title=o.querySelector('#edSupTitle').value.trim(),body=o.querySelector('#edSupBody').value.trim();\n  if(title.length<3||body.length<5){msg.textContent='\u0627\u0643\u062a\u0628 \u0639\u0646\u0648\u0627\u0646\u0627\u064b \u0648\u0634\u0631\u062d\u0627\u064b \u0623\u0648\u0636\u062d \u0634\u0648\u064a.';return}\n  btn.disabled=true;msg.textContent='\u062c\u0627\u0631\u064d \u0627\u0644\u0625\u0631\u0633\u0627\u0644\u2026';\n  var r=await call({action:'create_ticket',category:o.querySelector('#edSupCat').value,title:title,body:body,device:dev(),platform:(window.Capacitor?'android':'web')});\n  if(r&&r.ok&&r.j&&r.j.ok){msg.innerHTML='\u2705 \u0648\u0635\u0644 \u0628\u0644\u0627\u063a\u0643. \u0631\u0642\u0645 \u0627\u0644\u0645\u0631\u062c\u0639: <b dir=\"ltr\">'+esc(r.j.ticket.ref)+'</b>';loadMine(o)}\n  else{msg.textContent='\u274c \u062a\u0639\u0630\u0651\u0631 \u0627\u0644\u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0622\u0646. \u062d\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062e\u0631\u0649.';btn.disabled=false}\n };\n loadMine(o);\n}\nasync function loadMine(o){\n var host=o.querySelector('#edSupMine');if(!host)return;\n var r=await call({action:'my_tickets'});\n if(!r||!r.ok||!r.j){host.textContent='\u062a\u0639\u0630\u0651\u0631 \u062a\u062d\u0645\u064a\u0644 \u0628\u0644\u0627\u063a\u0627\u062a\u0643 \u0627\u0644\u0622\u0646.';return}\n var ts=r.j.tickets||[];\n host.innerHTML=ts.length?ts.map(function(t){\n  return '<div style=\"border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;margin:8px 0\">'+\n  '<b>'+esc(t.title)+'</b> \u2014 '+(stAr[t.status]||esc(t.status))+\n  '<br><small dir=\"ltr\">'+esc(t.ref)+'</small> \u00b7 <small>'+esc(String(t.created_at).slice(0,10))+'</small>'+\n  (t.admin_reply?'<br>\u0631\u062f \u0627\u0644\u0625\u062f\u0627\u0631\u0629: '+esc(t.admin_reply):'')+'</div>'}).join('')\n  :'<p>\u0645\u0627 \u0639\u0646\u062f\u0643 \u0628\u0644\u0627\u063a\u0627\u062a \u0628\u0639\u062f.</p>';\n}\nasync function openAdmin(){\n var o=ov('<h2 style=\"margin-top:0\">\ud83d\udee0\ufe0f \u0644\u0648\u062d\u0629 \u0627\u0644\u0625\u062f\u0627\u0631\u0629</h2><div id=\"edAdmBody\">\u062c\u0627\u0631\u064d \u0627\u0644\u062a\u062d\u0645\u064a\u0644\u2026</div>');\n var body=o.querySelector('#edAdmBody');\n var r=await call({action:'admin_stats'});\n if(!r||!r.ok||!r.j||!r.j.ok){body.textContent='\u062a\u0639\u0630\u0651\u0631 \u062a\u062d\u0645\u064a\u0644 \u0627\u0644\u0644\u0648\u062d\u0629 (\u062a\u0623\u0643\u062f \u0623\u0646\u0643 \u062f\u0627\u062e\u0644 \u0628\u062d\u0633\u0627\u0628 \u0627\u0644\u0625\u062f\u0627\u0631\u0629).';return}\n var s=r.j.stats;\n function box(t,v){return '<div style=\"border:1.5px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;text-align:center\"><b style=\"font-size:20px\">'+esc(v==null?'\u2014':v)+'</b><br><small>'+t+'</small></div>'}\n body.innerHTML='<div style=\"display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px\">'+\n  box('\u0627\u0644\u0637\u0644\u0627\u0628',s.users)+box('\u0627\u062d\u062a\u0631\u0627\u0641\u064a \u0646\u0634\u0637',s.pro_active)+box('\u0628\u0644\u0627\u063a\u0627\u062a \u062c\u062f\u064a\u062f\u0629',s.tickets_new)+\n  box('\u0623\u062e\u0637\u0627\u0621 \u062c\u062f\u064a\u062f\u0629',s.errors_new)+box('\u062f\u0639\u0648\u0627\u062a \u0646\u0627\u062c\u062d\u0629',s.referrals_ok)+box('\u062f\u0639\u0648\u0627\u062a \u0645\u0631\u0641\u0648\u0636\u0629',s.referrals_rejected)+\n  box('\u0625\u064a\u0645\u064a\u0644\u0627\u062a \u0628\u0627\u0644\u0627\u0646\u062a\u0638\u0627\u0631',s.email_pending)+box('\u0625\u064a\u0645\u064a\u0644\u0627\u062a \u0623\u064f\u0631\u0633\u0644\u062a',s.email_sent)+'</div>'+\n  '<h3>\u0627\u0644\u0628\u0644\u0627\u063a\u0627\u062a</h3><div id=\"edAdmTickets\">\u2026</div><h3>\u0627\u0644\u0623\u062e\u0637\u0627\u0621 \u0627\u0644\u0645\u062a\u0643\u0631\u0631\u0629</h3><div id=\"edAdmErrors\">\u2026</div>';\n var rt=await call({action:'admin_tickets'});\n var th=body.querySelector('#edAdmTickets');\n if(rt&&rt.j&&rt.j.tickets){\n  th.innerHTML=rt.j.tickets.length?rt.j.tickets.map(function(t){\n   return '<div style=\"border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;margin:8px 0\">'+\n   '<b>'+esc(t.title)+'</b> \u2014 '+(stAr[t.status]||esc(t.status))+'<br><small dir=\"ltr\">'+esc(t.ref)+'</small> \u00b7 '+esc(t.user_email||'')+\n   '<p style=\"margin:6px 0\">'+esc(t.body)+'</p>'+\n   '<div style=\"display:flex;gap:6px;flex-wrap:wrap\">'+\n   '<button type=\"button\" class=\"dsbtn\" data-tk=\"'+esc(t.ref)+'\" data-st=\"in_progress\">\u0642\u064a\u062f \u0627\u0644\u0645\u0639\u0627\u0644\u062c\u0629</button>'+\n   '<button type=\"button\" class=\"dsbtn\" data-tk=\"'+esc(t.ref)+'\" data-st=\"resolved\">\u062a\u0645 \u0627\u0644\u062d\u0644</button></div></div>'}).join('')\n   :'<p>\u0644\u0627 \u0628\u0644\u0627\u063a\u0627\u062a.</p>';\n  th.querySelectorAll('[data-tk]').forEach(function(b){b.onclick=async function(){\n   b.disabled=true;await call({action:'admin_update_ticket',ref:b.getAttribute('data-tk'),status:b.getAttribute('data-st')});openAdmin();}});\n }\n var re=await call({action:'admin_errors'});\n var eh=body.querySelector('#edAdmErrors');\n if(re&&re.j&&re.j.errors){\n  eh.innerHTML=re.j.errors.length?re.j.errors.map(function(e){\n   return '<div style=\"border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;margin:8px 0\">'+\n   '<b dir=\"ltr\">'+esc(e.kind)+'</b> \u00d7'+esc(e.occurrences)+' \u2014 '+(stAr[e.status]||esc(e.status))+\n   '<br><small dir=\"ltr\">'+esc(e.message)+'</small><br>'+\n   '<button type=\"button\" class=\"dsbtn\" data-er=\"'+esc(e.fingerprint)+'\">\u062a\u0645 \u0627\u0644\u062d\u0644</button></div>'}).join('')\n   :'<p>\u0644\u0627 \u0623\u062e\u0637\u0627\u0621 \u0645\u0633\u062c\u0644\u0629.</p>';\n  eh.querySelectorAll('[data-er]').forEach(function(b){b.onclick=async function(){\n   b.disabled=true;await call({action:'admin_update_error',fingerprint:b.getAttribute('data-er'),status:'resolved'});openAdmin();}});\n }\n}\nvar adminChecked=false,isAdmin=false;\nfunction inject(){\n var page=document.querySelector('.dsPage');if(!page)return;\n if(!page.querySelector('[data-act^=\"theme:\"]'))return;\n if(document.getElementById('edSupCard'))return;\n var head=page.querySelector('.dsh');if(!head)return;\n var d=document.createElement('div');\n d.innerHTML='<div class=\"card\" id=\"edSupCard\"><b>\ud83d\udedf \u0627\u0644\u062f\u0639\u0645 \u0627\u0644\u0641\u0646\u064a</b>'+\n '<p style=\"margin:6px 0\">\u0648\u0627\u062c\u0647\u062a\u0643 \u0645\u0634\u0643\u0644\u0629\u061f \u0628\u0644\u0651\u063a\u0646\u0627 \u0645\u0646 \u0647\u0646\u0627 \u0648\u062a\u0627\u0628\u0639 \u062d\u0627\u0644\u0629 \u0628\u0644\u0627\u063a\u0643 \u0628\u0631\u0642\u0645 \u0645\u0631\u062c\u0639.</p>'+\n '<div style=\"display:flex;gap:8px;flex-wrap:wrap\"><button type=\"button\" class=\"dsbtn\" id=\"edSupBtn\">\u0641\u062a\u062d \u0627\u0644\u062f\u0639\u0645 \u0627\u0644\u0641\u0646\u064a</button>'+\n '<span id=\"edAdmSlot\"></span></div></div>';\n head.parentNode.insertBefore(d.firstChild,head.nextSibling);\n document.getElementById('edSupBtn').onclick=openSupport;\n if(sess()&&!adminChecked){adminChecked=true;\n  call({action:'whoami'}).then(function(r){\n   isAdmin=!!(r&&r.j&&r.j.is_admin);\n   var slot=document.getElementById('edAdmSlot');\n   if(isAdmin&&slot){slot.innerHTML='<button type=\"button\" class=\"dsbtn\" id=\"edAdmBtn\">\ud83d\udee0\ufe0f \u0644\u0648\u062d\u0629 \u0627\u0644\u0625\u062f\u0627\u0631\u0629</button>';\n    document.getElementById('edAdmBtn').onclick=openAdmin;}\n  });}\n}\nsetInterval(inject,1500);inject();\nwindow.__edSupport={openSupport:openSupport,openAdmin:openAdmin};\n})();\n</script>\n";
@@ -1261,6 +1270,7 @@ pkg2.dependencies = pkg2.dependencies || {};
 pkg2.dependencies['@capacitor/local-notifications'] = '^7.0.0';
 pkg2.dependencies['@capacitor/filesystem'] = '^7.0.0';
 pkg2.dependencies['@capacitor/share'] = '^7.0.0';
+pkg2.dependencies['@capacitor/app'] = '^7.0.0'; // build label: App.getInfo() version
 fs.writeFileSync('package.json', JSON.stringify(pkg2, null, 2) + '\n', 'utf8');
 
 
@@ -1360,6 +1370,22 @@ html = html.split('>العودة للفهرس</button>').join('>خريطة ال�
 html = html.split("T('خريطة المنهج','Curriculum map')").join("T('خريطة المستويات','Level map')");
 html = html.replace(/\.hm-[a-z-]+[^{}\n]*\{[^}]*\}/g, '');
 
+/* Bottom nav at the source (2026-12-27 root fix): legacy paint() rebuilds
+   #dsNav from this TABS array on every paint, so the 4 fixed sections
+   (home / practice / leaderboard / profile) must BE the array. Previously
+   paint rebuilt 5 legacy tabs and interval relabelers raced to convert
+   learn->leaderboard and remove progress, which flashed a huge/transient
+   المتصدرون label. Progress stays reachable from the profile link. */
+if (!html.includes("{id:'leaderboard',ic:'trophy'")) replaceRequired(
+  /var TABS=\[\n  \{id:'home',[\s\S]*?\{id:'profile',[\s\S]*?\}\n\];/,
+  "var TABS=[\n" +
+  "  {id:'home',       ic:'house',     t:['الرئيسية','Home']},\n" +
+  "  {id:'practice',   ic:'target',    t:['التدريب','Practice']},\n" +
+  "  {id:'leaderboard',ic:'trophy',    t:['المتصدرون','Leaderboard']},\n" +
+  "  {id:'profile',    ic:'user-round',t:['الملف الشخصي','Profile']}\n" +
+  "];",
+  'legacy TABS array (4 fixed sections)');
+
 /* Early redesign queue: legacy/ds-shell scripts can call
    window.__edRedesign.renderHome() on first load before the redesign
    module (end of body) has defined it. Queue the request instead of
@@ -1451,12 +1477,50 @@ function mapHtml(items,kind){
   return h+'</div>';
 }
 function sigHome(){return 'home|'+curLevel()+'|'+(S.xp||0)+'|'+Object.keys(S.done||{}).length+'|'+whoName()+'|'+(ar()?'ar':'en');}
+function clearHomeCards(){
+  ['edSrsHome','edPlanHome','edHomeMiniRow'].forEach(function(id){
+    var el=document.getElementById(id);if(el)el.remove();
+  });
+}
+function updateBuildLabel(){
+  var el=document.getElementById('edBuildLabel');if(!el)return;
+  var marker='نسخة 2026-12-27 · إصلاح المجتمع';
+  if(window.__edBuildVersion){el.textContent='بناء '+window.__edBuildVersion+' · '+marker;return;}
+  el.textContent=marker;
+  try{
+    var cap=window.Capacitor,app=cap&&cap.Plugins&&cap.Plugins.App;
+    if(!app&&cap&&typeof cap.registerPlugin==='function')app=cap.registerPlugin('App');
+    if(app&&app.getInfo)app.getInfo().then(function(info){
+      if(info&&(info.version||info.build)){
+        window.__edBuildVersion=String(info.version||info.build);
+        var el2=document.getElementById('edBuildLabel');
+        if(el2)el2.textContent='بناء '+window.__edBuildVersion+' · '+marker;
+      }
+    }).catch(function(){});
+  }catch(e){}
+}
+function ensureHomeExtras(){
+  /* Synchronous coordinators: mini row cards + energy/gems badge + build
+     label are in place in the same frame as renderHome, no intervals. */
+  try{if(window.__edSRS&&window.__edSRS.refreshCard)window.__edSRS.refreshCard();}catch(e){}
+  try{if(window.__edPlan&&window.__edPlan.refreshCard)window.__edPlan.refreshCard();}catch(e){}
+  try{if(window.__edPlaceHud)window.__edPlaceHud();}catch(e){}
+  updateBuildLabel();
+}
 function renderHome(){
   var page=document.getElementById('page');if(!page)return;
+  /* Class/view fix BEFORE the sig guard: a stale edr-map class or
+     R.view='lesson' left by a lesson must never hide the badge or block
+     returning home just because the home signature is unchanged. */
+  mode='home';
+  document.body.classList.add('edr-home');document.body.classList.remove('edr-map');
+  document.body.setAttribute('data-tab','home');document.body.setAttribute('data-view','own');
+  try{if(typeof R!=='undefined')R.view='index';}catch(e){}
   var sig=sigHome();
-  if(page.querySelector('[data-edr-home]')&&lastSig===sig)return;
-  lastSig=sig;mode='home';
-  document.body.classList.add('edr-home');document.body.classList.remove('edr-map');document.body.setAttribute('data-tab','home');
+  if(page.querySelector('[data-edr-home]')&&page.querySelector('#edHomeMiniRow')&&lastSig===sig){
+    ensureHomeExtras();applyNav();return;
+  }
+  lastSig=sig;
   var lv=curLevel(),nm=whoName(),p=pctOf(lv);
   var items=LEVELS.map(function(L){
     return {id:L,circle:L,title:L,sub:EN_NAME[L],state:levelState(L),stars:starsOfLv(L),
@@ -1465,8 +1529,11 @@ function renderHome(){
   page.innerHTML='<div class="dsPage edr-page" data-edr-home="1">'+
     '<div class="edr-brand"><img src="./icon-192.png" alt="" width="44" height="44"><div><b>Diploma English</b><small>دبلوم إنجليزي</small></div>'+
     '<span class="edr-xp">⚡ '+esc(S.xp||0)+' XP</span></div>'+
+    '<div class="edr-buildrow"><span id="edBuildLabel" class="edr-build">نسخة 2026-12-27 · إصلاح المجتمع</span>'+
+    '<span id="edHudSlot"></span></div>'+
     '<div class="edr-greet"><small>'+greet()+'</small><h1>'+(nm?esc(nm)+'!':t('أهلاً بك!','Welcome!'))+'</h1>'+
     '<p>'+t('هيّا نتعلّم اليوم','Let’s learn today')+'</p></div>'+
+    '<div id="edHomeMiniRow" style="display:flex;gap:10px;align-items:stretch;margin:0 0 12px"></div>'+
     '<section class="edr-card" aria-label="'+t('مستواك الحالي','Your level')+'">'+
       '<small>'+t('مستواك الحالي','Your Level')+'</small>'+
       '<div class="edr-cardrow"><div><b class="edr-lv">'+lv+'</b><span class="edr-lvname">'+EN_NAME[lv]+'</span></div>'+
@@ -1479,10 +1546,11 @@ function renderHome(){
   page.querySelectorAll('[data-edr-level]').forEach(function(b){
     b.onclick=function(){showMap(b.getAttribute('data-edr-level'));};
   });
-  cleanHomeExtras();applyNav();
+  cleanHomeExtras();ensureHomeExtras();applyNav();
 }
 function showMap(lv){
   var page=document.getElementById('page');if(!page)return;
+  clearHomeCards();
   mode='map';mapLevel=lv;lastSig='map|'+lv+'|'+Object.keys(S.done||{}).length+'|'+(ar()?'ar':'en');
   document.body.classList.remove('edr-home');document.body.classList.add('edr-map');
   try{if(window.__ds&&window.__ds.leave)window.__ds.leave();}catch(e){}
@@ -1563,7 +1631,11 @@ function applyNav(){
     var spans=b.querySelectorAll('span');
     var sp=null;
     spans.forEach(function(x){if(!x.hasAttribute('data-nav-icon'))sp=x;});
-    if(sp&&labels[id]&&sp.textContent!==labels[id])sp.textContent=labels[id];
+    if(sp){sp.classList.add('ed-nav-label');
+      if(labels[id]&&sp.textContent!==labels[id])sp.textContent=labels[id];}
+    var icon=b.querySelector('svg,[data-nav-icon]');
+    if(icon){try{icon.classList.add('ed-nav-icon');}catch(e){}
+      if(icon.hasAttribute&&icon.hasAttribute('data-nav-icon'))icon.removeAttribute('style');}
     var active=(mode==='home'&&id==='home')||(mode==='map'&&id==='leaderboard')||
       (!mode&&document.body.getAttribute('data-tab')===id);
     if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
@@ -1622,6 +1694,7 @@ function cleanLessonHeader(){
 }
 function enforce(){
   applyNav();injectProgressLink();
+  if(mode!=='home'&&document.body.getAttribute('data-tab')!=='home')clearHomeCards();
   if(mode==='home'||document.body.getAttribute('data-tab')==='home')cleanHomeExtras();
   if(mode){document.querySelectorAll('#dsLearnHead').forEach(function(x){x.remove();});}
   cleanLessonHeader();
@@ -1655,6 +1728,7 @@ document.addEventListener('click',function(e){
     if(id==='home'){e.preventDefault();e.stopPropagation();returnLevel=null;lastSig='';renderHome();window.scrollTo(0,0);return;}
     if(id==='learn'){e.preventDefault();e.stopPropagation();showMap(curLevel());return;}
     mode=null;document.body.classList.remove('edr-home');document.body.classList.remove('edr-map');
+    document.body.setAttribute('data-tab',id);clearHomeCards();
     setTimeout(function(){applyNav();injectProgressLink();},80);
     return;
   }
@@ -1667,9 +1741,9 @@ document.addEventListener('click',function(e){
 var css=document.createElement('style');css.id='ed-redesign-css';
 css.textContent=
 '#dsNav{display:flex!important;z-index:100050!important}'+
-'@media(max-width:899px){#dsNav .nb{flex:1 1 0!important;min-width:0!important;max-width:none!important;padding:6px 2px!important;gap:2px!important}'+
-'#dsNav .nb span{font-size:12px!important;line-height:1.25!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;max-width:100%}'+
-'#dsNav .nb [data-nav-icon]{font-size:20px!important;line-height:1!important}}'+
+'#dsNav .nb .ed-nav-label{font-size:11.5px!important;line-height:1.25!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;max-width:100%}'+'#dsNav .nb .ed-nav-icon,#dsNav .nb svg,#dsNav .nb [data-nav-icon]{flex:none!important;width:22px;height:22px;font-size:20px;line-height:1}'+'.edr-buildrow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;min-height:34px}'+'.edr-build{font-size:11px;color:#94a3b8;font-weight:700;white-space:nowrap}'+'#edHudSlot #edHud{padding:0!important;margin:0!important;max-width:none!important}'+'@media(max-width:899px){#dsNav .nb{flex:1 1 0!important;min-width:0!important;max-width:none!important;padding:6px 2px!important;gap:2px!important}'+
+'#dsNav .nb .ed-nav-label{font-size:11.5px!important}'+
+'}'+
 'body{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}'+
 '#edCurrOv,#edSrsOv,#edVsOv{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))!important}'+
 '.dsPager{margin-bottom:18px}'+
@@ -3315,32 +3389,32 @@ function openLeaderboard(){renderLeaderboard();loadLeaderboard();}
 window.__edLeaderboard={open:openLeaderboard,recordXp:recordXp};
 /* ---------- bottom nav: replace الدروس with المتصدرون 🏆 ---------- */
 function convertNav(){
+  /* TABS in the legacy shell already renders home/practice/leaderboard/
+     profile (patch replaces the array at the source), so there is nothing
+     to convert or race: just ensure label/icon classes synchronously.
+     No inline 22px emoji repair branch. */
   var nav=document.getElementById('dsNav');if(!nav)return;
-  var btn=nav.querySelector('[data-tab="learn"]');
-  if(btn){
-    btn.setAttribute('data-tab','leaderboard');
-    btn.setAttribute('aria-label','المتصدرون');
-    var svg=btn.querySelector('svg');
-    if(svg){var sp=document.createElement('span');sp.textContent='🏆';
-      sp.setAttribute('data-nav-icon','1');
-      sp.style.cssText='font-size:22px;line-height:1';svg.replaceWith(sp);}
-    var label=btn.querySelector('span:last-child')||btn.querySelector('span');
-    if(label)label.textContent='المتصدرون';
-  }
-  var lb=nav.querySelector('[data-tab="leaderboard"]');
-  if(lb){var spans=lb.querySelectorAll('span');
-    /* repair builds where the label overwrote the trophy icon span */
-    if(spans.length>1&&spans[0].textContent.trim()==='المتصدرون'){
-      spans[0].textContent='🏆';spans[0].setAttribute('data-nav-icon','1');
-      spans[0].style.cssText='font-size:22px;line-height:1';}
-    spans.forEach(function(s){if(s.textContent.trim()==='الدروس')s.textContent='المتصدرون';});}
+  nav.querySelectorAll('[data-tab]').forEach(function(b){
+    var id=b.getAttribute('data-tab');
+    var label=null;
+    b.querySelectorAll('span').forEach(function(x){
+      if(!x.hasAttribute('data-nav-icon'))label=x;});
+    if(label){label.classList.add('ed-nav-label');
+      if(id==='leaderboard'&&label.textContent!=='المتصدرون')label.textContent='المتصدرون';}
+    var icon=b.querySelector('svg,[data-nav-icon]');
+    if(icon){try{icon.classList.add('ed-nav-icon');}catch(e){}
+      if(icon.hasAttribute&&icon.hasAttribute('data-nav-icon'))icon.removeAttribute('style');}
+  });
 }
 document.addEventListener('click',function(e){
   var b=e.target.closest?e.target.closest('#dsNav [data-tab]'):null;
   if(!b)return;
   if(b.getAttribute('data-tab')==='leaderboard'){
     e.preventDefault();e.stopPropagation();
-    try{document.body.classList.remove('edr-home');document.body.classList.remove('edr-map');}catch(x){}
+    try{document.body.classList.remove('edr-home');document.body.classList.remove('edr-map');
+      document.body.setAttribute('data-tab','leaderboard');
+      ['edSrsHome','edPlanHome','edHomeMiniRow'].forEach(function(id){
+        var el=document.getElementById(id);if(el)el.remove();});}catch(x){}
     openLeaderboard();
   }else if(state.timer){clearInterval(state.timer);state.timer=null;}
 },true);
@@ -3444,9 +3518,9 @@ setInterval(tick,1200);
 })();
 </script>
 `;
-  if(!html.includes('english-diploma-leaderboard')){
-    html=html.replace('</body>',block+'\n</body>');
-  }
+  /* replace-by-id: style + script, patch authoritative */
+  html=html.replace(/<style id="ed-leaderboard-css">[\s\S]*?<\/style>/,'');
+  upsertBlock('english-diploma-leaderboard', block);
 })();
 
 /* Speaking production in every core lesson (2026-12-26): shadowing +
@@ -4340,14 +4414,15 @@ function refreshCard(){
  /* ONE cumulative-review box on home only (Mohammed 2026-12-27).
     Redesign home detection, not legacy R.view (stale after lessons). */
  var view0='';try{view0=R.view;}catch(e){}
- var onHome=(document.body.classList.contains('edr-home')||
-   document.body.getAttribute('data-tab')==='home'||
-   !!document.querySelector('[data-edr-home]'))&&
+ /* Conjunction, not OR: stale edr-home class / [data-edr-home] marker
+     alone must not resurrect the card in profile/practice. */
+ var onHome=document.body.getAttribute('data-tab')==='home'&&
+   !!document.querySelector('#page [data-edr-home]')&&
    view0!=='lesson'&&view0!=='exam'&&
    document.body.getAttribute('data-view')!=='lesson'&&
    document.body.getAttribute('data-view')!=='exam';
- if(!onHome){if(old)old.remove();
-  var r0=document.getElementById('edHomeMiniRow');if(r0&&!r0.children.length)r0.remove();return;}
+ if(!onHome){['edSrsHome','edPlanHome','edHomeMiniRow'].forEach(function(id){
+    var el=document.getElementById(id);if(el)el.remove();});return;}
  var el=old||document.createElement('button');
  el.id='edSrsHome';el.type='button';
  el.style.cssText='flex:1 1 0;min-width:0;display:block;margin:0;padding:10px 12px;border-radius:16px;background:#e9f7f1;border:2px solid #bfe6d6;color:#14202b;cursor:pointer;text-align:right;font-family:inherit';
@@ -4359,7 +4434,7 @@ function refreshCard(){
  var row=document.getElementById('edHomeMiniRow');
  if(!row){
   row=document.createElement('div');row.id='edHomeMiniRow';
-  row.style.cssText='display:flex;gap:10px;width:calc(100% - 32px);margin:12px 16px 4px;align-items:stretch';
+  row.style.cssText='display:flex;gap:10px;align-items:stretch;margin:0 0 12px';
   var cardEl2=host.querySelector('.edr-card');
   var greet2=host.querySelector('.edr-greet');
   if(cardEl2&&cardEl2.parentNode)cardEl2.parentNode.insertBefore(row,cardEl2);
@@ -4378,13 +4453,11 @@ function tick(){
  }catch(e){}
 }
 setInterval(tick,2500);
-setTimeout(tick,800);
-window.__edSRS={seed:seed,due:dueCards,grade:grade,cumBlocks:cumBlocks,allCumBlocks:allCumBlocks,cardData:cardData,openReview:openReview,openReviewHub:openReviewHub,state:state,STEPS:STEPS};
+tick();setTimeout(tick,800);
+window.__edSRS={seed:seed,due:dueCards,grade:grade,cumBlocks:cumBlocks,allCumBlocks:allCumBlocks,cardData:cardData,openReview:openReview,openReviewHub:openReviewHub,state:state,STEPS:STEPS,refreshCard:refreshCard};
 })();
 </script>`;
-  if(!html.includes('english-diploma-srs')){
-    html=html.replace('</body>',block+'\n</body>');
-  }
+  upsertBlock('english-diploma-srs', block);
 })();
 
 
@@ -5233,14 +5306,13 @@ function refreshCard(){
  var host=document.getElementById('page')||document.body;
  var old=document.getElementById('edPlanHome');
  var view0='';try{view0=R.view;}catch(e){}
- var onHome=(document.body.classList.contains('edr-home')||
-   document.body.getAttribute('data-tab')==='home'||
-   !!document.querySelector('[data-edr-home]'))&&
+ var onHome=document.body.getAttribute('data-tab')==='home'&&
+   !!document.querySelector('#page [data-edr-home]')&&
    view0!=='lesson'&&view0!=='exam'&&
    document.body.getAttribute('data-view')!=='lesson'&&
    document.body.getAttribute('data-view')!=='exam';
- if(!onHome){if(old)old.remove();
-  var r0=document.getElementById('edHomeMiniRow');if(r0&&!r0.children.length)r0.remove();return;}
+ if(!onHome){['edSrsHome','edPlanHome','edHomeMiniRow'].forEach(function(id){
+    var el=document.getElementById(id);if(el)el.remove();});return;}
  var mins=Math.floor(st.minutes[today()]||0);
  var cur=currentLevel();
  var el=old||document.createElement('button');
@@ -5251,7 +5323,7 @@ function refreshCard(){
  var row=document.getElementById('edHomeMiniRow');
  if(!row){
   row=document.createElement('div');row.id='edHomeMiniRow';
-  row.style.cssText='display:flex;gap:10px;width:calc(100% - 32px);margin:12px 16px 4px;align-items:stretch';
+  row.style.cssText='display:flex;gap:10px;align-items:stretch;margin:0 0 12px';
   var cardEl=host.querySelector('.edr-card');
   var greet=host.querySelector('.edr-greet');
   if(cardEl&&cardEl.parentNode)cardEl.parentNode.insertBefore(row,cardEl);
@@ -5262,13 +5334,11 @@ function refreshCard(){
  el.onclick=openPlan;
 }
 setInterval(function(){try{refreshCard();}catch(e){}},2500);
-setTimeout(function(){try{refreshCard();}catch(e){}},900);
-window.__edPlan={open:openPlan,state:state,HOURS:HOURS,levelStats:levelStats,weeksLeft:weeksLeft,streak:streak,currentLevel:currentLevel};
+try{refreshCard();}catch(e){}setTimeout(function(){try{refreshCard();}catch(e){}},900);
+window.__edPlan={open:openPlan,state:state,HOURS:HOURS,levelStats:levelStats,weeksLeft:weeksLeft,streak:streak,currentLevel:currentLevel,refreshCard:refreshCard};
 })();
 </script>`;
-  if(!html.includes('english-diploma-study-plan')){
-    html=html.replace('</body>',block+'\n</body>');
-  }
+  upsertBlock('english-diploma-study-plan', block);
 })();
 
 
@@ -5610,16 +5680,17 @@ async function api(path,opts,retried){
 function rpc(fn,body){return api('/rest/v1/rpc/'+fn,{method:'POST',json:body||{}});}
 function errText(r){
  var m=(r&&r.j&&(r.j.message||r.j.error))||'';
- if(/login_required/.test(m)||r.status===401)return'سجّل الدخول أولاً، فمجتمع دبلوم إنجليزي للطلاب المسجلين.';
- if(/daily_limit/.test(m))return'وصلت إلى حد اليوم. عُد غداً للنشر من جديد.';
- if(/not_found/.test(m))return'هذا التسجيل لم يعد موجوداً.';
- if(/forbidden|row-level security|permission denied/i.test(m))return'ليس لديك صلاحية لهذا الإجراء. سجّل الدخول من جديد وحاول.';
- if(/empty_post/.test(m))return'اكتب رسالة أو سجّل صوتك أولاً.';
- if(/bad_path/.test(m))return'تعذّر نشر التسجيل. أعد تسجيل صوتك وحاول مجدداً.';
- if(/mime|content type|invalid.*type/i.test(m))return'صيغة التسجيل غير مدعومة على هذا الجهاز. أعد التسجيل وحاول مجدداً.';
- if(r.status===413||/too large|payload/i.test(m))return'التسجيل كبير جداً. سجّل مقطعاً أقصر وحاول مجدداً.';
- if(r.status===404)return'ميزة مجتمع دبلوم إنجليزي تُفعَّل على الخادم الآن، جرّب بعد قليل.';
- if(!r.status)return'تعذّر الاتصال بالخادم. تأكد من الإنترنت وحاول مجدداً.';
+ var code=(r&&r.status)?' (رمز '+r.status+')':'';
+ if(/login_required/.test(m)||r.status===401)return'سجّل الدخول أولاً، فمجتمع دبلوم إنجليزي للطلاب المسجلين.'+code;
+ if(/daily_limit/.test(m))return'وصلت إلى حد اليوم. عُد غداً للنشر من جديد.'+code;
+ if(/not_found/.test(m))return'هذا التسجيل لم يعد موجوداً.'+code;
+ if(/forbidden|row-level security|permission denied/i.test(m))return'ليس لديك صلاحية لهذا الإجراء. سجّل الدخول من جديد وحاول.'+code;
+ if(/empty_post/.test(m))return'اكتب رسالة أو سجّل صوتك أولاً.'+code;
+ if(/bad_path/.test(m))return'تعذّر نشر التسجيل. أعد تسجيل صوتك وحاول مجدداً.'+code;
+ if(/mime|content type|invalid.*type/i.test(m))return'صيغة التسجيل غير مدعومة على هذا الجهاز. أعد التسجيل وحاول مجدداً.'+code;
+ if(r.status===413||/too large|payload/i.test(m))return'التسجيل كبير جداً. سجّل مقطعاً أقصر وحاول مجدداً.'+code;
+ if(r.status===404)return'ميزة مجتمع دبلوم إنجليزي تُفعَّل على الخادم الآن، جرّب بعد قليل.'+code;
+ if(!r.status)return'تعذّر الاتصال بالخادم. تأكد من الإنترنت وحاول مجدداً.'+code;
  return'تعذّر إتمام الطلب الآن ('+(m||('رمز '+r.status))+'). حاول مجدداً.';
 }
 function extOf(mime){
@@ -6112,9 +6183,7 @@ window.__edVoiceShare={open:openFeed,publish:publishRecording,injectPublishCard:
 })();
 
 </script>`;
-  if(!html.includes('id="english-diploma-voice-share"')){
-    html=html.replace('</body>',block+'\n</body>');
-  }
+  upsertBlock('english-diploma-voice-share', block);
 })();
 
 
@@ -6270,7 +6339,7 @@ function openSheet(rec){
     var act=window.__edPendingRecAction;window.__edPendingRecAction=null;
     var okA=await act.run(rec);
     if(okA){closeSheet();toast2('✅ نُشر ردك الصوتي في المجتمع.');}
-    else{btn.disabled=false;status.textContent='تعذّر النشر الآن، حاول مجدداً.';}
+    else{btn.disabled=false;status.textContent='تعذّر النشر الآن، حاول مجدداً. (رد غير مكتمل من الخدمة)';}
     return;
    }
    var up=await vs.uploadAudio(rec.blob,rec.mime);
@@ -6284,7 +6353,7 @@ function openSheet(rec){
    closeSheet();
    toast2('✅ نُشر تسجيلك في مجتمع دبلوم إنجليزي.');
    if(vs.open)vs.open(r.j&&r.j.id);
-  }catch(e){btn.disabled=false;status.textContent='تعذّر النشر الآن، تأكد من اتصالك.';}
+  }catch(e){btn.disabled=false;status.textContent='تعذّر النشر الآن، تأكد من اتصالك. ('+((e&&e.message)||e)+')';}
  };
 }
 document.addEventListener('ed-recording-captured',function(e){
@@ -6326,9 +6395,7 @@ try{
 window.__edRecSheet={open:openSheet,close:closeSheet};
 })();
 </` + 'script>';
-  if (!html.includes('id="english-diploma-community-plus"')) {
-    html = html.replace('</body>', block + '\n</body>');
-  }
+  upsertBlock('english-diploma-community-plus', block);
 })();
 
 fs.writeFileSync(file, html, 'utf8');
