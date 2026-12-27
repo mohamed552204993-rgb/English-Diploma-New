@@ -67,6 +67,18 @@ jobs:
           MANIFEST=android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.RECORD_AUDIO' "$MANIFEST" || sed -i '/<manifest/a\    <uses-permission android:name="android.permission.RECORD_AUDIO" />' "$MANIFEST"
           grep -q 'android.permission.MODIFY_AUDIO_SETTINGS' "$MANIFEST" || sed -i '/<manifest/a\    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />' "$MANIFEST"
+          # Phase E item 15: certificate save to Documents on Android 7-9
+          grep -q 'android.permission.WRITE_EXTERNAL_STORAGE' "$MANIFEST" || sed -i '/<manifest/a\    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />' "$MANIFEST"
+          # Phase E item 15: drop the unused USE_EXACT_ALARM permission
+          python3 - <<'PYEOF'
+          import pathlib
+          m=pathlib.Path('android/app/src/main/AndroidManifest.xml');t=m.read_text()
+          if 'USE_EXACT_ALARM' not in t:
+              if 'xmlns:tools' not in t:
+                  t=t.replace('<manifest','<manifest xmlns:tools="http://schemas.android.com/tools"',1)
+              t=t.replace('</manifest>','    <uses-permission android:name="android.permission.USE_EXACT_ALARM" tools:node="remove" />\n</manifest>',1)
+              m.write_text(t)
+          PYEOF
           sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' "$MANIFEST"
           grep -q 'android:allowBackup' "$MANIFEST" || sed -i 's/<application/<application android:allowBackup="false"/' "$MANIFEST"
           sed -i 's/ android:debuggable="[^"]*"//' "$MANIFEST"
@@ -74,6 +86,8 @@ jobs:
           sed -i 's/android:usesCleartextTraffic="true"/android:usesCleartextTraffic="false"/' "$MANIFEST"
           grep -q 'android:usesCleartextTraffic' "$MANIFEST" || sed -i 's/<application/<application android:usesCleartextTraffic="false"/' "$MANIFEST"
           npx cap sync android
+          # Phase E item 15: remove zero-byte cordova placeholders from assets
+          find android/app/src/main/assets -name 'cordova*.js' -size 0 -delete 2>/dev/null || true
           if [ -f android/variables.gradle ]; then
             sed -i -E 's/minSdkVersion[[:space:]]*=[[:space:]]*[0-9]+/minSdkVersion = 24/' android/variables.gradle
           elif grep -q 'minSdkVersion' android/build.gradle; then
