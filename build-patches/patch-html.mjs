@@ -11013,6 +11013,178 @@ window.__edEnglishQuality=function(text,extraWords){
 })();
 
 
+/* ===== «متابعة» on skip + resume states (Mohammed, 2026-12-28) =====
+   Follow-up to PR #185/#186 («اريد علا الكل»). Two stuck states remained:
+   1) Speaking skip: the speak exercise's skip called cb with
+      skippedTask:true and the PR #185 wrapper exempted skippedTask
+      from the «متابعة» button (it assumed a 60ms auto-advance timer
+      in the long-task renderers would move on; the speak exercise has
+      no such timer), so «تم التخطي» showed with no button — stuck.
+      Same exemption hid the button after writing/extended/produce
+      skips, which instead auto-advanced after 60ms.
+   2) Resume: re-entering a lesson (saved run restored, or returning
+      to an answered question) renders with prev set; the wrapper
+      returned early, so feedback showed with NO «متابعة» — stuck
+      (the pager only exists on vocab/tip pages).
+   Fix, strict scope (button/stuck states only):
+   - skippedTask no longer exempt: every answered OR skipped exercise
+     gets the same in-flow full-width «متابعة» below its feedback.
+   - The 60ms auto-advance timers in speaking-production / extended /
+     writing skip handlers are removed: skip shows its message and
+     waits for the student's «متابعة» tap. No auto-advance anywhere.
+   - prev (resumed/returned-to answered or skipped question, every
+     exercise type incl. speak/produce/writing/extended) renders as
+     before, then the same «متابعة» is appended below the content;
+     one tap advances exactly one step via __edAutoNext. Retrying a
+     long task stays possible; the button is already there.
+   - Skills-curriculum lesson skip (edCurrSkip) no longer jumps
+     immediately: it shows «تم التخطي» + «متابعة» below it, one tap
+     goes to exactly the next lesson (or back to the level list).
+   - Daily challenge: «متابعة» below each answered task's feedback
+     (incl. resumed saved answers), one tap scrolls to exactly the
+     next unanswered task or the finish control. Scoring unchanged.
+   - Lesson tip check-question (qc): «متابعة» below its feedback,
+     one tap = the existing next-step/pager button.
+   Audited, already correct, unchanged: SRS/cumulative + دفتر أخطائي
+   (continue after answer, no skip UI), timed mock exam (no-feedback
+   timed flow kept as-is; skip marks «تم التخطي» and moves to next
+   unanswered), placement/level exams + quick quiz (renderEx path),
+   skills tests/curriculum radios + results, grammar/spec/old-section
+   cards, CEFR result, foundation/pronunciation/vocab/conversation
+   manual next buttons (renamed «متابعة» in PR #186). */
+(function(){
+  function repRS(oldStr,newStr,label,minCount){
+    var n=html.split(oldStr).length-1;
+    if(n<(minCount||1))throw new Error('CONTINUE-RESUME-SKIP anchor not found ('+n+'): '+label);
+    html=html.split(oldStr).join(newStr);
+    return n;
+  }
+  /* 1) Resume/prev + skip: same «متابعة» button, no exemptions. */
+  repRS("  var wrappedB=function(ex,host,prev,cb){\n"+
+        "   if(prev||!cb)return _rxB(ex,host,prev,cb);",
+        "  var wrappedB=function(ex,host,prev,cb){\n"+
+        "   if(!cb)return _rxB(ex,host,prev,cb);\n"+
+        "    if(prev){\n"+
+        "     /* Resumed / returned-to answered or skipped question\n"+
+        "        (Mohammed 2026-12-28): feedback renders as before, then\n"+
+        "        «متابعة» below all content; one tap = one step. */\n"+
+        "     var outPrev=_rxB(ex,host,prev,cb);\n"+
+        "     try{\n"+
+        "      if(!host.querySelector('[data-ed-continue]')){\n"+
+        "       var sigPrev=contextSig();\n"+
+        "       var bPrev=document.createElement('button');\n"+
+        "       bPrev.type='button';bPrev.className='btn';\n"+
+        "       bPrev.setAttribute('data-ed-continue','1');\n"+
+        "       bPrev.setAttribute('data-ed-resume-continue','1');\n"+
+        "       bPrev.style.cssText='display:block;width:100%;margin:14px 0 6px;padding:14px;min-height:52px;font-size:calc(17px*var(--ed-font-scale,1));font-weight:700;position:static';\n"+
+        "       bPrev.textContent='متابعة';\n"+
+        "       bPrev.onclick=function(){if(bPrev.disabled)return;bPrev.disabled=true;if(contextSig()===sigPrev)window.__edAutoNext();};\n"+
+        "       host.appendChild(bPrev);\n"+
+        "      }\n"+
+        "     }catch(e){}\n"+
+        "     return outPrev;\n"+
+        "    }",
+        'resume prev continue button');
+  repRS("     if(res&&res.skippedTask)return; /* recording skip already advances */\n",
+        "     /* Skipped tasks get «متابعة» too (Mohammed 2026-12-28):\n"+
+        "        no auto-advance after skip either. */\n",
+        'skip gets continue button');
+  /* 2) Remove skip auto-advance timers (speaking-production, extended
+        x2, writing x2) and say what to tap instead. */
+  repRS("setTimeout(function(){if(window.__edAutoNext)window.__edAutoNext();else{var nx=document.querySelector('.dsPager .btn:not(.ghost)');if(nx&&!nx.disabled)nx.click();}},60);",
+        "/* no auto-advance after skip: «متابعة» below (2026-12-28) */",
+        'skip auto-advance timers',5);
+  repRS("تم التخطي دون خصم طاقة — ننتقل للنشاط التالي",
+        "تم التخطي دون خصم طاقة — اضغط «متابعة» للانتقال للنشاط التالي",
+        'skip messages speaking/extended/writing',3);
+  /* 3) Skills-curriculum lesson skip: message + «متابعة», no jump. */
+  repRS(" var skipBtn=el.querySelector('#edCurrSkip');\n"+
+        " if(skipBtn)skipBtn.onclick=function(){\n"+
+        "  try{if(window.__edAM)window.__edAM.stop();}catch(e){}\n"+
+        "  var list=lessons(l.section,l.level),idx=list.indexOf(l);\n"+
+        "  if(idx>=0&&idx<list.length-1)openLesson(list[idx+1]);else openLevel(l.section,l.level);\n"+
+        " };",
+        " var skipBtn=el.querySelector('#edCurrSkip');\n"+
+        " if(skipBtn)skipBtn.onclick=function(){\n"+
+        "  try{if(window.__edAM)window.__edAM.stop();}catch(e){}\n"+
+        "  if(skipBtn.disabled)return;\n"+
+        "   skipBtn.disabled=true;skipBtn.textContent='⏭️ تم التخطي — اضغط «متابعة»';\n"+
+        "   if(!el.querySelector('[data-ed-curr-skip-continue]')){\n"+
+        "    var contBtn=document.createElement('button');\n"+
+        "    contBtn.type='button';contBtn.className='btn';\n"+
+        "    contBtn.setAttribute('data-ed-curr-skip-continue','1');\n"+
+        "    contBtn.style.cssText='display:block;width:100%;margin:14px 0 6px;padding:14px;min-height:52px;font-size:calc(17px*var(--ed-font-scale,1));font-weight:700;position:static';\n"+
+        "    contBtn.textContent='متابعة';\n"+
+        "    contBtn.onclick=function(){\n"+
+        "     if(contBtn.disabled)return;contBtn.disabled=true;\n"+
+        "     var list=lessons(l.section,l.level),idx=list.indexOf(l);\n"+
+        "     if(idx>=0&&idx<list.length-1)openLesson(list[idx+1]);else openLevel(l.section,l.level);\n"+
+        "    };\n"+
+        "    skipBtn.parentNode.insertBefore(contBtn,skipBtn.nextSibling);\n"+
+        "    setTimeout(function(){try{contBtn.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){}},60);\n"+
+        "  }\n"+
+        " };",
+        'skills curriculum skip continue');
+  /* 4) Daily challenge + tip check-question feedback: «متابعة». */
+  var enhancer2=[
+   '<script id="english-diploma-continue-resume-skip">',
+   '(function(){',
+   "'use strict';",
+   'if(window.__edContinueResumeSkip)return;window.__edContinueResumeSkip=true;',
+   'var BTN_CSS="display:block;width:100%;margin:14px 0 6px;padding:14px;min-height:52px;font-size:calc(17px*var(--ed-font-scale,1));font-weight:700;position:static";',
+   'function makeBtn(onTap){',
+   ' var b=document.createElement("button");',
+   ' b.type="button";b.className="btn edContBtn";b.setAttribute("data-ed-continue-resume-skip","1");',
+   ' b.style.cssText=BTN_CSS;b.textContent="متابعة";',
+   ' b.onclick=function(){onTap();};return b;',
+   '}',
+   'function scrollToEl(el){if(el)try{el.scrollIntoView({behavior:"smooth",block:"start"});}catch(e){}}',
+   'function hasBtn(el){return !!(el&&el.querySelector("[data-ed-continue-resume-skip]"));}', 
+   'function scanDaily(){',
+   ' document.querySelectorAll(".dc-task").forEach(function(task){',
+   '  var fb=task.querySelector(".dc-feedback");',
+   '  if(!fb||hasBtn(task))return;',
+   '  task.appendChild(makeBtn(function(){',
+   '   var tasks=Array.prototype.slice.call(document.querySelectorAll(".dc-task"));',
+   '   var idx=tasks.indexOf(task);',
+   '   for(var k=idx+1;k<tasks.length;k++){if(!tasks[k].querySelector(".dc-feedback")){scrollToEl(tasks[k]);return;}}',
+   '   scrollToEl(document.getElementById("dc-finish")||document.querySelector(".dc-finish"));',
+   '  }));',
+   ' });',
+   '}',
+   'function scanTipCheck(){',
+   ' document.querySelectorAll(".qc").forEach(function(qc){',
+   '  var r=qc.querySelector(".qr");',
+   '  if(!r||r.hidden||!r.textContent.trim()||hasBtn(qc))return;',
+   '  qc.appendChild(makeBtn(function(){',
+   '   var nxt=document.querySelector("[data-tsn]")||document.querySelector(".dsPager .btn:not(.ghost)");',
+   '   if(nxt&&!nxt.disabled){nxt.click();return;}',
+   '   if(window.__edAutoNext)window.__edAutoNext();',
+   '  }));',
+   ' });',
+   '}',
+   'var scheduled=false;',
+   'function scan(){scheduled=false;try{scanDaily();}catch(e){}try{scanTipCheck();}catch(e){}}',
+   'function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(scan);}',
+   'try{new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true});}catch(e){}',
+   'document.addEventListener("click",function(){setTimeout(schedule,60);},true);',
+   'schedule();',
+   '})();',
+   '<\/script>'
+  ].join('\n');
+  if(!html.includes('english-diploma-continue-resume-skip')){
+    html=html.replace('</body>',enhancer2+'\n</body>');
+  }
+  /* PWA shell cache bump so installed/web copies pick up the change. */
+  try{
+    var sw3=fs.readFileSync('www/sw.js','utf8');
+    fs.writeFileSync('www/sw.js',
+      sw3.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v16'),'utf8');
+  }catch(e){console.warn('CONTINUE-RESUME-SKIP sw bump: '+(e&&e.message));}
+  console.log('CONTINUE-RESUME-SKIP: «متابعة» after skip + on resumed answered questions, no auto-advance.');
+})();
+
+
 fs.writeFileSync(file, html, 'utf8');
 
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
