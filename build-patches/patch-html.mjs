@@ -1090,7 +1090,7 @@ if (!html.includes('english-diploma-support')) {
 // Login, lessons, progress saving, invites, support and account stay free.
 const edProGateUi = `<script id="english-diploma-pro-gate">
 (function(){'use strict';
-var PRO_ACTS={'s:reading':1,'s:listening':1,'s:talk':1,'s:writing':1,'s:vocab':1,'s:daily':1,'s:spec':1,'s:report':1,'s:grammar':1,'x:dict':1,'x:pron':1,'x:flash':1,'x:tutor':1,'s:mock':1,'x:certs':1,'x:badges':1,'study':1,'study-progress':1};
+var PRO_ACTS={'s:reading':1,'s:listening':1,'s:talk':1,'s:writing':1,'s:vocab':1,'s:daily':1,'s:spec':1,'s:report':1,'s:grammar':1,'x:dict':1,'x:pron':1,'x:flash':1,'x:tutor':1,'s:mock':1,'s:errbook':1,'x:certs':1,'x:badges':1,'study':1,'study-progress':1};
 var known=false,pro=false;
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){return null;}}
 function sess(){try{var j=JSON.parse(ls('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}
@@ -2298,6 +2298,8 @@ function openLesson(l){
   l.q.forEach(function(q,i){
    var sel=el.querySelector('input[name="cq'+i+'"]:checked');
    if(sel&&+sel.value===q[2])correct++;
+   else{try{ebAdd({kind:'mc',src:'تدريب · '+l.title,text:q[0],
+    options:q[1].slice(),answer:q[1][q[2]],why:q[3]||''});}catch(e){}}
   });
   el.querySelectorAll('.edCurrWhy').forEach(function(p){p.hidden=false;});
   var score=Math.round(100*correct/l.q.length);
@@ -2470,6 +2472,282 @@ document.addEventListener('click',function(e){
  e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
  openSection(ACT2SEC[b.dataset.act]);
 },true);
+/* ---- دفتر أخطائي (My Error Notebook), Pro, in Practice (2026-12-27) ----
+   Wrong answers from core lessons (renderEx), training lessons and the
+   mock exam are saved automatically with the correct answer and its
+   explanation. Practice session: at most 10 questions from the student's
+   own errors only. A question leaves the notebook only after being
+   answered correctly in practice on two different days; a new wrong
+   answer resets that count. State lives in S.errBook (synced with the
+   rest of S through progress; guests keep it locally). Removed entries
+   leave a tombstone in S.errBook.gone so sync merging with another
+   device cannot resurrect them; erring again after removal re-adds. */
+function ebStore(){
+ try{
+  if(typeof S!=='undefined'){
+   if(!S.errBook||typeof S.errBook!=='object')S.errBook={items:{},gone:{}};
+   if(!S.errBook.items)S.errBook.items={};
+   if(!S.errBook.gone)S.errBook.gone={};
+   return S.errBook;
+  }
+ }catch(e){}
+ return {items:{},gone:{}};
+}
+function ebPersist(){try{if(typeof save==='function')save();}catch(e){}}
+function ebHash(s){var n=5381;for(var i=0;i<String(s).length;i++)n=((n*33)^String(s).charCodeAt(i))>>>0;return 'e'+n.toString(36);}
+function ebStrip(t){return String(t==null?'':t).replace(/<[^>]+>/g,'').replace(/\s+/g,' ').trim();}
+function ebToday(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function ebAdd(entry){
+ if(!entry||!entry.text)return;
+ var st=ebStore();
+ var id=entry.id||ebHash(entry.text+'|'+(entry.answer||''));
+ var old=st.items[id];
+ var now=Math.max(Date.now(),(st.gone[id]||0)+1);
+ st.items[id]={
+  id:id,kind:entry.kind||'mc',text:entry.text,
+  options:entry.options||null,answer:entry.answer||'',
+  why:entry.why||'',say:entry.say||'',alts:entry.alts||null,
+  src:entry.src||'',n:(old?old.n||0:0)+1,days:[],t:now,
+  first:old?old.first||now:now
+ };
+ ebPersist();
+}
+function ebList(){
+ var st=ebStore(),out=[];
+ Object.keys(st.items).forEach(function(id){
+  var it=st.items[id];
+  if(!it||!it.text)return;
+  if(st.gone[id]&&(it.t||0)<=st.gone[id])return;
+  out.push(it);
+ });
+ out.sort(function(a,b){return (a.t||0)-(b.t||0);});
+ return out;
+}
+function ebCount(){return ebList().length;}
+/* capture: core lessons — renderEx is the single core question renderer */
+try{
+ if(typeof renderEx==='function'&&!renderEx.__edErrBook){
+  var ebOrigRenderEx=renderEx;
+  var ebWrapped=function(ex,host,prev,cb){
+   if(prev||!ex)return ebOrigRenderEx(ex,host,prev,cb);
+   return ebOrigRenderEx(ex,host,prev,function(res){
+    try{
+     if(res&&!res.skipped&&!res.ok){
+      if((ex.t==='mc'||ex.t==='listen')&&ex.o&&typeof ex.a==='number'){
+       ebAdd({kind:'mc',src:'درس أساسي',
+        text:ex.t==='listen'?'استمع ثم اختر الكلمة التي سمعتها':ebStrip(ex.q),
+        options:ex.o.slice(),answer:ex.o[ex.a],why:ebStrip(ex.why||''),
+        say:ex.say||''});
+      }else if(ex.t==='order'&&ex.s){
+       ebAdd({kind:'order',src:'درس أساسي',text:ebStrip(ex.q),
+        answer:ex.s,why:ebStrip(ex.why||'')});
+      }else if((ex.t==='type'||ex.t==='dict')&&ex.s){
+       ebAdd({kind:'type',src:'درس أساسي',
+        text:ex.t==='dict'?'اسمع الجملة ثم اكتبها بالإنجليزية':ebStrip(ex.q),
+        answer:ex.s,alts:ex.alts||null,why:ebStrip(ex.why||''),
+        say:ex.say||''});
+      }
+     }
+    }catch(e){}
+    if(cb)cb(res);
+   });
+  };
+  ebWrapped.__edErrBook=true;
+  renderEx=ebWrapped;
+ }
+}catch(e){}
+var ebSession=null;
+function openErrBook(){
+ if(window.__edIsPro!==true){try{if(window.__edProGate)window.__edProGate.upgrade();}catch(e){}return;}
+ var list=ebList();
+ var body='<div class="card"><b>📕 دفتر أخطائي · My Error Notebook</b>'+
+  '<p style="line-height:1.9;margin:8px 0">كل سؤال تغلط فيه في الدروس أو التدريب أو اختبار المحاكاة ينحفظ هنا تلقائياً مع الإجابة الصحيحة وشرحها. تدرّب على أخطائك أنت فقط، والسؤال ما يطلع من دفترك إلا إذا جاوبته صح في يومين مختلفين.</p>'+
+  '<p style="margin:6px 0"><b>في دفترك الآن: '+list.length+' سؤال</b></p>';
+ if(!list.length){
+  body+='<p style="line-height:1.9">دفترك فاضي 🎉 — ما عندك أخطاء محفوظة. أكمل دروسك، وأي غلطة بتجي هنا عشان تعالجها.</p></div>';
+ }else{
+  body+='<button type="button" class="dsbtn" id="edEbStart" style="margin-top:10px;width:100%">ابدأ تدريب أخطائي · '+Math.min(10,list.length)+' أسئلة</button></div>';
+  body+=list.slice(0,20).map(function(it){
+   return '<div class="card" style="margin-top:10px"><small style="opacity:.75">'+esc(it.src||'')+' · غلطت فيه '+(it.n||1)+' مرة'+((it.days&&it.days.length)?' · صح مرة واحدة، باقي يوم ثاني':'')+'</small>'+
+    '<div style="margin:6px 0"><b dir="auto">'+esc(it.text)+'</b></div>'+
+    '<p style="color:#059669;margin:6px 0">✓ الصحيحة: <span dir="auto">'+esc(it.answer)+'</span></p>'+
+    (it.why?'<p style="line-height:1.9;margin:6px 0">'+esc(it.why)+'</p>':'')+'</div>';
+  }).join('');
+  if(list.length>20)body+='<p style="opacity:.8;margin-top:10px">و'+(list.length-20)+' سؤالاً آخر في دفترك.</p>';
+ }
+ var el=shell('دفتر أخطائي',body);
+ ov.querySelector('#edCurrBack').onclick=close;
+ var st=el.querySelector('#edEbStart');
+ if(st)st.onclick=function(){ebStart();};
+}
+function ebStart(){
+ var items=ebList().slice(0,10);
+ if(!items.length){openErrBook();return;}
+ ebSession={items:items,i:0,ok:0,removed:0};
+ ebShow();
+}
+function ebGrade(it,ok){
+ var st=ebStore(),cur=st.items[it.id];
+ if(!cur)return false;
+ if(ok){
+  cur.days=cur.days||[];
+  var today=ebToday();
+  if(cur.days.indexOf(today)<0)cur.days.push(today);
+  cur.t=Date.now();
+  if(cur.days.length>=2){
+   delete st.items[it.id];
+   st.gone[it.id]=Date.now();
+   ebPersist();
+   return true;
+  }
+ }else{
+  cur.days=[];cur.n=(cur.n||1)+1;cur.t=Date.now();
+ }
+ ebPersist();
+ return false;
+}
+function ebShow(){
+ var s=ebSession;
+ if(!s)return;
+ if(s.i>=s.items.length){
+  var left=ebCount();
+  var body='<div class="card" style="text-align:center"><div style="font-size:2.4rem">📕</div>'+
+   '<h2 style="margin:6px 0">خلصت تدريب أخطائك</h2>'+
+   '<p style="line-height:1.9">جاوبت صح على '+s.ok+' من '+s.items.length+
+   (s.removed?'، وطلع '+s.removed+' سؤال من دفترك نهائياً ✅':'')+
+   '.<br>باقي في دفترك: '+left+' سؤال.</p>'+
+   '<p style="opacity:.85;line-height:1.9">السؤال يطلع من الدفتر إذا جاوبته صح في يومين مختلفين — ارجع بكرة وكمل.</p>'+
+   '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:12px">'+
+   '<button type="button" class="dsbtn" id="edEbAgain">دفتر أخطائي</button>'+
+   '<button type="button" class="dsbtn" id="edEbDone">إغلاق</button></div></div>';
+  var el=shell('دفتر أخطائي',body);
+  ov.querySelector('#edCurrBack').onclick=close;
+  el.querySelector('#edEbAgain').onclick=openErrBook;
+  el.querySelector('#edEbDone').onclick=close;
+  ebSession=null;
+  return;
+ }
+ var it=s.items[s.i];
+ var body='<div class="card"><small style="opacity:.75">السؤال '+(s.i+1)+' من '+s.items.length+' · '+
+  esc(it.src||'')+((it.days&&it.days.length)?' · جاوبته صح قبل، اليوم يطلع من دفترك إذا صح':'')+'</small>'+
+  '<div style="margin:10px 0"><b dir="auto" style="font-size:1.05rem">'+esc(it.text)+'</b></div>';
+ if(it.say)body+='<button type="button" class="dsbtn" id="edEbSay">🔊 استمع</button>';
+ body+='<div id="edEbAns" style="margin-top:12px"></div><div id="edEbFb"></div></div>';
+ var el=shell('دفتر أخطائي',body);
+ ov.querySelector('#edCurrBack').onclick=function(){ebSession=null;openErrBook();};
+ var sayBtn=el.querySelector('#edEbSay');
+ if(sayBtn)sayBtn.onclick=function(){say(it.say);};
+ var host=el.querySelector('#edEbAns'),fb=el.querySelector('#edEbFb');
+ var answered=false;
+ function finish(ok,chosenText){
+  if(answered)return;answered=true;
+  if(ok)s.ok++;
+  var removed=ebGrade(it,ok);
+  if(removed)s.removed++;
+  fb.innerHTML='<div style="margin-top:12px;line-height:1.9">'+
+   (ok?'<b style="color:#059669">✓ إجابة صحيحة</b>'+(removed?' — طلع هذا السؤال من دفترك ✅':' — باقي تجاوبه صح في يوم ثاني ويطلع من دفترك')
+      :'<b style="color:#dc2626">✗ إجابة غير صحيحة</b>'+(chosenText?' · إجابتك: <span dir="auto">'+esc(chosenText)+'</span>':'')+
+       '<br><span style="color:#059669">✓ الصحيحة: <span dir="auto">'+esc(it.answer)+'</span></span>')+
+   (it.why?'<p style="margin:6px 0">'+esc(it.why)+'</p>':'')+
+   '<button type="button" class="dsbtn" id="edEbNext" style="margin-top:8px;width:100%">'+
+   (s.i+1>=s.items.length?'عرض النتيجة':'التالي')+'</button></div>';
+  fb.querySelector('#edEbNext').onclick=function(){s.i++;ebShow();};
+ }
+ if(it.kind==='mc'&&it.options&&it.options.length){
+  var order=it.options.map(function(_,j){return j;});
+  for(var k=order.length-1;k>0;k--){var j2=Math.floor(Math.random()*(k+1));var tmp=order[k];order[k]=order[j2];order[j2]=tmp;}
+  host.innerHTML=order.map(function(j){
+   return '<button type="button" class="card" data-eb-opt="'+j+'" style="display:block;width:100%;text-align:right;cursor:pointer;margin-top:8px"><span dir="auto">'+esc(it.options[j])+'</span></button>';
+  }).join('');
+  host.querySelectorAll('[data-eb-opt]').forEach(function(b){
+   b.onclick=function(){
+    var chosen=it.options[+b.dataset.ebOpt];
+    host.querySelectorAll('[data-eb-opt]').forEach(function(x){
+     x.disabled=true;
+     if(it.options[+x.dataset.ebOpt]===it.answer)x.style.outline='2px solid #059669';
+     else if(x===b)x.style.outline='2px solid #dc2626';
+    });
+    finish(chosen===it.answer,chosen);
+   };
+  });
+ }else if(it.kind==='order'){
+  var words=String(it.answer).split(' ');
+  var bank=words.map(function(_,j){return j;});
+  for(var k2=bank.length-1;k2>0;k2--){var j3=Math.floor(Math.random()*(k2+1));var tmp2=bank[k2];bank[k2]=bank[j3];bank[j3]=tmp2;}
+  if(bank.every(function(v,j){return v===j;})&&bank.length>1){var t0=bank[0];bank[0]=bank[1];bank[1]=t0;}
+  var picks=[];
+  host.innerHTML='<p style="opacity:.85;margin:0 0 8px">رتّب الكلمات لتكوّن الجملة الصحيحة:</p>'+
+   '<div id="edEbSlots" dir="ltr" style="min-height:44px;border:1px dashed rgba(128,128,128,.5);border-radius:12px;padding:8px"></div>'+
+   '<div id="edEbPool" dir="ltr" style="margin-top:10px"></div>'+
+   '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="dsbtn" id="edEbCheck">تحقق</button>'+
+   '<button type="button" class="dsbtn" id="edEbClear">مسح</button></div>';
+  var slots=host.querySelector('#edEbSlots'),pool=host.querySelector('#edEbPool');
+  function draw(){
+   slots.innerHTML=picks.length?picks.map(function(bi,idx){
+    return '<button type="button" class="dsbtn" data-eb-slot="'+idx+'" style="margin:3px">'+esc(words[bi])+'</button>';
+   }).join(''):'<span style="opacity:.6">اضغط على الكلمات بالترتيب</span>';
+   pool.innerHTML=bank.filter(function(bi){return picks.indexOf(bi)<0;}).map(function(bi){
+    return '<button type="button" class="dsbtn" data-eb-word="'+bi+'" style="margin:3px">'+esc(words[bi])+'</button>';
+   }).join('');
+   slots.querySelectorAll('[data-eb-slot]').forEach(function(b){
+    b.onclick=function(){if(answered)return;picks.splice(+b.dataset.ebSlot,1);draw();};
+   });
+   pool.querySelectorAll('[data-eb-word]').forEach(function(b){
+    b.onclick=function(){if(answered)return;picks.push(+b.dataset.ebWord);draw();};
+   });
+   host.querySelector('#edEbCheck').disabled=answered||picks.length!==words.length;
+  }
+  host.querySelector('#edEbClear').onclick=function(){if(answered)return;picks=[];draw();};
+  host.querySelector('#edEbCheck').onclick=function(){
+   var built=picks.map(function(bi){return words[bi];}).join(' ');
+   finish(built===it.answer,built);
+  };
+  draw();
+ }else{
+  host.innerHTML='<input type="text" id="edEbInput" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" '+
+   'style="width:100%;box-sizing:border-box;padding:12px;border-radius:12px;font:inherit" placeholder="Write in English...">'+
+   '<button type="button" class="dsbtn" id="edEbCheck" style="margin-top:10px;width:100%">تحقق</button>';
+  var inp=host.querySelector('#edEbInput');
+  function checkType(){
+   var v=inp.value.trim();if(!v||answered)return;
+   var norm=function(t){return String(t).toLowerCase().replace(/[’‘]/g,"'").replace(/[.,!?;:\"]/g,'').replace(/\s+/g,' ').trim();};
+   var ok=norm(v)===norm(it.answer)||(it.alts||[]).some(function(a){return norm(a)===norm(v);});
+   inp.disabled=true;
+   finish(ok,v);
+  }
+  host.querySelector('#edEbCheck').onclick=checkType;
+  inp.addEventListener('keydown',function(e){if(e.key==='Enter')checkType();});
+ }
+}
+function injectErrBookCard(){
+ try{
+  if(document.body.getAttribute('data-tab')!=='practice')return;
+  var page=document.getElementById('page');if(!page)return;
+  if(page.querySelector('[data-ed-errbook-card]'))return;
+  var grid=page.querySelector('.pgrid');if(!grid||!grid.parentNode)return;
+  var n=ebCount();
+  var b=document.createElement('button');
+  b.type='button';b.className='card';b.setAttribute('data-act','s:errbook');b.setAttribute('data-ed-errbook-card','1');
+  b.setAttribute('style','display:block;width:100%;text-align:right;cursor:pointer;margin:0 0 12px;background:linear-gradient(135deg,#fef2f2,#fee2e2)');
+  b.innerHTML='<b style="font-size:1.1rem">📕 دفتر أخطائي · My Error Notebook</b> <span style="color:#b45309">⭐ احترافي</span>'+
+   '<div style="opacity:.85;line-height:1.8;margin-top:4px">'+
+   (n?('عندك '+n+' سؤال غلطت فيه — تدرّب عليها لين تطلع من دفترك.')
+     :'أخطاؤك في الدروس والتدريب والمحاكاة تنحفظ هنا تلقائياً، وتتدرّب عليها لين تتقنها.')+'</div>';
+  var mock=page.querySelector('[data-ed-mock-card]');
+  if(mock&&mock.parentNode===grid.parentNode)grid.parentNode.insertBefore(b,mock.nextSibling);
+  else grid.parentNode.insertBefore(b,grid);
+ }catch(e){}
+}
+document.addEventListener('click',function(e){
+ var b=e.target.closest?e.target.closest('[data-act="s:errbook"]'):null;
+ if(!b)return;
+ if(window.__edIsPro!==true)return; /* pro gate handles free users first */
+ e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+ openErrBook();
+},true);
+setInterval(injectErrBookCard,800);
+window.__edErrBook={add:ebAdd,list:ebList,count:ebCount,open:openErrBook,grade:ebGrade};
+
 /* ---- Mock Exam (اختبار محاكاة موقوت) in Practice, Pro-gated (2026-12-26) ----
    20 mixed questions from the student's level: 5 grammar/language-use
    (writing+speaking banks), 5 vocabulary (dictionary bank), 5 reading
@@ -2645,6 +2923,8 @@ function finishMock(timedOut){
  items.forEach(function(it,i){
   bySkill[it.skill].n++;
   if(mockState.answers[i]===it.answer){correct++;bySkill[it.skill].ok++;}
+  else{try{ebAdd({kind:'mc',src:'اختبار محاكاة · '+it.lesson.title,text:it.text,
+   options:it.options.slice(),answer:it.options[it.answer],why:it.why||''});}catch(e){}}
  });
  var score=Math.round(100*correct/items.length);
  var weakest=null,weakPct=101;
@@ -2729,7 +3009,7 @@ document.addEventListener('click',function(e){
 },true);
 setInterval(injectMockCard,800);
 
-window.__edCurriculum={open:openSection,mock:openMock,mockBuild:mockBuild,counts:function(){var o={};Object.keys(SECS).forEach(function(s){o[s]=lessons(s).length;});return o;},data:CURR_DATA};
+window.__edCurriculum={open:openSection,mock:openMock,errBook:openErrBook,mockBuild:mockBuild,counts:function(){var o={};Object.keys(SECS).forEach(function(s){o[s]=lessons(s).length;});return o;},data:CURR_DATA};
 })();
 </script>
 `;
