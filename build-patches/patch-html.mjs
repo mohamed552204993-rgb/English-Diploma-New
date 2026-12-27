@@ -7099,5 +7099,128 @@ setInterval(function(){if(!state().complete)box();},1200);
   html=html.replace(/<div id="edAudioDl"[\s\S]*?<\/div>/,'');
 })();
 
+// Admin moderation (Mohammed 2026-12-27): warn/ban 3 days or a week,
+// unban, permanent delete with typed-email confirmation, on each student
+// card in the admin lists; banned students see a blocking notice.
+(function(){
+  if(html.includes('english-diploma-admin-mod'))return;
+  const ui = `<script id="english-diploma-admin-mod">
+(function(){'use strict';
+function sess(){try{var j=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');return j&&j.access_token?j:null}catch(e){return null}}
+function cfg(){return window.SUPABASE_CONFIG||{}}
+async function call(body){
+ var c=cfg(),s=sess();if(!c.url||!s)return null;
+ try{var r=await fetch(c.url.replace(/\\/$/,'')+'/functions/v1/support',{method:'POST',
+  headers:{'Content-Type':'application/json','apikey':c.key,'Authorization':'Bearer '+s.access_token},
+  body:JSON.stringify(body)});
+  var j=null;try{j=await r.json()}catch(e){}
+  return{ok:r.ok,j:j};}catch(e){return null}
+}
+/* banned student: blocking notice with the end date */
+var banChecked=false;
+async function checkBan(){
+ if(banChecked||!sess())return;banChecked=true;
+ var r=await call({action:'ban_status'});
+ if(r&&r.j&&r.j.banned){
+  var d=document.createElement('div');
+  d.setAttribute('style','position:fixed;inset:0;z-index:100010;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:20px');
+  d.innerHTML='<div style="background:var(--paper,#fff);color:var(--ink,#111);border-radius:16px;padding:22px;max-width:420px;text-align:center">'
+   +'<h2 style="margin-top:0">⚠️ حسابك موقوف مؤقتاً</h2>'
+   +'<p>تم إيقاف حسابك بسبب مخالفة. تقدر ترجع تدخل بعد:</p>'
+   +'<p><b>'+String(r.j.banned_until||'').slice(0,10)+'</b></p>'
+   +'<p><small>تكرار المخالفة قد يؤدي لحذف الحساب نهائياً.</small></p></div>';
+  document.body.appendChild(d);
+ }
+}
+setInterval(checkBan,3000);checkBan();
+/* moderation buttons on admin student/pro cards */
+var bansCache=null,bansAt=0;
+async function loadBans(){
+ if(bansCache&&Date.now()-bansAt<30000)return bansCache;
+ var r=await call({action:'admin_bans'});
+ bansCache={};bansAt=Date.now();
+ if(r&&r.j&&Array.isArray(r.j.bans))r.j.bans.forEach(function(b){bansCache[String(b.email||'').toLowerCase()]=b});
+ return bansCache;
+}
+function btn(label){var b=document.createElement('button');b.type='button';b.className='dsbtn';b.textContent=label;b.style.margin='2px';return b}
+async function decorate(){
+ var host=document.getElementById('edAdmStudents');if(!host)return;
+ var cards=host.querySelectorAll(':scope > div');
+ var pending=[];
+ cards.forEach(function(card){
+  if(card.getAttribute('data-mod-done'))return;
+  var m=(card.textContent||'').match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+  if(!m)return;
+  card.setAttribute('data-mod-done','1');
+  pending.push({card:card,email:m[0].toLowerCase()});
+ });
+ if(!pending.length)return;
+ var bans=await loadBans();
+ pending.forEach(function(it){
+  var card=it.card,email=it.email,info=bans[email];
+  var wrap=document.createElement('div');
+  wrap.style.marginTop='8px';
+  var status=document.createElement('div');
+  if(info&&(info.warnings||info.banned_until)){
+   var banned=info.banned_until&&new Date(info.banned_until).getTime()>Date.now();
+   status.innerHTML='<small>'+(banned?'⛔ محظور حتى '+String(info.banned_until).slice(0,10)+' · ':'')
+    +'إنذارات: '+(info.warnings||0)+'</small>';
+   wrap.appendChild(status);
+  }
+  var msg=document.createElement('div');
+  function twoStep(b,label,fn){
+   var armed=false,timer=null;
+   b.onclick=function(){
+    if(!armed){armed=true;b.textContent='تأكيد؟ اضغط مرة ثانية';
+     timer=setTimeout(function(){armed=false;b.textContent=label},5000);return}
+    clearTimeout(timer);b.disabled=true;fn();
+   };
+  }
+  function done(text){msg.textContent=text;bansCache=null;
+   setTimeout(function(){var back=document.getElementById('edAdmBack');},0);}
+  var w3=btn('⚠️ إنذار وحظر ٣ أيام'),w7=btn('حظر أسبوع'),ub=btn('رفع الحظر'),del=btn('🗑️ حذف الحساب نهائياً');
+  twoStep(w3,w3.textContent,async function(){
+   var r=await call({action:'admin_warn',email:email,days:3});
+   done(r&&r.j&&r.j.ok?'✅ تم الحظر ٣ أيام. الإنذارات: '+(r.j.warnings||''):'❌ تعذّر الحظر.');
+  });
+  twoStep(w7,w7.textContent,async function(){
+   var r=await call({action:'admin_warn',email:email,days:7});
+   done(r&&r.j&&r.j.ok?'✅ تم الحظر أسبوعاً. الإنذارات: '+(r.j.warnings||''):'❌ تعذّر الحظر.');
+  });
+  twoStep(ub,ub.textContent,async function(){
+   var r=await call({action:'admin_unban',email:email});
+   done(r&&r.j&&r.j.ok?'✅ تم رفع الحظر.':'❌ تعذّر رفع الحظر.');
+  });
+  del.onclick=function(){
+   if(wrap.querySelector('.edModDel'))return;
+   var box=document.createElement('div');box.className='edModDel';
+   box.innerHTML='<p style="margin:8px 0 4px">حذف نهائي من السحاب ومنع إعادة التسجيل بنفس الإيميل. اكتب إيميل الطالب للتأكيد:</p>';
+   var inp=document.createElement('input');inp.type='email';inp.dir='ltr';
+   inp.placeholder=email;inp.style.cssText='width:100%;padding:10px;border-radius:10px;margin:4px 0';
+   var go=btn('تأكيد الحذف النهائي'),cancel=btn('إلغاء');
+   cancel.onclick=function(){box.remove()};
+   go.onclick=async function(){
+    if(inp.value.trim().toLowerCase()!==email){msg.textContent='❌ الإيميل غير مطابق.';return}
+    go.disabled=true;
+    var r=await call({action:'admin_delete_account',email:email,confirm_email:inp.value.trim()});
+    if(r&&r.j&&r.j.ok){card.style.opacity='.45';done('✅ تم حذف الحساب نهائياً.');}
+    else{go.disabled=false;done('❌ تعذّر الحذف.');}
+   };
+   box.appendChild(inp);box.appendChild(go);box.appendChild(cancel);
+   wrap.appendChild(box);inp.focus();
+  };
+  wrap.appendChild(w3);wrap.appendChild(w7);wrap.appendChild(ub);wrap.appendChild(del);
+  wrap.appendChild(msg);
+  card.appendChild(wrap);
+ });
+}
+setInterval(decorate,1200);
+window.__edAdminMod={decorate:decorate,checkBan:checkBan};
+})();
+</script>`;
+  html=html.replace('</body>',ui+'</body>');
+})();
+
+
 fs.writeFileSync(file, html, 'utf8');
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
