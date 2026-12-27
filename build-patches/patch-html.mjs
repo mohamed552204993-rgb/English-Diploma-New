@@ -1560,7 +1560,10 @@ function applyNav(){
   nav.querySelectorAll('[data-tab]').forEach(function(b){
     var id=b.getAttribute('data-tab');
     if(id==='progress'){b.remove();return;}
-    var sp=b.querySelector('span');if(sp&&labels[id])sp.textContent=labels[id];
+    var spans=b.querySelectorAll('span');
+    var sp=null;
+    spans.forEach(function(x){if(!x.hasAttribute('data-nav-icon'))sp=x;});
+    if(sp&&labels[id]&&sp.textContent!==labels[id])sp.textContent=labels[id];
     var active=(mode==='home'&&id==='home')||(mode==='map'&&id==='leaderboard')||
       (!mode&&document.body.getAttribute('data-tab')===id);
     if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
@@ -1664,12 +1667,16 @@ document.addEventListener('click',function(e){
 var css=document.createElement('style');css.id='ed-redesign-css';
 css.textContent=
 '#dsNav{display:flex!important;z-index:100050!important}'+
+'@media(max-width:899px){#dsNav .nb{flex:1 1 0!important;min-width:0!important;max-width:none!important;padding:6px 2px!important;gap:2px!important}'+
+'#dsNav .nb span{font-size:12px!important;line-height:1.25!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;max-width:100%}'+
+'#dsNav .nb [data-nav-icon]{font-size:20px!important;line-height:1!important}}'+
 'body{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}'+
 '#edCurrOv,#edSrsOv,#edVsOv{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))!important}'+
 '.dsPager{margin-bottom:18px}'+
-'body.edr-home #dsTop,body.edr-home #edHud,body.edr-home .fnd-banner,[data-edr-home] .fnd-banner,'+
+'body.edr-home #dsTop,body.edr-home .fnd-banner,[data-edr-home] .fnd-banner,'+
 'body.edr-map #dsTop,body.edr-map #edHud,body.edr-map .fnd-banner,[data-edr-map] .fnd-banner{display:none!important}'+
 '#dsNav .nb[aria-current="page"]{color:#0f766e!important}'+
+'body.edr-home #edHud{display:flex!important;justify-content:flex-end;padding:10px 16px 0;margin:0 auto;max-width:760px}'+
 '.edr-page{width:100%;max-width:760px;margin-inline:auto;box-sizing:border-box;background:#fff;color:#0f172a;border-radius:24px;padding:18px 16px 28px;box-shadow:0 8px 30px rgba(15,118,110,.08)}'+
 'body.edr-home #page,body.edr-map #page{width:100%;min-width:0}'+
 '.edr-brand{display:flex;align-items:center;gap:10px}.edr-brand img{border-radius:12px}'+
@@ -3315,12 +3322,17 @@ function convertNav(){
     btn.setAttribute('aria-label','المتصدرون');
     var svg=btn.querySelector('svg');
     if(svg){var sp=document.createElement('span');sp.textContent='🏆';
+      sp.setAttribute('data-nav-icon','1');
       sp.style.cssText='font-size:22px;line-height:1';svg.replaceWith(sp);}
     var label=btn.querySelector('span:last-child')||btn.querySelector('span');
     if(label)label.textContent='المتصدرون';
   }
   var lb=nav.querySelector('[data-tab="leaderboard"]');
   if(lb){var spans=lb.querySelectorAll('span');
+    /* repair builds where the label overwrote the trophy icon span */
+    if(spans.length>1&&spans[0].textContent.trim()==='المتصدرون'){
+      spans[0].textContent='🏆';spans[0].setAttribute('data-nav-icon','1');
+      spans[0].style.cssText='font-size:22px;line-height:1';}
     spans.forEach(function(s){if(s.textContent.trim()==='الدروس')s.textContent='المتصدرون';});}
 }
 document.addEventListener('click',function(e){
@@ -4327,26 +4339,34 @@ function refreshCard(){
  var due=dueCards().length,blocks=cumBlocks();
  /* ONE cumulative-review box on home only (Mohammed 2026-12-27).
     Redesign home detection, not legacy R.view (stale after lessons). */
- var onHome=document.body.classList.contains('edr-home')||
+ var view0='';try{view0=R.view;}catch(e){}
+ var onHome=(document.body.classList.contains('edr-home')||
    document.body.getAttribute('data-tab')==='home'||
-   !!document.querySelector('[data-edr-home]');
- if(!onHome){if(old)old.remove();return;}
+   !!document.querySelector('[data-edr-home]'))&&
+   view0!=='lesson'&&view0!=='exam'&&
+   document.body.getAttribute('data-view')!=='lesson'&&
+   document.body.getAttribute('data-view')!=='exam';
+ if(!onHome){if(old)old.remove();
+  var r0=document.getElementById('edHomeMiniRow');if(r0&&!r0.children.length)r0.remove();return;}
  var el=old||document.createElement('button');
  el.id='edSrsHome';el.type='button';
- el.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:10px;width:calc(100% - 32px);margin:14px 16px;padding:14px 16px;border-radius:18px;background:#e9f7f1;border:2px solid #bfe6d6;color:#14202b;cursor:pointer;text-align:right;font-family:inherit';
+ el.style.cssText='flex:1 1 0;min-width:0;display:block;margin:0;padding:10px 12px;border-radius:16px;background:#e9f7f1;border:2px solid #bfe6d6;color:#14202b;cursor:pointer;text-align:right;font-family:inherit';
  var parts=[];
  if(due)parts.push(due+' بطاقة اليوم');
  parts.push(blocks.length?blocks.length+' مراجعة متاحة':'كل المستويات · مجموعات ٥ دروس');
- el.innerHTML='<span><span style="display:block;font-size:18px;font-weight:800">🔁 المراجعة التراكمية</span>'+
-  '<span style="display:block;color:#33505f;font-size:15px;margin-top:2px">'+parts.join(' · ')+'</span></span>'+
-  '<span style="background:#0a7d5c;color:#fff;border-radius:99px;padding:8px 16px;font-weight:800;white-space:nowrap">افتح ←</span>';
- if(!old||!document.body.contains(old)){
-  var greet=host.querySelector('.edr-greet');
-  var cardEl=host.querySelector('.edr-card');
-  if(greet&&greet.parentNode)greet.parentNode.insertBefore(el,greet.nextSibling);
-  else if(cardEl&&cardEl.parentNode)cardEl.parentNode.insertBefore(el,cardEl);
-  else host.insertBefore(el,host.firstChild);
+ el.innerHTML='<span style="display:block;font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🔁 المراجعة التراكمية</span>'+
+  '<span style="display:block;color:#33505f;font-size:12.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+parts.join(' · ')+' ←</span>';
+ var row=document.getElementById('edHomeMiniRow');
+ if(!row){
+  row=document.createElement('div');row.id='edHomeMiniRow';
+  row.style.cssText='display:flex;gap:10px;width:calc(100% - 32px);margin:12px 16px 4px;align-items:stretch';
+  var cardEl2=host.querySelector('.edr-card');
+  var greet2=host.querySelector('.edr-greet');
+  if(cardEl2&&cardEl2.parentNode)cardEl2.parentNode.insertBefore(row,cardEl2);
+  else if(greet2&&greet2.parentNode)greet2.parentNode.insertBefore(row,greet2.nextSibling);
+  else host.insertBefore(row,host.firstChild);
  }
+ if(el.parentNode!==row)row.insertBefore(el,row.firstChild);
  el.onclick=openReviewHub;
 }
 var lastDone=-1;
@@ -5212,24 +5232,33 @@ function refreshCard(){
  var st=state();if(!st)return;
  var host=document.getElementById('page')||document.body;
  var old=document.getElementById('edPlanHome');
- try{if(typeof R!=='undefined'&&R.view!=='index'){if(old)old.remove();return;}}catch(e){}
+ var view0='';try{view0=R.view;}catch(e){}
+ var onHome=(document.body.classList.contains('edr-home')||
+   document.body.getAttribute('data-tab')==='home'||
+   !!document.querySelector('[data-edr-home]'))&&
+   view0!=='lesson'&&view0!=='exam'&&
+   document.body.getAttribute('data-view')!=='lesson'&&
+   document.body.getAttribute('data-view')!=='exam';
+ if(!onHome){if(old)old.remove();
+  var r0=document.getElementById('edHomeMiniRow');if(r0&&!r0.children.length)r0.remove();return;}
  var mins=Math.floor(st.minutes[today()]||0);
  var cur=currentLevel();
  var el=old||document.createElement('button');
  el.id='edPlanHome';el.type='button';
- el.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:10px;width:calc(100% - 32px);margin:14px 16px;padding:14px 16px;border-radius:18px;background:#eef4ff;border:2px solid #c9dcf5;color:#14202b;cursor:pointer;text-align:right;font-family:inherit';
- el.innerHTML='<span><span style="display:block;font-size:18px;font-weight:800">📅 خطة دراستي</span>'+
-  '<span style="display:block;color:#33505f;font-size:15px;margin-top:2px">اليوم '+mins+'/'+st.daily+' دقيقة · '+cur+' باقي ~'+weeksLeft(cur,st.daily)+' أسبوع · 🔥 '+streak()+'</span></span>'+
-  '<span style="background:#2456a6;color:#fff;border-radius:99px;padding:8px 16px;font-weight:800;white-space:nowrap">افتح ←</span>';
- if(!old){
-  var srs=document.getElementById('edSrsHome');
-  if(srs&&srs.parentNode)srs.parentNode.insertBefore(el,srs.nextSibling);
-  else{
-   var anchor=host.querySelector('h1,h2');
-   if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(el,anchor.nextSibling);
-   else host.insertBefore(el,host.firstChild);
-  }
+ el.style.cssText='flex:1 1 0;min-width:0;display:block;margin:0;padding:10px 12px;border-radius:16px;background:#eef4ff;border:2px solid #c9dcf5;color:#14202b;cursor:pointer;text-align:right;font-family:inherit';
+ el.innerHTML='<span style="display:block;font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">📅 خطة دراستي</span>'+
+  '<span style="display:block;color:#33505f;font-size:12.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">اليوم '+mins+'/'+st.daily+' د · '+cur+' ~'+weeksLeft(cur,st.daily)+' أسبوع 🔥'+streak()+' ←</span>';
+ var row=document.getElementById('edHomeMiniRow');
+ if(!row){
+  row=document.createElement('div');row.id='edHomeMiniRow';
+  row.style.cssText='display:flex;gap:10px;width:calc(100% - 32px);margin:12px 16px 4px;align-items:stretch';
+  var cardEl=host.querySelector('.edr-card');
+  var greet=host.querySelector('.edr-greet');
+  if(cardEl&&cardEl.parentNode)cardEl.parentNode.insertBefore(row,cardEl);
+  else if(greet&&greet.parentNode)greet.parentNode.insertBefore(row,greet.nextSibling);
+  else host.insertBefore(row,host.firstChild);
  }
+ if(el.parentNode!==row)row.appendChild(el);
  el.onclick=openPlan;
 }
 setInterval(function(){try{refreshCard();}catch(e){}},2500);
@@ -5584,9 +5613,14 @@ function errText(r){
  if(/login_required/.test(m)||r.status===401)return'سجّل الدخول أولاً، فمجتمع دبلوم إنجليزي للطلاب المسجلين.';
  if(/daily_limit/.test(m))return'وصلت إلى حد اليوم. عُد غداً للنشر من جديد.';
  if(/not_found/.test(m))return'هذا التسجيل لم يعد موجوداً.';
- if(/forbidden/.test(m))return'ليس لديك صلاحية لهذا الإجراء.';
+ if(/forbidden|row-level security|permission denied/i.test(m))return'ليس لديك صلاحية لهذا الإجراء. سجّل الدخول من جديد وحاول.';
+ if(/empty_post/.test(m))return'اكتب رسالة أو سجّل صوتك أولاً.';
+ if(/bad_path/.test(m))return'تعذّر نشر التسجيل. أعد تسجيل صوتك وحاول مجدداً.';
+ if(/mime|content type|invalid.*type/i.test(m))return'صيغة التسجيل غير مدعومة على هذا الجهاز. أعد التسجيل وحاول مجدداً.';
+ if(r.status===413||/too large|payload/i.test(m))return'التسجيل كبير جداً. سجّل مقطعاً أقصر وحاول مجدداً.';
  if(r.status===404)return'ميزة مجتمع دبلوم إنجليزي تُفعَّل على الخادم الآن، جرّب بعد قليل.';
- return'تعذّر إتمام الطلب الآن، تأكد من اتصالك وحاول مجدداً.';
+ if(!r.status)return'تعذّر الاتصال بالخادم. تأكد من الإنترنت وحاول مجدداً.';
+ return'تعذّر إتمام الطلب الآن ('+(m||('رمز '+r.status))+'). حاول مجدداً.';
 }
 function extOf(mime){
  mime=String(mime||'');
@@ -5596,13 +5630,34 @@ function extOf(mime){
  if(/wav/.test(mime))return'wav';
  return'webm';
 }
+function normMime(mime){
+ mime=String(mime||'').split(';')[0].trim().toLowerCase();
+ var ok=['audio/webm','audio/mp4','audio/mpeg','audio/ogg','audio/wav','audio/x-m4a','audio/aac','audio/3gpp','audio/amr','audio/x-wav','audio/opus'];
+ if(ok.indexOf(mime)>=0)return mime;
+ if(/mp4|m4a|aac/.test(mime))return'audio/mp4';
+ if(/ogg|opus/.test(mime))return'audio/ogg';
+ if(/wav/.test(mime))return'audio/wav';
+ if(/3gp/.test(mime))return'audio/3gpp';
+ if(/amr/.test(mime))return'audio/amr';
+ return'audio/webm';
+}
 async function uploadAudio(blob,mime){
  var u=uid();if(!u)return{ok:false,status:401,j:{message:'login_required'}};
  var name=(window.crypto&&crypto.randomUUID)?crypto.randomUUID()
    :(Date.now()+'-'+Math.random().toString(36).slice(2,10));
- var path=u+'/'+name+'.'+extOf(mime||blob.type);
+ var ct=normMime(mime||blob.type);
+ var path=u+'/'+name+'.'+extOf(ct);
  var r=await api('/storage/v1/object/'+BUCKET+'/'+path,
-   {method:'POST',body:blob,contentType:(mime||blob.type||'audio/webm').split(';')[0]});
+   {method:'POST',body:blob,contentType:ct});
+ if(!r.ok&&/mime|content type|invalid.*type/i.test((r.j&&(r.j.message||r.j.error))||'')){
+  /* some Android WebViews report odd recorder mime types: retry once
+     with a bucket-accepted audio type so publish does not fail */
+  var ct2=ct==='audio/webm'?'audio/mp4':'audio/webm';
+  var path2=u+'/'+name+'.'+extOf(ct2);
+  var r2=await api('/storage/v1/object/'+BUCKET+'/'+path2,
+    {method:'POST',body:blob,contentType:ct2});
+  if(r2.ok)return{ok:true,status:r2.status,j:r2.j,path:path2};
+ }
  return{ok:r.ok,status:r.status,j:r.j,path:path};
 }
 async function signedUrl(path){
