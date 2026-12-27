@@ -22,6 +22,21 @@ async function userOf(req:Request){
   if(!r.ok) return null; const u=await r.json();
   return u&&u.id?u:null;
 }
+
+async function authAdmin(path:string,init:RequestInit={}){
+  const r=await fetch(`${SUPABASE_URL}/auth/v1/admin/${path}`,{...init,headers:{
+    apikey:SERVICE,Authorization:`Bearer ${SERVICE}`,"Content-Type":"application/json",
+    ...(init.headers||{})}});
+  const t=await r.text(); let j:any=null; try{j=JSON.parse(t)}catch{}
+  if(!r.ok) throw new Error(`auth_${r.status}:${t.slice(0,200)}`);
+  return j;
+}
+async function resolveTarget(email:string){
+  const r=await db("rpc/ed_admin_resolve_user",{method:"POST",
+    body:JSON.stringify({p_email:email})});
+  if(!r||!r.user_id) return null;
+  return r;
+}
 const isAdmin=(u:any)=>!!u&&String(u.email||"").toLowerCase()===ADMIN_EMAIL;
 const clip=(v:any,n:number)=>String(v??"").trim().slice(0,n);
 async function queueEmail(subject:string,body:string,kind:string,ref:string){
@@ -86,6 +101,11 @@ Deno.serve(async(req)=>{
       return J({ok:true,tickets:rows,is_admin:isAdmin(u)});
     }
     if(action==="whoami") return J({ok:true,email:u.email,is_admin:isAdmin(u)});
+    if(action==="ban_status"){
+      const r=await db("rpc/ed_ban_status",{method:"POST",
+        body:JSON.stringify({p_user:u.id})}).catch(()=>null);
+      return J({ok:true,...(r||{banned:false,warnings:0})});
+    }
     // ---- admin only below ----
     if(!isAdmin(u)) return J({ok:false,error:"forbidden"},403);
     if(action==="admin_stats"){
@@ -126,6 +146,51 @@ Deno.serve(async(req)=>{
       if(kind==="email_pending"||kind==="email_sent")
         return J({ok:true,items:await db(`ed_email_queue?status=eq.${kind==="email_pending"?"pending":"sent"}&select=subject,kind,ref,status,created_at,sent_at,last_error&order=created_at.desc&limit=100`)});
       return J({ok:false,error:"invalid"},400);
+    }
+
+    if(action==="admin_bans"){
+      const rows=await db("rpc/ed_admin_bans",{method:"POST",body:"{}"});
+      return J({ok:true,bans:Array.isArray(rows)?rows:[]});
+    }
+    if(action==="admin_warn"||action==="admin_unban"||action==="admin_delete_account"){
+      const email=clip(b.email,200).toLowerCase();
+      if(!email||email===ADMIN_EMAIL) return J({ok:false,error:"invalid_target"},400);
+      const target=await resolveTarget(email);
+      if(!target) return J({ok:false,error:"user_not_found"},404);
+      if(action==="admin_warn"){
+        const days=Number(b.days);
+        if(days!==3&&days!==7) return J({ok:false,error:"invalid_days"},400);
+        await authAdmin(`users/${target.user_id}`,{method:"PUT",
+          body:JSON.stringify({ban_duration:days===3?"72h":"168h"})});
+        const r=await db("rpc/ed_admin_record_ban",{method:"POST",body:JSON.stringify(
+          {p_user:target.user_id,p_email:email,p_days:days,p_admin:u.email})});
+        return J({ok:true,...r});
+      }
+      if(action==="admin_unban"){
+        await authAdmin(`users/${target.user_id}`,{method:"PUT",
+          body:JSON.stringify({ban_duration:"none"})});
+        await db("rpc/ed_admin_record_unban",{method:"POST",body:JSON.stringify(
+          {p_user:target.user_id,p_email:email,p_admin:u.email})});
+        return J({ok:true});
+      }
+      // permanent deletion: typed-email confirmation is enforced here too
+      if(clip(b.confirm_email,200).toLowerCase()!==email)
+        return J({ok:false,error:"confirm_mismatch"},400);
+      const prep=await db("rpc/ed_admin_prepare_delete",{method:"POST",body:JSON.stringify(
+        {p_user:target.user_id,p_email:email,p_admin:u.email})});
+      // lock the account first so it cannot enter even if a later step fails
+      await authAdmin(`users/${target.user_id}`,{method:"PUT",
+        body:JSON.stringify({ban_duration:"876000h"})}).catch(()=>{});
+      const paths=Array.isArray(prep?.paths)?prep.paths.filter((x:any)=>typeof x==="string"):[];
+      if(paths.length){
+        await fetch(`${SUPABASE_URL}/storage/v1/object/student-voices`,{method:"DELETE",
+          headers:{apikey:SERVICE,Authorization:`Bearer ${SERVICE}`,"Content-Type":"application/json"},
+          body:JSON.stringify({prefixes:paths})}).catch(()=>{});
+      }
+      await db("rpc/ed_admin_delete_user_data",{method:"POST",
+        body:JSON.stringify({p_user:target.user_id})});
+      await authAdmin(`users/${target.user_id}`,{method:"DELETE"});
+      return J({ok:true,deleted:email});
     }
     if(action==="admin_tickets")
       return J({ok:true,tickets:await db("ed_support_tickets?select=*&order=created_at.desc&limit=50")});
