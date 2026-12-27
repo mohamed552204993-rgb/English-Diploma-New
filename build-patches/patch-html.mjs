@@ -10092,6 +10092,310 @@ setTimeout(cleanTokens,6000);
   html=html.replace('</body>',block+'\n</body>');
 })();
 
+
+/* ===== QA fix order: UI / notifications / a11y / PWA only (2026-12-27) =====
+   Strict scope: bottom-nav vs overlay stacking, notification time digits,
+   nav label/trophy, orphan bracket, 44px touch targets, WCAG AA contrast
+   (green + locked), dialogue-word keyboard/screen-reader access, mic
+   messages in English mode, PWA manifest/icons guarantee, duplicate H1,
+   final-diploma row + unit-test buttons (UI only, existing engines).
+   Design, 4-section nav, home boxes and energy badge are untouched. */
+(function(){
+  function repQ(oldStr,newStr,label,required){
+    if(!html.includes(oldStr)){
+      if(required===false){console.warn('QA-UI optional anchor missing: '+label);return;}
+      throw new Error('QA-UI anchor not found: '+label);
+    }
+    html=html.split(oldStr).join(newStr);
+  }
+
+  /* ---- 1) Notification / date times: Latin digits, no garbled
+     Arabic-Indic zeros («٠٧:٠٠ م» -> «7:00 م»). ---- */
+  repQ("'ar-EG'","'ar-EG-u-nu-latn'",'ar-EG latn digits');
+  repQ("toLocaleString('ar')","toLocaleString('ar-u-nu-latn')",'toLocaleString latn',false);
+  repQ("lang()==='en'?'en-GB':'ar'","lang()==='en'?'en-GB':'ar-u-nu-latn'",'cert fmtDate latn',false);
+  repQ("lang()==='en'?'en':'ar',{weekday:'narrow'}","lang()==='en'?'en':'ar-u-nu-latn',{weekday:'narrow'}",'heatmap weekday latn',false);
+  repQ("lang()==='en'?'en':'ar',{day:'numeric',month:'short'}","lang()==='en'?'en':'ar-u-nu-latn',{day:'numeric',month:'short'}",'heatmap date latn',false);
+
+  /* ---- 2) Orphan bracket «رسمي).» (A1 certificate notification card
+     and the certificates list item): drop the parentheses so the
+     closing bracket can never wrap alone onto its own line. ---- */
+  repQ('شهادة إتمام المستوى جاهزة (بدون اعتماد رسمي).',
+       'شهادة إتمام المستوى جاهزة — بدون اعتماد رسمي.','cert notif bracket');
+  repQ('Your level completion certificate is ready (not an official accreditation).',
+       'Your level completion certificate is ready — not an official accreditation.','cert notif bracket EN',false);
+  repQ('شهادات إتمام المستويات (بدون اعتماد رسمي)',
+       'شهادات إتمام المستويات — بدون اعتماد رسمي','certs item bracket');
+  repQ('Level completion certificates (not an official accreditation)',
+       'Level completion certificates — not an official accreditation','certs item bracket EN',false);
+
+  /* ---- 3) Contrast: text greens that failed AA on light surfaces
+     (#059669 3.8:1, #0E9F6E 3.4:1) become the theme --good token
+     (#047857 light 5.5:1 / #34D399 dark); white-on-green gradients
+     and badges darken to AA; locked node colour darkens. ---- */
+  repQ('color:#059669','color:var(--good)','green text token');
+  repQ('color:#0E9F6E','color:var(--good)','green text token 2',false);
+  repQ('background:#16a34a','background:#15803D','green badge AA',false);
+  repQ('linear-gradient(90deg,#10b981,#14b8a6)','linear-gradient(90deg,#047857,#0F766E)','green gradient AA',false);
+  repQ('linear-gradient(145deg,#10b981,#14b8a6)','linear-gradient(145deg,#047857,#0F766E)','node gradient AA',false);
+  repQ('.edr-node.locked{background:#f1f5f9;color:#94a3b8;',
+       '.edr-node.locked{background:#E2E8F0;color:#475569;','locked node contrast',false);
+
+  /* ---- 4) Mic messages follow the interface language. micMsg was
+     Arabic-only; the common recording error/status toasts too. ---- */
+  var micFn=[
+    "function micMsg(c){",
+    "  var en=document.documentElement.lang==='en';",
+    "  if(c==='localfile')return en?'The browser blocks the microphone for pages opened as a file on the phone (file:// or content://) and shows no permission prompt. Open the app from an https link (such as GitHub Pages) or localhost.':'المتصفح يمنع الميكروفون للصفحات المفتوحة كملف من الهاتف (file:// أو content://) ولا يعرض نافذة الإذن. ارفع الموقع على رابط https (مثل GitHub Pages أو Netlify أو Vercel) وافتحه من الرابط، أو شغّله على localhost.';",
+    "  if(c==='dismissed')return en?'Microphone permission was not granted. Tap the record button again, then choose Allow in the prompt.':'لم يتم منح إذن الميكروفون. اضغط زر التسجيل مرة أخرى ثم اختر «سماح» في النافذة التي تظهر.';",
+    "  if(c==='timeout')return en?'The microphone permission prompt did not appear or did not answer. Try again; if it repeats, check the microphone permission in your browser or app settings.':'لم تظهر نافذة إذن الميكروفون أو لم يصل رد منها. أعد المحاولة، وإن تكرر ذلك فتحقق من إذن الميكروفون في إعدادات المتصفح أو التطبيق.';",
+    "  if(c==='insecure')return en?'The microphone only works on a secure connection (https) or localhost. Open the app from an https link, not from a file on the device or an http link.':'الميكروفون لا يعمل إلا على اتصال آمن (https) أو localhost. افتح التطبيق من رابط https، وليس من ملف على الجهاز أو رابط http.';",
+    "  if(c==='unsupported')return en?'This browser or app does not provide microphone access. Use Chrome on Android or Safari on iPhone.':'هذا المتصفح أو التطبيق لا يتيح الوصول إلى الميكروفون. استخدم Chrome على Android أو Safari على iPhone.';",
+    "  if(c==='denied')return en?('The microphone is not allowed. '+(isWebView?'You are inside an app: the app must grant the page microphone permission (Phone settings, Apps, this app, Permissions, Microphone).':isAndroid?'On Android: tap the lock icon next to the address, then Permissions, Microphone, Allow. If it is not there, use Phone settings, Apps, your browser, Permissions, Microphone.':'Tap the lock icon next to the page address, allow the microphone, then try again.')):('الميكروفون غير مسموح. '+(isWebView?'أنت داخل تطبيق: يجب أن يمنح التطبيق إذن الميكروفون للصفحة (إعدادات الهاتف ← التطبيقات ← هذا التطبيق ← الأذونات ← الميكروفون).':isAndroid?'على Android: اضغط أيقونة القفل بجانب العنوان ← الأذونات ← الميكروفون ← سماح. وإن لم تظهر، فمن إعدادات الهاتف ← التطبيقات ← المتصفح ← الأذونات ← الميكروفون.':'اضغط أيقونة القفل بجانب عنوان الصفحة واختر السماح للميكروفون ثم أعد المحاولة.'));",
+    "  if(c==='notfound')return en?'No microphone was found on this device. Check that one is connected, then try again.':'لم يُعثر على ميكروفون في هذا الجهاز. تأكد من توصيله أو من أن الجهاز يملك ميكروفوناً ثم أعد المحاولة.';",
+    "  if(c==='busy')return en?'The microphone could not start: it may be in use by another app (a call or recording). Close it and try again.':'تعذّر تشغيل الميكروفون: قد يكون مستخدماً من تطبيق آخر (مكالمة أو تسجيل). أغلقه وأعد المحاولة.';",
+    "  if(c==='service')return en?'The speech recognition service is not enabled on your phone. Enable the Google app and voice input in your phone settings, then try again.':'خدمة التعرف على الكلام غير مفعّلة على هاتفك. فعّل تطبيق Google والإدخال الصوتي من إعدادات الهاتف ثم أعد المحاولة.';",
+    "  return en?('The microphone could not start'+(micErr&&micErr.detail?' ('+micErr.detail+')':'')+'. Please try again.'):('تعذّر تشغيل الميكروفون'+(micErr&&micErr.detail?' ('+micErr.detail+')':'')+'. أعد المحاولة.');}"
+  ].join('\n');
+  if(!/function micMsg\(c\)\{[\s\S]*?أعد المحاولة\.';\}/.test(html))
+    throw new Error('QA-UI anchor not found: micMsg function');
+  html=html.replace(/function micMsg\(c\)\{[\s\S]*?أعد المحاولة\.';\}/,function(){return micFn;});
+  [
+    ['تعذّر الوصول إلى الميكروفون','Could not access the microphone'],
+    ['تعذّر بدء التسجيل على هذا الجهاز','Recording could not start on this device'],
+    ['تم رفض إذن الميكروفون. فعّله من إعدادات المتصفح ثم أعد المحاولة.','Microphone permission was denied. Enable it in your browser settings, then try again.'],
+    ['تعذّر الوصول للميكروفون.','Could not access the microphone.'],
+    ['تعذّر استخدام الميكروفون.','The microphone could not be used.'],
+    ['تعذّر فتح الميكروفون. اسمح بالإذن وحاول مجدداً.','The microphone could not open. Allow permission and try again.'],
+    ['لم يُعثر على ميكروفون في هذا الجهاز.','No microphone was found on this device.'],
+    ['لم أسمع صوتاً. اقترب من الميكروفون وأعد المحاولة.','I did not hear anything. Move closer to the microphone and try again.'],
+    ['لم أسمع شيئاً واضحاً. أعد المحاولة.','I did not hear anything clearly. Please try again.'],
+    ['انتهى التسجيل دون سماع كلام. أعد المحاولة.','Recording ended without hearing speech. Please try again.'],
+    ['أُوقف التسجيل. أعد المحاولة.','Recording was stopped. Please try again.'],
+    ['تعذر بدء التسجيل.','Recording could not start.'],
+    ['جارٍ التسجيل… تكلّم الآن.','Recording… speak now.'],
+    ['جارٍ التسجيل…','Recording…'],
+    ['الميكروفون مفعّل','Microphone enabled'],
+    ['تعذّر تفعيل الميكروفون','Could not enable the microphone'],
+    ['هذا الجهاز لا يدعم التسجيل. جرّب Chrome على Android.','This device does not support recording. Try Chrome on Android.']
+  ].forEach(function(pair){
+    repQ("'"+pair[0]+"'",
+         "(document.documentElement.lang==='en'?'"+pair[1]+"':'"+pair[0]+"')",
+         'mic EN: '+pair[1],false);
+  });
+
+  /* ---- 5) Final diploma reachable: certificates overlay gains the
+     full-diploma row (draw/issue already support lv='DIPLOMA';
+     eligible once every level A1-C2 is done). UI only. ---- */
+  repQ("    b.innerHTML='<label class=\"field\"><span>'+T('الاسم الذي سيظهر على الشهادة','Name to show on the certificate')",
+       "    var dipOk=CURR.every(function(l){return levelDone(l.level);}),dipC=(S.certs||{})['DIPLOMA'];\n"+
+       "    var dipRow='<div class=\"cert'+(dipOk?'':' locked')+'\"><span class=\"seal\">'+ic(dipOk?'award':'lock')+'</span><div class=\"tx\"><b>'+T('الدبلوم الكامل','Full Diploma')+' — A1–C2</b>'+\n"+
+       "      '<small>'+(dipOk?(dipC?T('صدرت في ','Issued ')+esc(fmtDate(dipC.date))+' · '+esc(dipC.id):T('مؤهَّل للإصدار','Eligible to issue')):T('أكمل كل المستويات من A1 إلى C2 لفتح الدبلوم الكامل','Complete all levels from A1 to C2 to unlock the full diploma'))+'</small></div>'+\n"+
+       "      (dipOk?'<button type=\"button\" class=\"dsbtn\" data-c=\"DIPLOMA\">'+ic('award')+T('معاينة الشهادة','Preview certificate')+'</button>':'')+'</div>';\n"+
+       "    b.innerHTML='<label class=\"field\"><span>'+T('الاسم الذي سيظهر على الشهادة','Name to show on the certificate')",
+       'final diploma row');
+  repQ('maxlength="40" autocomplete="name"></label>\'+rows+',
+       'maxlength="40" autocomplete="name"></label>\'+rows+dipRow+',
+       'final diploma row insert');
+
+  /* ---- 6) Unit tests reachable: Tests page gains per-unit test
+     buttons calling the existing startExam('u', unitNo). UI only. ---- */
+  repQ('  page.append(ul);',
+       "  page.append(ul);\n"+
+       "  page.append(h('h3',{},document.documentElement.lang==='en'?'Unit tests':'اختبارات الوحدات'));\n"+
+       "  page.append(h('p',{class:'note'},document.documentElement.lang==='en'?'A short test for each unit (10 questions). Passing is recorded with your progress.':'اختبار قصير لكل وحدة (10 أسئلة)، ويُحفظ اجتيازه مع تقدّمك.'));\n"+
+       "  CURR.forEach(lv=>{\n"+
+       "    page.append(h('h4',{},lv.level+' · '+(document.documentElement.lang==='en'?lv.level:lv.name)));\n"+
+       "    const uu=h('div',{class:'ul'});\n"+
+       "    (lv.units||[]).forEach(u=>{\n"+
+       "      const passed=!!(S.exams&&S.exams['u'+u.no]);\n"+
+       "      uu.append(h('button',{type:'button','data-unit-test':u.no,onclick:()=>startExam('u',u.no,false)},\n"+
+       "        h('span',{},h('b',{},(document.documentElement.lang==='en'?'Unit test ':'اختبار وحدة ')+u.no+' · '+(document.documentElement.lang==='en'?(u.en||u.ar):(u.ar||u.en)))),\n"+
+       "        h('small',{},passed?(document.documentElement.lang==='en'?'✓ Passed':'✓ مجتاز'):(document.documentElement.lang==='en'?'Start':'ابدأ'))));\n"+
+       "    });\n"+
+       "    page.append(uu);\n"+
+       "  });",
+       'unit test buttons');
+
+  /* ---- 7) CSS + runtime block: stacking, touch targets, contrast,
+     nav label, dialogue-word access, duplicate-H1 demotion. ---- */
+  var qaCss=[
+    '<style id="english-diploma-qa-ui">',
+    /* overlays/modals above the fixed bottom nav (z 100050): the nav
+       must not cover the last ~53px of .dsov pages (notifications,
+       settings, dictionary) nor stay clickable over a modal */
+    '.dsov,.backdrop,.mps,#edSrsOv,#edCefrOv,#edPlanOv,#edVsOv,#edSocOv,.grx-meaning-pop{z-index:100060!important}',
+    '.dsov .ovb{padding-bottom:calc(var(--s6,24px) + var(--safe-b,0px) + 16px)!important}',
+    '#toast,.toast{z-index:100080!important}',
+    '#dsSkip:focus{z-index:100090!important}',
+    /* nav: profile label on one line at 360/390/412, AR and EN */
+    '#dsNav [data-tab]{padding-inline:2px!important}',
+    '#dsNav [data-tab] span{white-space:nowrap!important}',
+    '#dsNav [data-tab] span:last-child{font-size:min(calc(11px*var(--ed-font-scale,1)),3.1vw)!important;line-height:1.25!important;max-width:100%}',
+    '#dsNav [data-tab] svg{width:23px;height:23px;flex:none}',
+    /* touch targets >= 44px: close buttons (were 40/36), icon buttons */
+    '.x,.dib{width:44px!important;height:44px!important}',
+    '.x,.dib,.wp-x,.gt-x,button[aria-label="إغلاق"],button[aria-label="Close"]{min-width:44px!important;min-height:44px!important}',
+    '.langpill{min-height:44px!important}',
+    '#dsTop .ibtn{width:44px!important;height:44px!important}',
+    /* checkbox: 44px hit area, 22px visual box centred inside */
+    'input[type="checkbox"]{appearance:none;-webkit-appearance:none;width:44px!important;height:44px!important;min-width:44px;min-height:44px;margin:0;padding:0;position:relative;flex:none;cursor:pointer;background:transparent;border:0;border-radius:10px}',
+    'input[type="checkbox"]::before{content:"";position:absolute;inset:11px;border:2px solid var(--line-strong,#64748B);border-radius:6px;background:var(--paper,#fff);box-sizing:border-box}',
+    'input[type="checkbox"]:checked::before{background:var(--accent,#0F766E);border-color:var(--accent,#0F766E)}',
+    'input[type="checkbox"]:checked::after{content:"";position:absolute;left:18px;top:14px;width:7px;height:13px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}',
+    'input[type="checkbox"]:focus-visible{outline:3px solid var(--accent,#0F766E);outline-offset:2px}',
+    'input[type="checkbox"]:disabled{opacity:.55;cursor:not-allowed}',
+    '.nset{min-height:44px}',
+    'label:has(>input[type="checkbox"]){min-height:44px}',
+    '.nset input[type="time"]{min-height:44px}',
+    /* contrast tokens + locked/disabled states (WCAG AA) */
+    ':root{--good:#047857;--success:#047857;--emerald:#047857;--disabled:#475569}',
+    ':root[data-theme="dark"]{--good:#34D399;--success:#34D399;--emerald:#34D399;--disabled:#CBD5E1}',
+    '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--good:#34D399;--success:#34D399;--emerald:#34D399;--disabled:#CBD5E1}}',
+    '.unit.locked,.cert.locked{opacity:1!important}',
+    '.cert.locked .seal{color:#475569}',
+    ':root[data-theme="dark"] .cert.locked .seal{color:#CBD5E1}',
+    '.p12 .hcard[aria-disabled="true"]{opacity:1!important}',
+    '[aria-disabled="true"]{opacity:.92}',
+    '.edr-label small{color:#475569}',
+    ':root[data-theme="dark"] .edr-greet small,:root[data-theme="dark"] .edr-greet p,:root[data-theme="dark"] .edr-label small,:root[data-theme="dark"] .edr-maphead small{color:#CBD5E1!important}',
+    '@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .edr-greet small,:root:not([data-theme="light"]) .edr-greet p,:root:not([data-theme="light"]) .edr-label small,:root:not([data-theme="light"]) .edr-maphead small{color:#CBD5E1!important}}',
+    '.opt.right,.opt.ok,.dc-option.ed-q-right{border-color:#15803D!important}',
+    '.opt.right::before,.opt.ok::before,.dc-option.ed-q-right::before{border-color:#15803D!important;background:#15803D!important}',
+    /* dialogue words: visible keyboard focus */
+    '.edSyncW:focus-visible,.wd:focus-visible{outline:3px solid var(--accent,#0F766E);outline-offset:2px;border-radius:5px}',
+    '</style>'
+  ].join('\n');
+  var qaJs=[
+    '<script id="english-diploma-qa-ui-js">',
+    '(function(){',
+    ' if(window.__edQaUi)return;window.__edQaUi=true;',
+    ' var TROPHY=\'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>\';',
+    ' function fixNav(){',
+    '  var nav=document.getElementById("dsNav");if(!nav)return;',
+    '  nav.querySelectorAll("[data-tab]").forEach(function(b){',
+    '   var icon=b.querySelector("[data-nav-icon]");',
+    '   var emoji=icon&&/\\u{1F3C6}/u.test(icon.textContent||"")?icon:null;',
+    '   if(!emoji){var sp=b.querySelector("span");if(sp&&/^\\s*\\u{1F3C6}\\s*$/u.test(sp.textContent||""))emoji=sp;}',
+    '   if(emoji){',
+    '    if(b.querySelector("svg"))emoji.remove();',
+    '    else{var t=document.createElement("span");t.setAttribute("data-nav-icon","1");t.setAttribute("aria-hidden","true");t.innerHTML=TROPHY;emoji.replaceWith(t);}',
+    '   }',
+    '  });',
+    ' }',
+    ' function enhanceWords(root){',
+    '  if(!root||!root.querySelectorAll)return;',
+    '  var en=document.documentElement.lang==="en";',
+    '  root.querySelectorAll(".edSyncW,.wd").forEach(function(w){',
+    '   if(w.getAttribute("data-ed-kb")==="1")return;',
+    '   w.setAttribute("data-ed-kb","1");',
+    '   if(!w.hasAttribute("tabindex"))w.setAttribute("tabindex","0");',
+    '   if(!w.hasAttribute("role"))w.setAttribute("role","button");',
+    '   var word=(w.textContent||"").trim();',
+    '   if(word&&!w.hasAttribute("aria-label"))w.setAttribute("aria-label",en?("Play audio from the word \\u201C"+word+"\\u201D"):("\\u062A\\u0634\\u063A\\u064A\\u0644 \\u0627\\u0644\\u0635\\u0648\\u062A \\u0645\\u0646 \\u0643\\u0644\\u0645\\u0629 \\u00AB"+word+"\\u00BB"));',
+    '  });',
+    ' }',
+    ' document.addEventListener("keydown",function(e){',
+    '  if(e.key!=="Enter"&&e.key!==" "&&e.key!=="Spacebar")return;',
+    '  var w=e.target&&e.target.closest?e.target.closest(".edSyncW,.wd"):null;',
+    '  if(!w)return;e.preventDefault();w.click();',
+    ' });',
+    ' function visible(el){',
+    '  if(el.closest("[hidden]"))return false;',
+    '  try{var cs=getComputedStyle(el);if(cs.display==="none"||cs.visibility==="hidden")return false;}catch(_){}',
+    '  return true;',
+    ' }',
+    ' function fixH1(){',
+    '  var hs=Array.prototype.filter.call(document.querySelectorAll("h1"),visible);',
+    '  hs.slice(1).forEach(function(h){',
+    '   var h2=document.createElement("h2");',
+    '   Array.prototype.forEach.call(h.attributes,function(a){h2.setAttribute(a.name,a.value);});',
+    '   h2.setAttribute("data-ed-demoted-h1","1");',
+    '   while(h.firstChild)h2.appendChild(h.firstChild);',
+    '   h.replaceWith(h2);',
+    '  });',
+    ' }',
+    ' var tm=0;',
+    ' function run(){fixNav();enhanceWords(document);fixH1();}',
+    ' function sched(){if(tm)return;tm=setTimeout(function(){tm=0;run();},60);}',
+    ' if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",run);else run();',
+    ' try{new MutationObserver(sched).observe(document.body,{childList:true,subtree:true});}catch(_){}',
+    ' document.addEventListener("langchange",sched);',
+    '})();',
+    '<\/script>'
+  ].join('\n');
+  if(!html.includes('english-diploma-qa-ui')){
+    if(!html.includes('</body>'))throw new Error('QA-UI: </body> not found');
+    html=html.replace('</body>',qaCss+'\n'+qaJs+'\n</body>');
+  }
+
+  /* ---- 8) PWA guarantee: manifest + icons + service worker must be
+     present in the package (www), whatever the source zip carried.
+     Existing files are kept; only missing/invalid pieces are filled. ---- */
+  try{
+    var manifest=null;
+    try{manifest=JSON.parse(fs.readFileSync('www/manifest.webmanifest','utf8'));}catch(e){}
+    if(!manifest||typeof manifest!=='object')manifest={};
+    manifest.name=manifest.name||'منصة ديبلوما لتعليم الإنجليزية | Diploma English';
+    manifest.short_name=manifest.short_name||'ديبلوما';
+    manifest.description=manifest.description||'منصة تعليم اللغة الإنجليزية';
+    manifest.lang=manifest.lang||'ar';
+    manifest.dir=manifest.dir||'rtl';
+    manifest.id=manifest.id||'./';
+    manifest.start_url=manifest.start_url||'./';
+    manifest.scope=manifest.scope||'./';
+    manifest.display=manifest.display||'standalone';
+    manifest.background_color=manifest.background_color||'#F7F8FC';
+    manifest.theme_color=manifest.theme_color||'#F7F8FC';
+    if(!Array.isArray(manifest.icons)||!manifest.icons.length){
+      manifest.icons=[
+        {src:'./icon-192.png',sizes:'192x192',type:'image/png',purpose:'any maskable'},
+        {src:'./icon-512.png',sizes:'512x512',type:'image/png',purpose:'any maskable'}
+      ];
+    }else{
+      manifest.icons=manifest.icons.map(function(i){
+        return Object.assign({},i,{purpose:i.purpose||'any maskable'});
+      });
+    }
+    fs.writeFileSync('www/manifest.webmanifest',JSON.stringify(manifest,null,2)+'\n','utf8');
+    ['www/icon-192.png','www/icon-512.png'].forEach(function(f){
+      var ok=false;
+      try{ok=fs.statSync(f).size>0;}catch(e){}
+      if(ok)return;
+      var src=['www/icon-512.png','www/icon-192.png','resources/icon.png'].filter(function(c){
+        try{return c!==f&&fs.statSync(c).size>0;}catch(e){return false;}
+      })[0];
+      if(src)fs.copyFileSync(src,f);
+      else console.warn('QA-UI PWA: no icon source available for '+f);
+    });
+    var swOk=false;
+    try{swOk=fs.statSync('www/sw.js').size>0;}catch(e){}
+    if(!swOk){
+      fs.writeFileSync('www/sw.js',
+        "'use strict';\n"+
+        "const CACHE_NAME='english-diploma-shell-v13';\n"+
+        "const APP_SHELL=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];\n"+
+        "self.addEventListener('install',function(e){e.waitUntil(caches.open(CACHE_NAME).then(function(c){return c.addAll(APP_SHELL).catch(function(){});}).then(function(){return self.skipWaiting();}));});\n"+
+        "self.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==CACHE_NAME;}).map(function(k){return caches.delete(k);}));}).then(function(){return self.clients.claim();}));});\n"+
+        "self.addEventListener('fetch',function(e){var req=e.request;if(req.method!=='GET')return;var url=new URL(req.url);if(url.origin!==self.location.origin)return;e.respondWith(fetch(req).then(function(res){if(res&&res.ok&&(req.mode==='navigate'||/\\.(js|css|webmanifest|png)$/.test(url.pathname))){var copy=res.clone();caches.open(CACHE_NAME).then(function(c){c.put(req,copy);});}return res;}).catch(function(){return caches.match(req).then(function(hit){return hit||caches.match('./index.html');});}));});\n",
+        'utf8');
+    }else{
+      var sw=fs.readFileSync('www/sw.js','utf8');
+      sw=sw.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v13');
+      fs.writeFileSync('www/sw.js',sw,'utf8');
+    }
+  }catch(e){console.warn('QA-UI PWA guarantee: '+(e&&e.message));}
+  /* head links guarantee (manifest/icons/theme) */
+  if(!html.includes('rel="manifest"')){
+    html=html.replace('</title>','</title>\n<link rel="manifest" href="./manifest.webmanifest">');
+  }
+  if(!html.includes('href="./icon-192.png"')){
+    html=html.replace('rel="manifest" href="./manifest.webmanifest">',
+      'rel="manifest" href="./manifest.webmanifest">\n<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">\n<link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png">\n<link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">');
+  }
+  console.log('QA-UI: nav/overlay stacking, latn time digits, touch targets, AA contrast, dialogue keyboard access, mic EN, PWA guarantee, H1 dedupe, final diploma + unit tests.');
+})();
+
 fs.writeFileSync(file, html, 'utf8');
 
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
