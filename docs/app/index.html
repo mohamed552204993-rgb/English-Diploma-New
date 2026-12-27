@@ -15583,11 +15583,13 @@ return '<div style="border:1px solid rgba(128,128,128,.35);border-radius:12px;pa
    b.disabled=true;await call({action:'admin_update_error',fingerprint:b.getAttribute('data-er'),status:'resolved'});openAdmin();}});
  }
 }
-var adminChecked=false,isAdmin=false;
+var adminState='unknown',adminInFlight=false,adminLastTry=0,adminToken='';
+function showAdminBtn(){var slot=document.getElementById('edAdmSlot');if(!slot||document.getElementById('edAdmBtn'))return;slot.innerHTML='<button type="button" class="dsbtn" id="edAdmBtn">🛠️ لوحة الإدارة</button>';document.getElementById('edAdmBtn').onclick=openAdmin;}
+function checkAdmin(){var s=sess();if(!s)return;var tok=String(s.access_token||'').slice(-24);if(tok!==adminToken){adminToken=tok;adminState='unknown';adminLastTry=0;}if(adminState==='yes'){showAdminBtn();return;}if(adminState==='no'||adminInFlight)return;var now=Date.now();if(now-adminLastTry<4000)return;adminLastTry=now;adminInFlight=true;call({action:'whoami'}).then(function(r){adminInFlight=false;if(r&&r.ok&&r.j&&typeof r.j.is_admin==='boolean'){adminState=r.j.is_admin?'yes':'no';if(adminState==='yes')showAdminBtn();}}).catch(function(){adminInFlight=false;});}
 function inject(){
  var page=document.querySelector('.dsPage');if(!page)return;
  if(!page.querySelector('[data-act^="theme:"]'))return;
- if(document.getElementById('edSupCard'))return;
+ if(document.getElementById('edSupCard')){checkAdmin();return;}
  var head=page.querySelector('.dsh');if(!head)return;
  var d=document.createElement('div');
  d.innerHTML='<div class="card" id="edSupCard"><b>🛟 الدعم الفني</b>'+
@@ -15596,13 +15598,7 @@ function inject(){
  '<span id="edAdmSlot"></span></div></div>';
  head.parentNode.insertBefore(d.firstChild,head.nextSibling);
  document.getElementById('edSupBtn').onclick=openSupport;
- if(sess()&&!adminChecked){adminChecked=true;
-  call({action:'whoami'}).then(function(r){
-   isAdmin=!!(r&&r.j&&r.j.is_admin);
-   var slot=document.getElementById('edAdmSlot');
-   if(isAdmin&&slot){slot.innerHTML='<button type="button" class="dsbtn" id="edAdmBtn">🛠️ لوحة الإدارة</button>';
-    document.getElementById('edAdmBtn').onclick=openAdmin;}
-  });}
+ checkAdmin();
 }
 setInterval(inject,1500);inject();
 window.__edSupport={openSupport:openSupport,openAdmin:openAdmin};
