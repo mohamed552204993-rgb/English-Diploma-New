@@ -20415,7 +20415,7 @@ async function wireNotifications(ov){
   items.forEach(function(n){
    h+='<button type="button" data-vs-notif="'+esc(n.id)+'" data-vs-notif-post="'+esc(n.post_id)+'" style="display:flex;gap:8px;align-items:center;width:100%;text-align:right;margin:8px 0;padding:10px;border-radius:12px;border:1px solid #e2e8f0;background:'+(n.is_read?'#fff':'#ecfdf5')+';cursor:pointer;font:inherit">'+
     avatarHtml(n.actor_name,n.actor_avatar_url)+
-    '<span><b>'+esc(n.actor_name||'طالب')+'</b> '+(n.type==='like'?'أعجب بمنشورك ❤️':'ردّ على منشورك 💬')+
+    '<span><b>'+esc(n.actor_name||'طالب')+'</b> '+({like:'أعجب بمنشورك ❤️',reply:'ردّ على منشورك 💬',friend_request:'أرسل لك طلب صداقة 📩',friend_accept:'قبل طلب صداقتك 🤝',friend_post:'نشر تسجيلاً جديداً 🎙️',friend_achievement:'حقق إنجازاً جديداً 🏆'}[n.type]||'')+
     (n.post_snippet?'<br><small style="opacity:.75">'+esc(n.post_snippet)+'</small>':'')+
     '<br><small style="opacity:.65">'+esc(fmtDate(n.created_at))+(n.is_read?'':' · جديد')+'</small></span></button>';
   });
@@ -21094,4 +21094,431 @@ async function decorate(){
 setInterval(decorate,1200);
 window.__edAdminMod={decorate:decorate,checkBan:checkBan};
 })();
-</script></body></html>
+</script><script id="english-diploma-social">
+(function(){
+'use strict';
+if(window.__edSocial)return;window.__edSocial=true;
+function esc(s){return String(s==null?'':s).replace(/[&<>\"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function toast2(t){try{if(typeof toast==='function')toast(t);}catch(e){}}
+function vs(){return window.__edVoiceShare||null;}
+function rpc(fn,body){var v=vs();return v?v.rpc(fn,body):Promise.resolve({ok:false,j:null});}
+function sess(){var v=vs();return v&&v.sess?v.sess():null;}
+function errText(r){var v=vs();var m=(r&&r.j&&(r.j.message||r.j.error))||'';
+ if(/already_friends/.test(m))return'أنتم أصدقاء أصلاً 🤝';
+ if(/already_sent/.test(m))return'أرسلت له طلباً من قبل، بانتظار رده.';
+ if(/request_received_already/.test(m))return'هو أرسل لك طلباً، اقبله من الطلبات الواردة.';
+ if(/requests_closed/.test(m))return'هذا الطالب أغلق استقبال طلبات الصداقة.';
+ if(/blocked/.test(m))return'لا يمكن إتمام هذا الإجراء بسبب الحظر.';
+ if(/not_friends/.test(m))return'لستم أصدقاء.';
+ if(/username_taken/.test(m))return'اسم المستخدم محجوز، جرّب غيره.';
+ if(/invalid_username/.test(m))return'اسم المستخدم: حروف إنجليزية صغيرة وأرقام و_ (3-24).';
+ return v&&v.errText?v.errText(r):'تعذّر إتمام الطلب الآن.';}
+function avatar(name,url,size){
+ size=size||44;
+ if(url&&/^https:\/\//.test(url))
+  return '<img src="'+esc(url)+'" alt="" width="'+size+'" height="'+size+'" style="border-radius:50%;object-fit:cover" onerror="this.style.display=\'none\'">';
+ var ch=esc(String(name||'ط').trim().charAt(0)||'ط');
+ return '<span style="width:'+size+'px;height:'+size+'px;border-radius:50%;background:#0f766e;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:'+Math.round(size*0.45)+'px">'+ch+'</span>';
+}
+function fmtDate(iso){try{return new Date(iso).toLocaleDateString('ar-EG',{day:'numeric',month:'long',year:'numeric'});}catch(e){return'';}}
+function relBtn(u){
+ if(!u)return'';
+ if(u.relation==='friend')return '<span style="color:#047857;font-weight:700">🤝 صديق</span>';
+ if(u.relation==='request_sent')return '<span style="opacity:.8">⏳ طلب مرسل</span>';
+ if(u.relation==='request_received')return '<span style="color:#b45309;font-weight:700">📩 أرسل لك طلباً</span>';
+ if(u.relation==='blocked_by_me')return '<span style="color:#b91c1c">⛔ محظور</span>';
+ if(u.relation==='self')return '<span style="opacity:.8">أنت</span>';
+ return '<button type="button" class="btn" data-soc-add="'+esc(u.user_id)+'">➕ إضافة صديق</button>';
+}
+function userRow(u,extra){
+ return '<div class="card" style="margin:0 0 10px;line-height:1.8">'+
+  '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">'+
+  avatar(u.display_name,u.avatar_url)+
+  '<div style="flex:1;min-width:140px"><b data-soc-profile="'+esc(u.user_id)+'" style="cursor:pointer">'+esc(u.display_name||'طالب')+'</b>'+
+  (u.username?'<div dir="ltr" style="text-align:right;opacity:.7;font-size:.9rem">@'+esc(u.username)+'</div>':'')+
+  '<div style="opacity:.85;font-size:.92rem">'+(u.level?'المستوى '+esc(u.level)+' · ':'')+
+  '⭐ '+(u.xp||0)+' XP · 🤝 '+(u.friends_count||0)+' صديق'+
+  (u.last_active_at?'<br>آخر نشاط: '+esc(fmtDate(u.last_active_at)):'')+'</div></div>'+
+  '<div>'+relBtn(u)+'</div></div>'+(extra||'')+'</div>';
+}
+function wireCommon(root,refresh){
+ root.querySelectorAll('[data-soc-add]').forEach(function(b){
+  b.onclick=async function(){b.disabled=true;
+   var r=await rpc('ed_friend_request_send',{p_user:b.getAttribute('data-soc-add')});
+   if(!r.ok){b.disabled=false;toast2(errText(r));return;}
+   toast2('✅ أُرسل طلب الصداقة');if(refresh)refresh();};
+ });
+ root.querySelectorAll('[data-soc-profile]').forEach(function(el){
+  el.onclick=function(){openProfile(el.getAttribute('data-soc-profile'));};
+ });
+}
+/* ---------- overlay shell ---------- */
+var ov=null,tab='friends';
+function openSocial(t){
+ if(!sess()){toast2('سجّل الدخول أولاً، الأصدقاء للطلاب المسجلين.');return;}
+ tab=t||'friends';
+ if(ov)ov.remove();
+ ov=document.createElement('div');ov.id='edSocOv';
+ ov.style.cssText='position:fixed;inset:0;z-index:9998;background:var(--bg,#f6f7fb);overflow:auto;padding:16px';
+ var tabs=[['friends','🤝 أصدقائي'],['requests','📩 الطلبات'],['search','🔍 بحث'],
+           ['me','👤 ملفي'],['privacy','🔒 الخصوصية'],['notif','🔔 الإشعارات']];
+ ov.innerHTML='<div style="max-width:680px;margin:0 auto">'+
+  '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">'+
+  '<button type="button" class="btn ghost" id="edSocBack">← رجوع</button>'+
+  '<h2 style="margin:0">🤝 الأصدقاء</h2></div>'+
+  '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">'+
+  tabs.map(function(x){return '<button type="button" class="btn '+(tab===x[0]?'':'ghost')+
+   '" data-soc-tab="'+x[0]+'">'+x[1]+'</button>';}).join('')+'</div>'+
+  '<div id="edSocBody"><div class="card">جارٍ التحميل…</div></div></div>';
+ document.body.appendChild(ov);
+ ov.querySelector('#edSocBack').onclick=function(){ov.remove();ov=null;};
+ ov.querySelectorAll('[data-soc-tab]').forEach(function(b){
+  b.onclick=function(){openSocial(b.getAttribute('data-soc-tab'));};
+ });
+ render();
+}
+function body(){return ov?ov.querySelector('#edSocBody'):null;}
+async function render(){
+ var el=body();if(!el)return;
+ if(tab==='friends')return renderFriends(el);
+ if(tab==='requests')return renderRequests(el);
+ if(tab==='search')return renderSearch(el);
+ if(tab==='me')return renderMe(el);
+ if(tab==='privacy')return renderPrivacy(el);
+ if(tab==='notif')return renderNotif(el);
+}
+async function renderFriends(el){
+ var r=await rpc('ed_friends_list',{});
+ if(!r.ok){el.innerHTML='<div class="card">'+esc(errText(r))+'</div>';return;}
+ var rows=Array.isArray(r.j)?r.j:[];
+ el.innerHTML=rows.length?rows.map(function(u){
+   return userRow(u,'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'+
+    '<button type="button" class="btn ghost" data-soc-openprofile="'+esc(u.user_id)+'">👤 الملف الشخصي</button>'+
+    '<button type="button" class="btn ghost" data-soc-remove="'+esc(u.user_id)+'">حذف صديق</button>'+
+    '<button type="button" class="btn ghost" data-soc-block="'+esc(u.user_id)+'">⛔ حظر</button>'+
+    '<button type="button" class="btn ghost" data-soc-report="'+esc(u.user_id)+'">🚩 إبلاغ</button></div>');
+  }).join('')
+  :'<div class="card" style="line-height:1.9">لا أصدقاء بعد. ابحث عن زملائك من تبويب «بحث» وأرسل لهم طلب صداقة 🤝</div>';
+ wireCommon(el,render);
+ el.querySelectorAll('[data-soc-openprofile]').forEach(function(b){
+  b.onclick=function(){openProfile(b.getAttribute('data-soc-openprofile'));};});
+ el.querySelectorAll('[data-soc-remove]').forEach(function(b){
+  b.onclick=async function(){if(!window.confirm('تحذف هذا الصديق من قائمتك؟'))return;
+   var rr=await rpc('ed_friend_remove',{p_user:b.getAttribute('data-soc-remove')});
+   toast2(rr.ok?'تم حذف الصديق':errText(rr));render();};});
+ el.querySelectorAll('[data-soc-block]').forEach(function(b){
+  b.onclick=async function(){if(!window.confirm('تحظر هذا المستخدم؟ لن يقدر يرسل لك طلبات ولا يشاهد منشوراتك.'))return;
+   var rr=await rpc('ed_user_block',{p_user:b.getAttribute('data-soc-block'),p_block:true});
+   toast2(rr.ok?'⛔ تم الحظر':errText(rr));render();};});
+ el.querySelectorAll('[data-soc-report]').forEach(function(b){
+  b.onclick=async function(){var reason=window.prompt('سبب الإبلاغ (اختياري):','');
+   if(reason===null)return;
+   var rr=await rpc('ed_user_report',{p_user:b.getAttribute('data-soc-report'),p_reason:reason||null});
+   toast2(rr.ok?'وصل بلاغك، شكراً':errText(rr));};});
+}
+async function renderRequests(el){
+ var r=await rpc('ed_friend_requests_list',{});
+ if(!r.ok){el.innerHTML='<div class="card">'+esc(errText(r))+'</div>';return;}
+ var inc=(r.j&&r.j.incoming)||[],out=(r.j&&r.j.outgoing)||[];
+ var h='<h3>📩 طلبات واردة ('+inc.length+')</h3>';
+ h+=inc.length?inc.map(function(x){
+   return userRow(x.user,'<div style="display:flex;gap:8px;margin-top:8px">'+
+    '<button type="button" class="btn" data-soc-accept="'+esc(x.id)+'">✅ قبول</button>'+
+    '<button type="button" class="btn ghost" data-soc-reject="'+esc(x.id)+'">رفض</button></div>');
+  }).join(''):'<div class="card">لا طلبات واردة.</div>';
+ h+='<h3>📤 طلبات مرسلة ('+out.length+')</h3>';
+ h+=out.length?out.map(function(x){
+   return userRow(x.user,'<div style="margin-top:8px">'+
+    '<button type="button" class="btn ghost" data-soc-cancel="'+esc(x.id)+'">إلغاء الطلب</button></div>');
+  }).join(''):'<div class="card">لا طلبات مرسلة.</div>';
+ el.innerHTML=h;wireCommon(el,render);
+ el.querySelectorAll('[data-soc-accept],[data-soc-reject]').forEach(function(b){
+  b.onclick=async function(){var acc=b.hasAttribute('data-soc-accept');
+   var rr=await rpc('ed_friend_request_respond',
+    {p_request:b.getAttribute(acc?'data-soc-accept':'data-soc-reject'),p_accept:acc});
+   toast2(rr.ok?(acc?'🤝 صار صديقك':'تم رفض الطلب'):errText(rr));render();};});
+ el.querySelectorAll('[data-soc-cancel]').forEach(function(b){
+  b.onclick=async function(){
+   var rr=await rpc('ed_friend_request_cancel',{p_request:b.getAttribute('data-soc-cancel')});
+   toast2(rr.ok?'تم إلغاء الطلب':errText(rr));render();};});
+}
+function renderSearch(el){
+ el.innerHTML='<div class="card" style="margin:0 0 12px;line-height:1.8">'+
+  '<b>🔍 ابحث عن طالب</b><div style="opacity:.85">بالاسم الظاهر أو اسم المستخدم</div>'+
+  '<div style="display:flex;gap:8px;margin-top:8px">'+
+  '<input id="edSocQ" type="search" style="flex:1;padding:12px;border-radius:12px;font:inherit" placeholder="مثال: محمد أو diploma_…">'+
+  '<button type="button" class="btn" id="edSocGo">بحث</button></div></div>'+
+  '<div id="edSocResults"></div>';
+ var go=async function(){
+  var q=el.querySelector('#edSocQ').value.trim();
+  var box=el.querySelector('#edSocResults');
+  if(q.length<2){box.innerHTML='<div class="card">اكتب حرفين على الأقل.</div>';return;}
+  box.innerHTML='<div class="card">جارٍ البحث…</div>';
+  var r=await rpc('ed_social_search',{p_q:q});
+  if(!r.ok){box.innerHTML='<div class="card">'+esc(errText(r))+'</div>';return;}
+  var rows=Array.isArray(r.j)?r.j:[];
+  box.innerHTML=rows.length?rows.map(function(u){return userRow(u);}).join('')
+   :'<div class="card">لا نتائج مطابقة.</div>';
+  wireCommon(box,go);
+ };
+ el.querySelector('#edSocGo').onclick=go;
+ el.querySelector('#edSocQ').addEventListener('keydown',function(e){
+  if(e.key==='Enter')go();});
+}
+function profileHtml(p){
+ var h='<div class="card" style="margin:0 0 12px;line-height:1.9;text-align:center">'+
+  avatar(p.display_name,p.avatar_url,84)+
+  '<h3 style="margin:8px 0 0">'+esc(p.display_name||'طالب')+'</h3>'+
+  (p.username?'<div dir="ltr" style="opacity:.7">@'+esc(p.username)+'</div>':'')+
+  (p.bio?'<p style="margin:6px 0">'+esc(p.bio)+'</p>':'')+
+  (p.joined_at?'<div style="opacity:.75;font-size:.92rem">انضم في '+esc(fmtDate(p.joined_at))+'</div>':'')+
+  '<div style="margin-top:8px">'+relBtn(p)+'</div></div>';
+ if(p.restricted){
+  h+='<div class="card">🔒 هذا الملف خاص، يراه الأصدقاء فقط.</div>';return h;}
+ if(p.stats){
+  var s=p.stats;
+  var cells=[['🎓 المستوى',s.level],['⭐ نقاط XP',s.xp],
+   ['📚 دروس مكتملة',s.lessons_done],['🏅 مستويات مجتازة',s.levels_passed],
+   ['🔥 سلسلة الأيام',s.streak_days],['🤝 الأصدقاء',s.friends_count]];
+  h+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin:0 0 12px">'+
+   cells.map(function(c){return '<div class="card" style="margin:0;text-align:center;line-height:1.7">'+
+    '<div style="font-size:1.25rem;font-weight:800">'+esc(c[1])+'</div>'+
+    '<div style="opacity:.8;font-size:.9rem">'+c[0]+'</div></div>';}).join('')+'</div>';
+ }else h+='<div class="card" style="margin:0 0 12px">🔒 الإحصائيات مخفية من صاحب الملف.</div>';
+ if(p.awards&&p.awards.length)
+  h+='<div class="card" style="margin:0 0 12px;line-height:1.9"><b>🏆 الإنجازات والشارات</b>'+
+   p.awards.map(function(a){return '<div>🏅 '+esc(a.title_ar||a.kind)+
+    ' <small style="opacity:.7">'+esc(fmtDate(a.created_at))+'</small></div>';}).join('')+'</div>';
+ if(p.certificates&&p.certificates.length)
+  h+='<div class="card" style="margin:0 0 12px;line-height:1.9"><b>📜 الشهادات</b>'+
+   p.certificates.map(function(c){return '<div>🎓 شهادة مستوى '+esc(c.level)+
+    ' <small style="opacity:.7">'+esc(fmtDate(c.issued_at))+'</small></div>';}).join('')+'</div>';
+ return h;
+}
+async function openProfile(userId){
+ var r=await rpc('ed_social_profile',{p_user:userId||null});
+ if(!r.ok||!r.j){toast2(errText(r));return;}
+ var p=r.j;
+ var wrap=document.createElement('div');
+ wrap.style.cssText='position:fixed;inset:0;z-index:100001;background:var(--bg,#f6f7fb);overflow:auto;padding:16px';
+ var actions='';
+ if(p.relation==='friend')
+  actions='<div style="display:flex;gap:8px;flex-wrap:wrap">'+
+   '<button type="button" class="btn ghost" data-p-remove>حذف صديق</button>'+
+   '<button type="button" class="btn ghost" data-p-block>⛔ حظر</button>'+
+   '<button type="button" class="btn ghost" data-p-report>🚩 إبلاغ</button></div>';
+ else if(p.relation==='blocked_by_me')
+  actions='<button type="button" class="btn ghost" data-p-unblock>رفع الحظر</button>';
+ else if(p.relation!=='self')
+  actions='<div style="display:flex;gap:8px;flex-wrap:wrap">'+
+   '<button type="button" class="btn ghost" data-p-block>⛔ حظر</button>'+
+   '<button type="button" class="btn ghost" data-p-report>🚩 إبلاغ</button></div>';
+ wrap.innerHTML='<div style="max-width:680px;margin:0 auto">'+
+  '<button type="button" class="btn ghost" data-p-back style="margin-bottom:10px">← رجوع</button>'+
+  profileHtml(p)+actions+'</div>';
+ document.body.appendChild(wrap);
+ wrap.querySelector('[data-p-back]').onclick=function(){wrap.remove();};
+ wireCommon(wrap,function(){wrap.remove();openProfile(userId);});
+ var q=function(s){return wrap.querySelector(s);};
+ if(q('[data-p-remove]'))q('[data-p-remove]').onclick=async function(){
+  if(!window.confirm('تحذف هذا الصديق؟'))return;
+  var rr=await rpc('ed_friend_remove',{p_user:p.user_id});
+  toast2(rr.ok?'تم حذف الصديق':errText(rr));wrap.remove();if(ov)render();};
+ if(q('[data-p-block]'))q('[data-p-block]').onclick=async function(){
+  if(!window.confirm('تحظر هذا المستخدم؟'))return;
+  var rr=await rpc('ed_user_block',{p_user:p.user_id,p_block:true});
+  toast2(rr.ok?'⛔ تم الحظر':errText(rr));wrap.remove();if(ov)render();};
+ if(q('[data-p-unblock]'))q('[data-p-unblock]').onclick=async function(){
+  var rr=await rpc('ed_user_block',{p_user:p.user_id,p_block:false});
+  toast2(rr.ok?'تم رفع الحظر':errText(rr));wrap.remove();if(ov)render();};
+ if(q('[data-p-report]'))q('[data-p-report]').onclick=async function(){
+  var reason=window.prompt('سبب الإبلاغ (اختياري):','');if(reason===null)return;
+  var rr=await rpc('ed_user_report',{p_user:p.user_id,p_reason:reason||null});
+  toast2(rr.ok?'وصل بلاغك، شكراً':errText(rr));};
+}
+async function renderMe(el){
+ var r=await rpc('ed_social_profile',{p_user:null});
+ if(!r.ok||!r.j){el.innerHTML='<div class="card">'+esc(errText(r))+'</div>';return;}
+ var p=r.j;
+ el.innerHTML=profileHtml(p)+
+  '<div class="card" style="line-height:1.9"><b>✏️ تعديل ملفي</b>'+
+  '<label style="display:block;margin-top:8px">اسم المستخدم (إنجليزي صغير وأرقام و_)</label>'+
+  '<input id="edSocUsername" dir="ltr" style="width:100%;padding:12px;border-radius:12px;font:inherit;text-align:left" value="'+esc(p.username||'')+'">'+
+  '<label style="display:block;margin-top:8px">نبذة تعريفية قصيرة</label>'+
+  '<textarea id="edSocBio" rows="2" maxlength="160" style="width:100%;padding:12px;border-radius:12px;font:inherit" placeholder="مثال: أتعلم الإنجليزية للعمل والسفر ✈️">'+esc(p.bio||'')+'</textarea>'+
+  '<button type="button" class="btn" id="edSocSaveProfile" style="margin-top:10px">حفظ</button>'+
+  '<div id="edSocProfileStatus" role="status" style="margin-top:6px"></div></div>';
+ el.querySelector('#edSocSaveProfile').onclick=async function(){
+  var st=el.querySelector('#edSocProfileStatus');
+  var rr=await rpc('ed_social_update_profile',{
+   p_username:el.querySelector('#edSocUsername').value.trim(),
+   p_bio:el.querySelector('#edSocBio').value.trim()});
+  if(!rr.ok||(rr.j&&rr.j.ok===false)){st.textContent='❌ '+errText(rr);return;}
+  toast2('✅ حُفظ ملفك');render();
+ };
+}
+async function renderPrivacy(el){
+ var r=await rpc('ed_social_profile',{p_user:null});
+ if(!r.ok||!r.j||!r.j.settings){el.innerHTML='<div class="card">'+esc(errText(r))+'</div>';return;}
+ var s=r.j.settings;
+ function sel(id,label,opts,val){
+  return '<label style="display:block;margin-top:12px"><b>'+label+'</b></label>'+
+   '<select id="'+id+'" style="width:100%;padding:12px;border-radius:12px;font:inherit">'+
+   opts.map(function(o){return '<option value="'+o[0]+'"'+(val===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+
+   '</select>';
+ }
+ el.innerHTML='<div class="card" style="line-height:1.9"><b>🔒 إعدادات الخصوصية</b>'+
+  sel('edSocReqFrom','من يستطيع إرسال طلبات صداقة إليّ؟',
+   [['everyone','الجميع'],['nobody','لا أحد']],s.friend_requests_from)+
+  sel('edSocProfileVis','من يستطيع مشاهدة ملفي الشخصي؟',
+   [['everyone','الجميع'],['friends','الأصدقاء فقط']],s.profile_visibility)+
+  sel('edSocRecVis','من يستطيع مشاهدة تسجيلاتي الصوتية؟ (الافتراضي عند النشر)',
+   [['public','عام للجميع'],['friends','الأصدقاء فقط']],s.recordings_visibility)+
+  '<label style="display:flex;gap:8px;align-items:center;margin-top:14px">'+
+  '<input type="checkbox" id="edSocHideStats" '+(s.hide_stats?'checked':'')+'> إخفاء إحصائياتي عن الآخرين</label>'+
+  '<button type="button" class="btn" id="edSocSavePrivacy" style="margin-top:12px">حفظ الإعدادات</button>'+
+  '<div id="edSocPrivacyStatus" role="status" style="margin-top:6px"></div></div>';
+ el.querySelector('#edSocSavePrivacy').onclick=async function(){
+  var aud=el.querySelector('#edSocRecVis').value;
+  var rr=await rpc('ed_social_update_profile',{
+   p_friend_requests_from:el.querySelector('#edSocReqFrom').value,
+   p_profile_visibility:el.querySelector('#edSocProfileVis').value,
+   p_recordings_visibility:aud,
+   p_hide_stats:el.querySelector('#edSocHideStats').checked});
+  var st=el.querySelector('#edSocPrivacyStatus');
+  if(!rr.ok||(rr.j&&rr.j.ok===false)){st.textContent='❌ '+errText(rr);return;}
+  try{localStorage.setItem('ed-audience',aud);}catch(e){}
+  st.textContent='✅ حُفظت إعدادات الخصوصية.';
+ };
+}
+async function renderNotif(el){
+ var r=await rpc('ed_voice_notifications_list',{p_limit:30});
+ if(!r.ok){el.innerHTML='<div class="card">'+esc(errText(r))+'</div>';return;}
+ var items=(r.j&&r.j.items)||[];
+ var text={like:'أعجب بمنشورك ❤️',reply:'ردّ على منشورك 💬',
+  friend_request:'أرسل لك طلب صداقة 📩',friend_accept:'قبل طلب صداقتك 🤝',
+  friend_post:'نشر تسجيلاً جديداً 🎙️',friend_achievement:'حقق إنجازاً جديداً 🏆'};
+ el.innerHTML=items.length?items.map(function(n){
+   return '<div class="card" style="margin:0 0 10px;line-height:1.8">'+
+    '<div style="display:flex;gap:10px;align-items:center">'+avatar(n.actor_name,n.actor_avatar_url)+
+    '<div><b data-soc-profile="'+esc(n.actor_id)+'">'+esc(n.actor_name||'طالب')+'</b> '+
+    esc(text[n.type]||'')+(n.post_snippet?'<br><small style="opacity:.75">'+esc(n.post_snippet)+'</small>':'')+
+    '<br><small style="opacity:.65">'+esc(fmtDate(n.created_at))+(n.is_read?'':' · جديد')+'</small></div></div>'+
+    (n.type==='friend_request'
+      ?'<button type="button" class="btn" data-soc-gorequests style="margin-top:8px">عرض الطلبات</button>':'')+
+    (n.post_id&&vs()
+      ?'<button type="button" class="btn ghost" data-soc-gopost="'+esc(n.post_id)+'" style="margin-top:8px">فتح المنشور</button>':'')+
+    '</div>';
+  }).join('')+'<button type="button" class="btn ghost" id="edSocNotifReadAll">تعليم الكل كمقروء</button>'
+  :'<div class="card">لا إشعارات بعد.</div>';
+ wireCommon(el,render);
+ el.querySelectorAll('[data-soc-gorequests]').forEach(function(b){
+  b.onclick=function(){openSocial('requests');};});
+ el.querySelectorAll('[data-soc-gopost]').forEach(function(b){
+  b.onclick=function(){if(ov){ov.remove();ov=null;}
+   if(vs()&&vs().open)vs().open(b.getAttribute('data-soc-gopost'));};});
+ var ra=el.querySelector('#edSocNotifReadAll');
+ if(ra)ra.onclick=async function(){
+  await rpc('ed_voice_notifications_mark_read',{p_id:null});render();};
+}
+/* ---------- audience selector on every publish path ---------- */
+function audienceSelectHtml(){
+ var cur='public';
+ try{cur=localStorage.getItem('ed-audience')||'public';}catch(e){}
+ return '<label style="display:block;margin:8px 0"><b>👁️ من يستطيع مشاهدة هذا التسجيل؟</b></label>'+
+  '<select data-soc-audience style="width:100%;padding:12px;border-radius:12px;font:inherit">'+
+  '<option value="public"'+(cur==='public'?' selected':'')+'>🌍 عام للجميع</option>'+
+  '<option value="friends"'+(cur==='friends'?' selected':'')+'>🤝 الأصدقاء فقط</option></select>';
+}
+function injectAudience(){
+ document.querySelectorAll('#edVsComposerText,[data-vs-desc],[data-rs-desc]').forEach(function(t){
+  var host=t.parentNode;if(!host||host.querySelector('[data-soc-audience]'))return;
+  var wrap=document.createElement('div');wrap.innerHTML=audienceSelectHtml();
+  host.insertBefore(wrap,t.nextSibling);
+  wrap.querySelector('select').onchange=function(){
+   try{localStorage.setItem('ed-audience',this.value);}catch(e){}};
+ });
+}
+/* attach chosen audience to any ed_voice_publish call */
+try{
+ var _fetch=window.fetch;
+ window.fetch=function(url,opts){
+  try{
+   if(typeof url==='string'&&url.indexOf('/rpc/ed_voice_publish')>=0&&opts&&opts.body){
+    var j=JSON.parse(opts.body);
+    if(j&&!j.p_audience){
+     var sel=document.querySelector('[data-soc-audience]');
+     j.p_audience=sel?sel.value:(localStorage.getItem('ed-audience')||'public');
+     opts=Object.assign({},opts,{body:JSON.stringify(j)});
+    }
+   }
+  }catch(e){}
+  return _fetch.apply(this,arguments.length>1?[url,opts]:[url]);
+ };
+}catch(e){}
+/* decorate feed posts: audience badge, author profile, own-post toggle */
+var postMeta={},metaAt=0;
+async function refreshMeta(){
+ if(Date.now()-metaAt<8000)return;metaAt=Date.now();
+ var r=await rpc('ed_voice_feed',{p_level:null,p_limit:50});
+ if(r.ok&&r.j&&Array.isArray(r.j.posts))
+  r.j.posts.forEach(function(p){postMeta[p.id]=p;});
+}
+function decoratePosts(){
+ var cards=document.querySelectorAll('[data-vs-post]');
+ if(!cards.length)return;
+ refreshMeta().then(function(){
+  cards.forEach(function(card){
+   var id=card.getAttribute('data-vs-post'),p=postMeta[id];
+   if(!p||card.querySelector('[data-soc-decor]'))return;
+   var bar=document.createElement('div');
+   bar.setAttribute('data-soc-decor','1');
+   bar.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px';
+   bar.innerHTML='<span style="background:#ecfdf5;border-radius:999px;padding:2px 10px;font-size:.85rem">'+
+    (p.audience==='friends'?'🤝 الأصدقاء فقط':'🌍 عام')+'</span>'+
+    '<button type="button" class="btn ghost" data-soc-author>👤 ملف الناشر</button>'+
+    (p.mine?'<select data-soc-setaud style="padding:8px;border-radius:10px;font:inherit">'+
+     '<option value="public"'+(p.audience==='public'?' selected':'')+'>🌍 عام للجميع</option>'+
+     '<option value="friends"'+(p.audience==='friends'?' selected':'')+'>🤝 الأصدقاء فقط</option></select>':'');
+   card.appendChild(bar);
+   bar.querySelector('[data-soc-author]').onclick=function(){openProfile(p.user_id);};
+   var sel=bar.querySelector('[data-soc-setaud]');
+   if(sel)sel.onchange=async function(){
+    var rr=await rpc('ed_voice_set_audience',{p_post:id,p_audience:sel.value});
+    if(rr.ok){p.audience=sel.value;toast2('✅ تغيّرت خصوصية المنشور');}
+    else toast2(errText(rr));
+   };
+  });
+ });
+}
+/* ---------- Practice card ---------- */
+function injectCard(){
+ try{
+  if(document.body.getAttribute('data-tab')!=='practice')return;
+  var page=document.getElementById('page');if(!page)return;
+  if(page.querySelector('[data-ed-social-card]'))return;
+  var grid=page.querySelector('.pgrid');if(!grid||!grid.parentNode)return;
+  var b=document.createElement('button');
+  b.type='button';b.className='card';b.setAttribute('data-ed-social-card','1');
+  b.setAttribute('style','display:block;width:100%;text-align:right;cursor:pointer;margin:0 0 12px;background:linear-gradient(135deg,#ecfdf5,#d1fae5)');
+  b.innerHTML='<b style="font-size:1.1rem">🤝 الأصدقاء <span data-soc-badge></span></b>'+
+   '<div style="opacity:.85;line-height:1.8;margin-top:4px">ابحث عن زملائك، أرسل طلبات صداقة، '+
+   'شاهد ملفاتهم وإنجازاتهم، وتحكم بخصوصية تسجيلاتك.</div>';
+  b.onclick=function(){openSocial('friends');};
+  var comm=page.querySelector('[data-ed-voice-card]');
+  if(comm&&comm.parentNode===grid.parentNode)
+   grid.parentNode.insertBefore(b,comm.nextSibling);
+  else grid.parentNode.insertBefore(b,grid);
+  if(sess())rpc('ed_friend_requests_list',{}).then(function(r){
+   var bd=b.querySelector('[data-soc-badge]');
+   var n=r.ok&&r.j&&r.j.incoming?r.j.incoming.length:0;
+   if(bd&&n)bd.textContent='📩 '+n;
+  });
+ }catch(e){}
+}
+setInterval(function(){injectCard();injectAudience();decoratePosts();},1100);
+injectCard();
+window.__edSocialUI={open:openSocial,openProfile:openProfile};
+})();
+</script>
+</body></html>
