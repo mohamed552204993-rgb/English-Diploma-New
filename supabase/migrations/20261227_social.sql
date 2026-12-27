@@ -8,7 +8,22 @@
 -- grants), mirroring the community design. Idempotent.
 create extension if not exists pgcrypto;
 
--- ---------- profile fields ----------
+-- ---------- profile fields (self-healing) ----------
+-- Live ed_profiles may be missing entirely or lack base columns from
+-- 20261227_display_name.sql, so create/complete it before anything
+-- below reads it. Existing rows and values are preserved; only null
+-- or invalid values are backfilled to the documented defaults.
+create table if not exists public.ed_profiles(
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  display_name text not null default 'طالب',
+  name_changes int not null default 0,
+  name_changed_at timestamptz,
+  updated_at timestamptz not null default now());
+alter table public.ed_profiles add column if not exists user_id uuid;
+alter table public.ed_profiles add column if not exists display_name text;
+alter table public.ed_profiles add column if not exists name_changes int;
+alter table public.ed_profiles add column if not exists name_changed_at timestamptz;
+alter table public.ed_profiles add column if not exists updated_at timestamptz;
 alter table public.ed_profiles add column if not exists username text;
 alter table public.ed_profiles add column if not exists bio text;
 alter table public.ed_profiles add column if not exists avatar_url text;
@@ -20,8 +35,57 @@ alter table public.ed_profiles add column if not exists recordings_visibility te
   not null default 'public' check(recordings_visibility in('public','friends'));
 alter table public.ed_profiles add column if not exists hide_stats boolean
   not null default false;
+-- Backfill rows written before some columns/defaults existed, and
+-- normalise privacy values that predate the check constraints.
+update public.ed_profiles set
+  display_name=case when display_name is null or trim(display_name)=''
+    then 'طالب' else display_name end,
+  name_changes=coalesce(name_changes,0),
+  updated_at=coalesce(updated_at,now()),
+  friend_requests_from=case
+    when friend_requests_from in('everyone','nobody')
+    then friend_requests_from else 'everyone' end,
+  profile_visibility=case
+    when profile_visibility in('everyone','friends')
+    then profile_visibility else 'everyone' end,
+  recordings_visibility=case
+    when recordings_visibility in('public','friends')
+    then recordings_visibility else 'public' end,
+  hide_stats=coalesce(hide_stats,false);
+-- on conflict(user_id) below needs a unique index on user_id even if
+-- the live table was created without its primary key. Duplicate rows
+-- for one user (only possible without that key) keep the first row.
+delete from public.ed_profiles a using public.ed_profiles b
+ where a.user_id is not null and a.user_id=b.user_id and a.ctid>b.ctid;
+-- Same for pre-existing duplicate usernames (case-insensitive): keep
+-- the first, clear the rest; ed_ensure_profile regenerates a unique
+-- username for cleared rows on next use.
+update public.ed_profiles a set username=null
+ where a.username is not null and exists(
+   select 1 from public.ed_profiles b
+    where b.username is not null
+      and lower(b.username)=lower(a.username) and b.ctid<a.ctid);
+create unique index if not exists ed_profiles_user_id_uidx
+  on public.ed_profiles(user_id);
 create unique index if not exists ed_profiles_username_uidx
   on public.ed_profiles(lower(username)) where username is not null;
+alter table public.ed_profiles enable row level security;
+revoke all on public.ed_profiles from anon,authenticated;
+grant all on public.ed_profiles to service_role;
+
+-- ed_current_display_name (from 20261227_display_name.sql) reads
+-- ed_profiles.display_name; redefine it identically now that the
+-- column is guaranteed, in case that migration never reached live.
+create or replace function public.ed_current_display_name(p_uid uuid)
+returns text language sql stable security definer set search_path=public as $$
+  select coalesce(
+    (select display_name from public.ed_profiles where user_id=p_uid),
+    nullif(trim((select raw_user_meta_data->>'full_name' from auth.users where id=p_uid)),''),
+    nullif(trim((select raw_user_meta_data->>'name' from auth.users where id=p_uid)),''),
+    'طالب');
+$$;
+revoke all on function public.ed_current_display_name(uuid)
+  from public,anon,authenticated;
 
 -- ---------- social tables ----------
 create table if not exists public.ed_friend_requests(
