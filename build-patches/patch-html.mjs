@@ -32,11 +32,19 @@ function replaceRequired(pattern, replacement, label) {
 // gets a clear Arabic toast instead of a system voice.
 const speakReplacement = String.raw`function edStopAudio(){
   window.__edAudioToken=(window.__edAudioToken||0)+1;
+  window.__edAudioHold=false;
   try{if(CUR&&CUR.__edStop)CUR.__edStop();}catch(e){}
   try{if(CUR)CUR.pause();}catch(e){}
   try{if('speechSynthesis' in window)window.speechSynthesis.cancel();}catch(e){}
+  try{var plug=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.NativeTextToSpeech;
+      if(plug&&plug.stop)plug.stop();}catch(e){}
   return window.__edAudioToken;
 }
+function edPauseDomAudio(except){
+  try{document.querySelectorAll('audio').forEach(function(a){
+    if(a!==except&&!a.paused)a.pause();});}catch(e){}
+}
+window.__edPauseDomAudio=edPauseDomAudio;
 function edVoiceToast(){
   const now=Date.now();
   if(window.__edVoiceToastAt&&now-window.__edVoiceToastAt<4000)return;
@@ -92,33 +100,105 @@ function edPlayEmbedded(text,rate){
     const token=window.__edAudioToken||0;
     try{
       const audio=new Audio('data:audio/mpeg;base64,'+data);
+      audio.__edTts=true;audio.__edFallback=true;
       audio.playbackRate=(rate&&rate<0.7)?0.55:1;
       try{audio.preservesPitch=true;audio.webkitPreservesPitch=true;}catch(e){}
       CUR=audio;
       let settled=false;
-      const done=ok=>{if(settled)return;settled=true;resolve(ok);};
+      const done=ok=>{if(settled)return;settled=true;if(!ok){try{audio.pause();}catch(e){}}resolve(ok);};
+      audio.__edStop=()=>done(false);
       audio.onended=()=>done(true);
       audio.onerror=()=>done(false);
-      setTimeout(()=>done(true),20000);
-      const pr=audio.play();
-      if(pr&&pr.catch)pr.catch(()=>done(false));
-      if(token!==(window.__edAudioToken||0)){try{audio.pause();}catch(e){}done(false);}
+      if(token!==(window.__edAudioToken||0)){done(false);return;}
+      edPauseDomAudio(null);
+      if(!window.__edAudioHold){
+        const pr=audio.play();
+        if(pr&&pr.catch)pr.catch(()=>done(false));
+      }
     }catch(e){resolve(false);}
+  });
+}
+function edDeviceVoiceToast(){
+  const now=Date.now();
+  if(window.__edDeviceVoiceToastAt&&now-window.__edDeviceVoiceToastAt<8000)return;
+  window.__edDeviceVoiceToastAt=now;
+  try{toast('📶 تعذّر تحميل الصوت الطبيعي بسبب الاتصال — يُشغَّل صوت جهازك مؤقتاً');}catch(e){}
+}
+/* Device voice: LAST resort, only when the natural voice failed for a
+   network reason (offline / no response / mid-stream drop) and no
+   embedded clip covers the text. Never on server errors, autoplay
+   blocks, or when the student stopped/replaced the audio. The clear
+   Arabic message is shown BEFORE the device voice starts. */
+function edDeviceTts(text,rate,lang){
+  return new Promise(resolve=>{
+    let settled=false;
+    const t0=Date.now();
+    const fake={__edTts:true,__edFallback:true,__edDevice:true,paused:false,ended:false,
+      duration:Math.max(0.6,String(text||'').length/(14*((rate&&rate<0.7)?0.55:0.95))),
+      pause:function(){try{if('speechSynthesis' in window)window.speechSynthesis.cancel();}catch(e){}
+        try{var pl=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.NativeTextToSpeech;
+            if(pl&&pl.stop)pl.stop();}catch(e){}}};
+    Object.defineProperty(fake,'currentTime',{get:function(){
+      return Math.min(fake.duration,(Date.now()-t0)/1000);}});
+    const done=ok=>{if(settled)return;settled=true;fake.ended=true;fake.paused=true;resolve(!!ok);};
+    fake.__edStop=()=>done(false);
+    CUR=fake;
+    edPauseDomAudio(null);
+    edDeviceVoiceToast();
+    const r=(rate&&rate<0.7)?0.55:0.95;
+    try{
+      const plug=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.NativeTextToSpeech;
+      if(plug&&plug.speak){
+        plug.speak({text:String(text||''),lang:lang||'en-US',rate:r})
+          .then(()=>done(true)).catch(()=>done(false));
+        return;
+      }
+    }catch(e){}
+    try{
+      if(!('speechSynthesis' in window)||typeof SpeechSynthesisUtterance==='undefined'){done(false);return;}
+      const u=new SpeechSynthesisUtterance(String(text||''));
+      u.lang=lang||'en-US';u.rate=r;
+      try{const vs=window.speechSynthesis.getVoices()||[];
+        const v=vs.filter(x=>x.lang&&x.lang.toLowerCase().indexOf((lang||'en-US').toLowerCase())===0)[0]
+              ||vs.filter(x=>x.lang&&x.lang.toLowerCase().indexOf('en')===0)[0];
+        if(v)u.voice=v;}catch(e){}
+      u.onend=()=>done(true);
+      u.onerror=()=>done(false);
+      window.speechSynthesis.speak(u);
+    }catch(e){done(false);}
   });
 }
 function edSpeakNatural(text,rate,opts,fallbackFn){
   const o=Object.assign({},opts||{},{noBrowser:true,quiet:true});
-  const fail=()=>{
-    edPlayEmbedded(text,rate).then(ok=>{
-      if(ok)return; /* played offline: no needs-internet toast; callers advance by their own timer/onended */
-      if(fallbackFn)fallbackFn();
-      else edVoiceToast();
-    }).catch(()=>{if(fallbackFn)fallbackFn();else edVoiceToast();});
-  };
-  onlineSpeakFallback(text,rate,o).then(ok=>{
-    if(ok)return;
-    fail();
-  }).catch(fail);
+  return new Promise(resolve=>{
+    let myToken=null;
+    const fail=()=>{
+      if(myToken!==null&&window.__edAudioToken!==myToken){resolve(false);return;}
+      edPlayEmbedded(text,rate).then(ok=>{
+        if(ok){resolve(true);return;}
+        if(myToken!==null&&window.__edAudioToken!==myToken){resolve(false);return;}
+        const networkFail=window.__edTtsFailKind==='network'
+          ||(typeof navigator!=='undefined'&&navigator.onLine===false);
+        if(!networkFail){
+          if(fallbackFn)fallbackFn();else edVoiceToast();
+          resolve(false);return;
+        }
+        edDeviceTts(text,rate,o.lang||'en-US').then(ok2=>{
+          if(!ok2){if(fallbackFn)fallbackFn();else edVoiceToast();}
+          resolve(!!ok2);
+        }).catch(()=>{if(fallbackFn)fallbackFn();else edVoiceToast();resolve(false);});
+      }).catch(()=>{if(fallbackFn)fallbackFn();else edVoiceToast();resolve(false);});
+    };
+    onlineSpeakFallback(text,rate,o).then(ok=>{
+      if(ok){resolve(true);return;}
+      if(myToken!==null&&window.__edAudioToken!==myToken){resolve(false);return;}
+      fail();
+    }).catch(()=>{
+      if(myToken!==null&&window.__edAudioToken!==myToken){resolve(false);return;}
+      fail();
+    });
+    myToken=window.__edAudioToken;
+  });
 }
 function speak(t){
   edStopAudio();
@@ -153,14 +233,41 @@ function edPlayOnlineChunk(text,lang,rate,token,voice){
   return new Promise(resolve=>{
     const url=edTtsUrl(text,lang,rate,voice);
     let playbackRate=Math.min(1.5,Math.max(.5,(rate||.85)/0.9));
-    let settled=false,started=false,triedCache=false;
-    const limit=setTimeout(()=>done(false),Math.max(15000,text.length*220/Math.max(rate||.85,.4)));
+    let settled=false,started=false,triedCache=false,audio=null;
+    let lastTime=-1,lastAdvance=Date.now(),startWaitSince=Date.now();
+    /* Watchdog, not a segment timer: it never cuts audio that is
+       actually playing (however long / slow), and never fires while
+       paused by the student. It only fails a chunk that does not
+       START within 6s (then the cache path, then embedded/device
+       fallback, instead of the old 15s wait) or that stalls
+       mid-stream for 10s (network drop). */
+    const limit=setInterval(()=>{
+      if(settled)return;
+      if(window.__edAudioHold){lastAdvance=Date.now();startWaitSince=Date.now();return;}
+      if(!started){
+        if(Date.now()-startWaitSince>6000){
+          if(!triedCache){triedCache=true;startWaitSince=Date.now();playFromCache();}
+          else{window.__edTtsFailKind='network';done(false);}
+        }
+        return;
+      }
+      if(audio&&!audio.paused&&!audio.ended){
+        if(Math.abs((audio.currentTime||0)-lastTime)>0.01){
+          lastTime=audio.currentTime||0;lastAdvance=Date.now();
+        }else if(Date.now()-lastAdvance>10000){
+          window.__edTtsFailKind='network';done(false);
+        }
+      }else{lastAdvance=Date.now();}
+    },500);
     function done(ok){
-      if(settled)return;settled=true;clearTimeout(limit);resolve(!!ok);
+      if(settled)return;settled=true;clearInterval(limit);
+      if(!ok&&audio){try{audio.pause();}catch(e){}}
+      resolve(!!ok);
     }
     function playSrc(src,isBlob){
       if(token!==window.__edAudioToken){done(false);return;}
-      const audio=new Audio();
+      audio=new Audio();
+      audio.__edTts=true;audio.__edChunkText=text;
       audio.preload='auto';
       /* Android WebView can reset playbackRate when src loads / play()
          starts, which made slow (🐢) sound identical to normal. Re-apply
@@ -169,55 +276,60 @@ function edPlayOnlineChunk(text,lang,rate,token,voice){
       applyRate();
       audio.addEventListener('loadedmetadata',applyRate);
       audio.addEventListener('canplay',applyRate);
-      audio.addEventListener('playing',()=>{started=true;applyRate();
-        /* Warm the cache path in the background once sound is already
-           starting, so offline replay keeps working without delaying
-           the first sound. Deduped per URL; HTTP cache usually serves
-           this without a second network download. */
+      audio.addEventListener('playing',()=>{started=true;lastAdvance=Date.now();applyRate();
         if(!isBlob)edWarmAudio(url);
       });
       audio.__edStop=()=>done(false);
       audio.onerror=()=>{
-        if(!started&&!isBlob&&!triedCache){triedCache=true;playFromCache();}
-        else done(false);
+        if(token!==window.__edAudioToken){done(false);return;}
+        if(!started&&!isBlob&&!triedCache){triedCache=true;startWaitSince=Date.now();playFromCache();}
+        else{window.__edTtsFailKind=started?'network':(window.__edTtsFailKind||'network');done(false);}
       };
       audio.onended=()=>{if(isBlob)setTimeout(()=>{try{URL.revokeObjectURL(src);}catch(e){}},1000);done(true);};
       CUR=audio;
       audio.src=src;
       applyRate();
+      edPauseDomAudio(null);
+      if(window.__edAudioHold)return; /* paused by student: resume plays CUR */
       try{
         const pr=audio.play();
-        if(pr&&typeof pr.then==='function')pr.then(applyRate).catch(()=>{
-          if(!started&&!isBlob&&!triedCache){triedCache=true;playFromCache();}
-          else if(!started)done(false);
+        if(pr&&typeof pr.then==='function')pr.then(applyRate).catch(err=>{
+          if(token!==window.__edAudioToken){done(false);return;}
+          if(err&&err.name==='NotAllowedError'){window.__edTtsFailKind='blocked';done(false);return;}
+          if(!started&&!isBlob&&!triedCache){triedCache=true;startWaitSince=Date.now();playFromCache();}
+          else if(!started){window.__edTtsFailKind=window.__edTtsFailKind||'network';done(false);}
         });
         applyRate();
       }catch(e){
-        if(!isBlob&&!triedCache){triedCache=true;playFromCache();}
+        if(!isBlob&&!triedCache){triedCache=true;startWaitSince=Date.now();playFromCache();}
         else done(false);
       }
     }
     function playFromCache(){
       /* Fallback only (direct stream failed before any sound, e.g.
          offline with a cached copy): fetch serves Cache Storage /
-         HTTP cache, then blob play. Engine header can still adjust
-         the rate for gemini/natural-generated audio here. */
+         HTTP cache, then blob play. A rejected fetch = network
+         failure; an HTTP error = server failure (no device voice). */
       const ctl=(typeof AbortController!=='undefined')?new AbortController():null;
-      const timer=ctl?setTimeout(()=>{try{ctl.abort();}catch(e){}},9000):0;
+      const timer=ctl?setTimeout(()=>{try{ctl.abort();}catch(e){}},3500):0;
       fetch(url,{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'force-cache',signal:ctl?ctl.signal:undefined})
         .then(res=>{
           if(timer)clearTimeout(timer);
-          if(!res.ok)throw new Error('tts '+res.status);
+          if(!res.ok){window.__edTtsFailKind='server';throw new Error('tts '+res.status);}
           const engine=String(res.headers.get('x-tts-engine')||'').toLowerCase();
           if(engine==='gemini'||engine==='natural')playbackRate=1;
           return res.blob();
         })
         .then(blob=>{
-          if(!blob||blob.size<100)throw new Error('tts empty');
+          if(!blob||blob.size<100){window.__edTtsFailKind='server';throw new Error('tts empty');}
           if(token!==window.__edAudioToken){done(false);return;}
           playSrc(URL.createObjectURL(blob),true);
         })
-        .catch(()=>done(false));
+        .catch(err=>{
+          if(token!==window.__edAudioToken){done(false);return;}
+          if(window.__edTtsFailKind!=='server')window.__edTtsFailKind='network';
+          done(false);
+        });
     }
     /* Direct play in the tap call-stack: streaming starts as soon as
        the first bytes arrive instead of after the full download. */
@@ -228,6 +340,7 @@ async function onlineSpeakFallback(t, rate, opts) {
   const text = String(t || '').trim();
   if (!text) return false;
   opts=opts||{};
+  window.__edTtsFailKind=null;
   const token=edStopAudio();
   const lang=opts.lang||((typeof S !== 'undefined' && S.accent === 'UK') ? 'en-GB' : 'en-US');
   const chunks=edTtsChunks(text);
@@ -282,21 +395,94 @@ replaceRequired(/function play\(lines,slow\)\s*\{[\s\S]*?\n\s*go\(0\);\n\}/, lis
 // 2) Ask for the microphone only when the learner presses the microphone button.
 // Capacitor's BridgeWebChromeClient displays Android's runtime permission dialog
 // for AUDIO_CAPTURE when RECORD_AUDIO and MODIFY_AUDIO_SETTINGS are declared.
-const micReplacement = String.raw`async function micEnsure(){
+const micReplacement = String.raw`/* Single-open microphone: micEnsure opens the mic ONCE to ask
+   permission and keeps that stream for the recorder that asked, via
+   window.__edMicAcquire() (every getUserMedia({audio:true}) call site
+   is rewritten to it at the end of patch-html.mjs). No open-stop-
+   reopen double-open, no leaked stream when permission arrives
+   after the timeout, and no second concurrent stream. */
+window.__edMicPending=null;window.__edMicPendingTimer=0;
+window.__edMicInFlight=null;window.__edMicGranted=false;window.__edMicLive=null;
+function edMicStopStream(stream){
+  try{if(stream)stream.getTracks().forEach(function(t){try{t.stop();}catch(e){}});}catch(e){}
+}
+function edMicLive(stream){
+  try{return !!(stream&&stream.getTracks&&stream.getTracks().some(function(t){return t.readyState==='live';}));}
+  catch(e){return false;}
+}
+function edMicOpen(){
+  return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+}
+window.__edMicAcquire=function(){
+  if(edMicLive(window.__edMicPending)){
+    var stream=window.__edMicPending;
+    window.__edMicPending=null;clearTimeout(window.__edMicPendingTimer);
+    window.__edMicLive=stream;
+    return Promise.resolve(stream);
+  }
+  window.__edMicPending=null;
+  if(edMicLive(window.__edMicLive)){
+    return Promise.reject({name:'MicBusy'});
+  }
+  if(window.__edMicInFlight){
+    return Promise.reject({name:'MicBusy'});
+  }
+  var pr=edMicOpen();
+  window.__edMicInFlight=pr;
+  return pr.then(function(stream){
+    if(window.__edMicInFlight===pr)window.__edMicInFlight=null;
+    window.__edMicGranted=true;window.__edMicLive=stream;
+    return stream;
+  },function(err){
+    if(window.__edMicInFlight===pr)window.__edMicInFlight=null;
+    throw err;
+  });
+};
+async function micEnsure(){
   micErr = null;
   if (!window.isSecureContext) { micErr = {code:'insecure'}; return false; }
   if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
     micErr = {code:'unsupported'}; return false;
   }
-  let stream = null, timer = null;
+  if (edMicLive(window.__edMicPending) || edMicLive(window.__edMicLive)) return true;
+  if (window.__edMicGranted) {
+    /* Already granted this session: do not reopen just to check.
+       The recorder acquires its own stream when it actually starts. */
+    try{
+      const st=(await navigator.permissions.query({name:'microphone'})).state;
+      if(st==='denied'){window.__edMicGranted=false;}
+      else return true;
+    }catch(e){return true;}
+  }
+  if (window.__edMicInFlight) {
+    try{await window.__edMicInFlight;return true;}catch(e){/* fall through */}
+  }
+  let timer = null, timedOut = false;
+  const openPromise = edMicOpen();
+  window.__edMicInFlight = openPromise;
+  /* Late permission after the timeout must not leak a live mic:
+     stop its tracks the moment it eventually resolves. */
+  openPromise.then(function(stream){
+    if(window.__edMicInFlight===openPromise)window.__edMicInFlight=null;
+    if(timedOut)edMicStopStream(stream);
+  },function(){
+    if(window.__edMicInFlight===openPromise)window.__edMicInFlight=null;
+  });
   try {
-    stream = await Promise.race([
-      navigator.mediaDevices.getUserMedia({audio:true}),
-      new Promise((_, reject) => { timer = setTimeout(() => reject({name:'MicTimeout'}), 30000); })
+    const stream = await Promise.race([
+      openPromise,
+      new Promise((_, reject) => { timer = setTimeout(() => { timedOut = true; reject({name:'MicTimeout'}); }, 30000); })
     ]);
     clearTimeout(timer);
-    stream.getTracks().forEach(track => track.stop());
-    await new Promise(resolve => setTimeout(resolve, 250));
+    window.__edMicGranted = true;
+    /* Keep this exact stream for the recorder (single open). If
+       nobody records (e.g. profile "activate microphone"), release
+       it after 15s so the mic indicator does not stay on. */
+    window.__edMicPending = stream;
+    clearTimeout(window.__edMicPendingTimer);
+    window.__edMicPendingTimer = setTimeout(function(){
+      if(window.__edMicPending===stream){window.__edMicPending=null;edMicStopStream(stream);}
+    },15000);
     return true;
   } catch (e) {
     clearTimeout(timer);
@@ -306,7 +492,7 @@ const micReplacement = String.raw`async function micEnsure(){
     else if (name === 'SecurityError') code = 'insecure';
     else if (/NotAllowed|PermissionDenied/.test(name)) code = 'denied';
     else if (/NotFound|DevicesNotFound|Overconstrained/.test(name)) code = 'notfound';
-    else if (/NotReadable|TrackStart|Abort/.test(name)) code = 'busy';
+    else if (/NotReadable|TrackStart|Abort|MicBusy/.test(name)) code = 'busy';
     else if (name === 'TypeError') code = 'unsupported';
     micErr = {code:code, detail:name};
     return false;
@@ -340,6 +526,10 @@ if (!/<link[^>]+rel=["']manifest["']/i.test(html)) {
 // the natural voice only, keeping its proportional highlight timing, and
 // make its stop button stop the natural audio too. Highlight uses exact
 // ED_SYNC_ALL word timings when available, proportional otherwise.
+if(!html.includes('.wd.hl{background:none;color:inherit;box-shadow:none}'))
+  throw new Error('Required source not found: core highlight CSS');
+html=html.replace('.wd.hl{background:none;color:inherit;box-shadow:none}',
+  '.wd.hl{background:#f59e0b;color:#111827;font-weight:700;box-shadow:0 0 0 2px #f59e0b;border-radius:4px}');
 replaceRequired(
   /function stopAll\(keepBar\)\{\n  clearInterval\(timer\);timer=0;\n  try\{speechSynthesis\.cancel\(\);\}catch\(x\)\{\}/,
   "function stopAll(keepBar){\n  clearInterval(timer);timer=0;\n"
@@ -371,6 +561,7 @@ replaceRequired(
   + "      if(myToken!==null&&window.__edAudioToken!==myToken){clearInterval(timer);return;}\n"
   + "      const a=(typeof CUR!=='undefined')?CUR:null;\n"
   + "      if(!a||a===prevCUR)return; // still fetching the first chunk\n"
+  + "      if(a.__edFallback){const d=a.duration||0;if(d>0)mark(Math.min(words.length-1,Math.floor((a.currentTime||0)/d*words.length)));if(a.ended){clearInterval(timer);clearHL();}return;}\n"
   + "      if(a!==seenCUR){seenCUR=a;chunkIdx++;wordBase=syncCounts.slice(0,chunkIdx).reduce((x,y)=>x+y,0);}\n"
   + "      if(chunkIdx<0||chunkIdx>=syncTimes.length){clearInterval(timer);clearHL();return;}\n"
   + "      const times=syncTimes[chunkIdx],t=a.currentTime||0;\n"
@@ -378,11 +569,11 @@ replaceRequired(
   + "      if(idx>=0)mark(wordBase+idx);\n"
   + "      if(a.ended&&chunkIdx===syncTimes.length-1){clearInterval(timer);clearHL();}\n"
   + "    },45);\n"
-  + "    edSpeakNatural(spoken,slow?.495:.9,{lang:S.accent==='UK'?'en-GB':'en-US'},()=>{clearInterval(timer);clearHL();edVoiceToast();});\n"
+  + "    edSpeakNatural(spoken,slow?.495:.9,{lang:S.accent==='UK'?'en-GB':'en-US'}).then(ok=>{clearInterval(timer);clearHL();if(!ok&&cur&&cur.u===u)edVoiceToast();});\n"
   + "    myToken=window.__edAudioToken;\n"
   + "  }else{\n"
   + "    fallback(total/(14*(slow?.495:.9))*1000);\n"
-  + "    edSpeakNatural(spoken,slow?.495:.9,{lang:S.accent==='UK'?'en-GB':'en-US'},()=>{clearInterval(timer);clearHL();edVoiceToast();});\n"
+  + "    edSpeakNatural(spoken,slow?.495:.9,{lang:S.accent==='UK'?'en-GB':'en-US'}).then(ok=>{clearInterval(timer);clearHL();if(!ok&&cur&&cur.u===u)edVoiceToast();});\n"
   + "  }\n"
   + "}",
   'dialogue player natural voice only');
@@ -1877,7 +2068,7 @@ function say(t,slow,voice){
 }
 var ov=null,curSec=null,curLv=null;
 try{var _st=document.createElement('style');_st.textContent='.wpop{z-index:100010!important}#edCurrOv [data-grammar-interactive] .wd{cursor:pointer;border-radius:4px}#edCurrOv [data-grammar-interactive]{-webkit-touch-callout:none}';document.head.appendChild(_st);}catch(e){}
-function close(){try{if(typeof edSyncStop==='function')edSyncStop();}catch(e){}try{if(window.__edAM)window.__edAM.stop();}catch(e){}if(ov){ov.remove();ov=null;}}
+function close(){try{if(typeof edSyncStop==='function')edSyncStop();}catch(e){}try{if(window.__edAM)window.__edAM.stop();}catch(e){}if(ov){ov.querySelectorAll('audio').forEach(function(a){try{a.pause();}catch(e){}});ov.remove();ov=null;}}
 function shell(title,body){
  close();
  ov=document.createElement('div');ov.id='edCurrOv';
@@ -3110,7 +3301,7 @@ var AM={gen:0,mode:'idle',passage:null,word:null,interrupt:null,timer:0,startedA
 function estMs(text,rate){return Math.max(700,String(text||'').length*88/(rate||0.9));}
 function clearSel(){try{document.querySelectorAll('.wd.sel').forEach(function(x){x.classList.remove('sel');});}catch(e){}}
 function hardStop(){
- AM.gen++;clearTimeout(AM.timer);AM.timer=0;
+ AM.gen++;clearTimeout(AM.timer);AM.timer=0;AM.heldAudio=null;
  try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}
  try{if(window.speechSynthesis)speechSynthesis.cancel();}catch(e){}
  try{if(typeof stopL==='function')stopL();}catch(e){}
@@ -3139,23 +3330,30 @@ function speakText(text,opts){
  try{if(window.speechSynthesis)speechSynthesis.cancel();}catch(e){}
  AM.curText=String(text||'');AM.startedAt=Date.now();
  var rate=(opts.slow||(typeof S!=='undefined'&&S.slow))?0.495:0.9,done=false;
- function finish(){if(done||gen!==AM.gen)return;done=true;if(opts.onDone)opts.onDone();}
- AM.timer=setTimeout(finish,estMs(AM.curText,rate)+500);
- /* Natural stored/Polly audio only: no device-voice fallback. On failure
-    show the needs-internet toast and finish so passages/words advance.
-    Always attempt the fetch so previously cached audio works offline. */
- function fail(){
-  if(gen!==AM.gen)return;
-  if(typeof edVoiceToast==='function')edVoiceToast();
-  finish();
- }
+ function finish(){if(done||gen!==AM.gen)return;done=true;clearTimeout(AM.timer);
+  if(opts.onDone)opts.onDone();}
+ /* No estimated segment timer: a passage advances only when its
+    audio really ends (edSpeakNatural resolves on ended / embedded /
+    device-voice end). This watchdog is only a last resort if that
+    promise never settles, and it does not run while paused. */
+ var watchdogMs=Math.max(60000,estMs(AM.curText,rate)*4);
+ (function armWatchdog(){
+   AM.timer=setTimeout(function(){
+     if(done||gen!==AM.gen)return;
+     if(AM.passage&&AM.passage.paused){armWatchdog();return;}
+     finish();
+   },watchdogMs);
+ })();
+ window.__edAudioOwner='am';
  try{
   if(typeof edSpeakNatural==='function'){
-   edSpeakNatural(AM.curText,rate,{voice:opts.voice||'female',lang:'en-US'},fail);
+   edSpeakNatural(AM.curText,rate,{voice:opts.voice||'female',lang:'en-US'})
+     .then(function(){finish();}).catch(function(){finish();});
   }else if(typeof onlineSpeakFallback==='function'){
-   onlineSpeakFallback(AM.curText,rate,{voice:opts.voice||'female',lang:'en-US',quiet:true}).then(function(ok){if(!ok)fail();}).catch(fail);
-  }else fail();
- }catch(e){fail();}
+   onlineSpeakFallback(AM.curText,rate,{voice:opts.voice||'female',lang:'en-US',quiet:true})
+     .then(function(){finish();}).catch(function(){finish();});
+  }else finish();
+ }catch(e){finish();}
  return gen;
 }
 function playPart(){
@@ -3173,29 +3371,60 @@ function playPart(){
 }
 AM.playPassage=function(parts,opts){
  opts=opts||{};hardStop();
+ AM.anchor=(document.activeElement&&document.activeElement!==document.body)?document.activeElement:null;
  AM.passage={parts:parts,part:opts.part||0,offset:opts.offset||0,slow:!!opts.slow,paused:false};
  AM.word=null;AM.interrupt=null;playPart();
 };
 AM.registerPassage=function(parts,opts){
  opts=opts||{};
+ AM.anchor=(document.activeElement&&document.activeElement!==document.body)?document.activeElement:null;
  AM.passage={parts:parts,part:opts.part||0,offset:opts.offset||0,slow:!!opts.slow,paused:false};
   AM.mode='passage';
  try{(parts||[]).forEach(function(pt){if(window.__edPrefetchAudio)window.__edPrefetchAudio(pt.text,'en-US',0.9,pt.voice||'female');});}catch(e){}
  };
+/* True pause/resume: the same audio element is paused and resumed,
+   so currentTime is preserved exactly (no wall-clock offset guess
+   that skipped words after fetch latency). __edAudioHold also stops
+   a not-yet-started chunk from starting while paused. Only the
+   device-voice fallback (no element to pause) replays from a
+   word-boundary offset on resume. */
 AM.pause=function(){
  var p=AM.passage;if(!p||AM.mode!=='passage')return;
- var elapsed=Date.now()-(p.partStartedAt||Date.now());
- var chars=Math.floor(elapsed/88*((p.slow||(typeof S!=='undefined'&&S.slow))?0.495:0.9));
- p.offset=Math.min(String(p.parts[p.part].text||'').length,(p.offset||0)+Math.max(0,chars));
- /* back up to a word boundary */
- var full=String(p.parts[p.part].text||'');
- while(p.offset>0&&full[p.offset-1]!==' ')p.offset--;
- hardStop();AM.mode='idle';p.paused=true;showBar();
+ var a=(typeof CUR!=='undefined')?CUR:null;
+ if(a&&a.__edDevice){
+  var elapsed=Date.now()-(p.partStartedAt||Date.now());
+  var chars=Math.floor(elapsed/88*((p.slow||(typeof S!=='undefined'&&S.slow))?0.495:0.9));
+  p.offset=Math.min(String(p.parts[p.part].text||'').length,(p.offset||0)+Math.max(0,chars));
+  var full=String(p.parts[p.part].text||'');
+  while(p.offset>0&&full[p.offset-1]!==' ')p.offset--;
+  p.replayOnResume=true;
+  hardStop();
+ }else{
+  window.__edAudioHold=true;
+  AM.heldAudio=a;
+  if(a){try{a.pause();}catch(e){}}
+ }
+ AM.mode='idle';p.paused=true;showBar();
 };
-AM.resume=function(){if(AM.passage){AM.passage.paused=false;AM.word=null;AM.interrupt=null;playPart();}};
-AM.stop=function(){hardStop();AM.mode='idle';AM.passage=null;AM.word=null;AM.interrupt=null;clearSel();showBar();};
+AM.resume=function(){
+ var p=AM.passage;if(!p)return;
+ p.paused=false;AM.word=null;AM.interrupt=null;
+ if(p.replayOnResume){p.replayOnResume=false;playPart();return;}
+ window.__edAudioHold=false;
+ var a=AM.heldAudio||((typeof CUR!=='undefined')?CUR:null);
+ AM.heldAudio=null;
+ if(a&&a.__edTts&&!a.ended){
+  AM.mode='passage';showBar();
+  try{var pr=a.play();if(pr&&pr.catch)pr.catch(function(){playPart();});}
+  catch(e){playPart();}
+  return;
+ }
+ playPart();
+};
+AM.stop=function(){hardStop();AM.mode='idle';AM.passage=null;AM.word=null;AM.interrupt=null;AM.heldAudio=null;AM.anchor=null;clearSel();showBar();};
 AM.speakWord=function(word,el){
  hardStop();AM.mode='word';AM.word={word:word,el:el||null};
+ AM.anchor=el||((document.activeElement&&document.activeElement!==document.body)?document.activeElement:null);
  if(el){clearSel();el.classList.add('sel');}
  showBar();
  speakText(word,{onDone:function(){if(AM.mode==='word'){AM.mode='idle';showBar();}}});
@@ -3214,6 +3443,7 @@ AM.tapWord=function(word,el,unitText,offset){
    String(it.unitText).trim()===String(unitText).trim()&&it.offset===offset));
  if(sameWord){
   var p=AM.passage;
+  if(p&&p.paused&&AM.heldAudio){AM.resume();return;}
   hardStop();AM.word=null;AM.interrupt=null;
   if(p){p.paused=false;playPart();}
   else if(unitText!=null&&offset!=null){
@@ -4182,7 +4412,8 @@ function renderProd(ex,host,prev,cb){
    if(canRec){
     try{
      state.stream=await navigator.mediaDevices.getUserMedia({audio:true});
-     if(state.cancelled){state.starting=false;finish();return;}
+     if(state.cancelled){try{state.stream.getTracks().forEach(function(t){t.stop();});}catch(e){}
+      state.stream=null;state.starting=false;finish();return;}
      state.mr=new MediaRecorder(state.stream);
      state.mr.ondataavailable=function(ev){if(ev.data&&ev.data.size)state.chunks.push(ev.data);};
      state.mr.onstop=function(){state.mrPending=false;maybeFinish();};
@@ -5829,12 +6060,36 @@ function createPlayer(cfg){
  }
  function startsFor(s,a){
   var t=timings(s.voice,s.text);
-  if(t&&t.length===s.els.length)return t.map(function(w){return w[0];});
-  /* No exact timings for this chunk yet: proportional by word character
-     offset over the audio's real duration once metadata is known. */
-  var dur=(a&&isFinite(a.duration)&&a.duration>0)?a.duration:Math.max(1,s.text.length/12.6);
-  var words=s.text.split(' '),total=s.text.length||1,acc=0,out=[];
-  words.forEach(function(w){out.push(dur*acc/total);acc+=w.length+1;});
+  var dur=(a&&isFinite(a.duration)&&a.duration>0)?a.duration:0;
+  if(t&&t.length===s.els.length){
+   var starts=t.map(function(w){return w[0];});
+   /* Exact timings are preserved; only rescale if this playback's
+      real duration differs materially (e.g. a fallback engine
+      generated the clip), which otherwise drifts word by word. */
+   var lastEnd=t[t.length-1][1];
+   if(dur>0&&lastEnd>0){
+    var ratio=dur/lastEnd;
+    if(ratio>=0.4&&ratio<=2.5&&Math.abs(ratio-1)>0.03)
+     starts=starts.map(function(x){return x*ratio;});
+   }
+   return starts;
+  }
+  /* No exact timings for this chunk yet (extended pieces): weight
+     each word by its length plus the pause its punctuation causes,
+     over the audio's REAL duration once metadata is known (starts
+     are recomputed on loadedmetadata/durationchange). Plain
+     character proportion drifted because sentence pauses were
+     spread over the words. */
+  if(!dur)dur=Math.max(1,s.text.length/12.6);
+  var words=s.text.split(' '),weights=[],total=0;
+  words.forEach(function(w){
+   var wt=w.length+1;
+   if(/[.!?]$/.test(w))wt+=7;
+   else if(/[,;:]$/.test(w))wt+=3.5;
+   weights.push(wt);total+=wt;
+  });
+  var acc=0,out=[];
+  weights.forEach(function(wt){out.push(dur*acc/total);acc+=wt;});
   return out;
  }
  function tick(){
@@ -5860,7 +6115,9 @@ function createPlayer(cfg){
   P.state='loading';setBtns();
   fetchSeg(i).then(function(url){
    if(gen!==P.gen)return;
-   var a=new Audio();a.preload='auto';
+   var a=new Audio();a.preload='auto';a.__edTts=true;
+   window.__edAudioOwner='sync';window.__edSyncActive=P;
+   if(window.__edPauseDomAudio)window.__edPauseDomAudio(null);
    var __rate=(typeof S!=='undefined'&&S.slow)?0.55:1;
    var __applyRate=function(){try{a.defaultPlaybackRate=__rate;}catch(e){}try{a.playbackRate=__rate;}catch(e){}try{a.preservesPitch=true;}catch(e){}};
    __applyRate();a.addEventListener('loadedmetadata',__applyRate);a.addEventListener('canplay',__applyRate);a.addEventListener('playing',__applyRate);
@@ -5875,15 +6132,47 @@ function createPlayer(cfg){
      try{a.currentTime=Math.max(0,P.starts[seekWord]-0.03);}catch(e){}
     }
    }
+   a.addEventListener('durationchange',function(){
+    if(gen===P.gen)P.starts=startsFor(segs[i],a);});
    if(a.readyState>=1)applySeek();
-   else a.addEventListener('loadedmetadata',applySeek,{once:true});
+   else{
+    a.addEventListener('loadedmetadata',applySeek,{once:true});
+    /* Seek as soon as possible so tap-a-word does not briefly play
+       (and highlight) from the start while metadata loads. */
+    if(seekWord>0&&P.starts[seekWord]!=null){
+     try{a.currentTime=Math.max(0,P.starts[seekWord]-0.03);}catch(e){}
+    }
+   }
    a.onended=function(){
     if(gen!==P.gen)return;
     if(i+1<segs.length)playSeg(i+1,0);
     else{P.state='idle';P.seg=-1;P.audio=null;clearHL();setBtns();}
    };
    a.onerror=function(){
-    if(gen===P.gen){P.stop();try{if(typeof edVoiceToast==='function')edVoiceToast();}catch(e){}}
+    if(gen!==P.gen)return;
+    /* Natural audio failed: retry through edSpeakNatural, which
+       falls back to the 263 embedded clips and then to the device
+       voice ONLY on network failure (with its clear message).
+       Adopt its audio element so highlighting keeps following
+       currentTime, then advance to the next segment. */
+    if(typeof edSpeakNatural!=='function'){P.stop();return;}
+    a.__edStop=null;P.starting=true;
+    var rate=(typeof S!=='undefined'&&S.slow)?0.495:0.9;
+    var adopt=setInterval(function(){
+     if(gen!==P.gen){clearInterval(adopt);return;}
+     try{
+      var c=(typeof CUR!=='undefined')?CUR:null;
+      if(c&&c!==P.audio){P.audio=c;P.starts=startsFor(segs[i],c);}
+     }catch(e){}
+    },200);
+    edSpeakNatural(segs[i].text,rate,{voice:segs[i].voice,lang:'en-US'})
+     .then(function(ok){
+      clearInterval(adopt);P.starting=false;
+      if(gen!==P.gen)return;
+      if(ok&&i+1<segs.length)playSeg(i+1,0);
+      else if(ok){P.state='idle';P.seg=-1;P.audio=null;clearHL();setBtns();}
+      else P.stop();
+     }).catch(function(){clearInterval(adopt);P.starting=false;if(gen===P.gen)P.stop();});
    };
    setBtns();
    var p=a.play();__applyRate();if(p&&p.then)p.then(__applyRate).catch(function(){if(gen===P.gen)P.stop();});else if(p&&p.catch)p.catch(function(){if(gen===P.gen)P.stop();});
@@ -5895,17 +6184,24 @@ function createPlayer(cfg){
   });
  }
  warmSeg(0);warmSeg(1);
+ var watch=null;
+ P.pause=function(){
+  if(P.state==='playing'&&P.audio){
+   P.audio.pause();P.state='paused';cancelAnimationFrame(P.raf);setBtns();
+  }
+ };
  P.stop=function(){
   P.gen++;cancelAnimationFrame(P.raf);
+  if(watch){clearInterval(watch);watch=null;}
   if(P.audio){try{P.audio.pause();}catch(e){}}
   P.audio=null;P.seg=-1;P.state='idle';clearHL();setBtns();
  };
  P.play=function(){playSeg(0,0);};
  var firstEl=segs.length&&segs[0].els[0];
  if(firstEl){
-  var watch=setInterval(function(){
-   if(!firstEl.isConnected){clearInterval(watch);if(P.state!=='idle')P.stop();}
-  },1000);
+  watch=setInterval(function(){
+   if(!firstEl.isConnected){clearInterval(watch);watch=null;if(P.state!=='idle')P.stop();}
+  },700);
  }
  if(playBtn)playBtn.onclick=function(){
   if(P.state==='loading'){P.stop();return;}
@@ -5914,6 +6210,10 @@ function createPlayer(cfg){
   }
   if(P.state==='paused'&&P.audio){
    P.state='playing';setBtns();
+   /* Re-apply slow/normal in case it was toggled while paused;
+      currentTime itself is untouched, so resume is exact. */
+   var __r=(typeof S!=='undefined'&&S.slow)?0.55:1;
+   try{P.audio.defaultPlaybackRate=__r;P.audio.playbackRate=__r;P.audio.preservesPitch=true;}catch(e){}
    var p=P.audio.play();if(p&&p.catch)p.catch(function(){P.stop();});
    P.raf=requestAnimationFrame(tick);return;
   }
@@ -6089,12 +6389,17 @@ function wireAudio(root){
  root.querySelectorAll('[data-vs-play]').forEach(function(b){
   b.onclick=async function(){
    var au=b.parentNode.querySelector('audio');
+   var seq=(window.__edVsPlaySeq=(window.__edVsPlaySeq||0)+1);
    if(au.src){au.style.display='block';au.play();return;}
    b.disabled=true;b.textContent='جارٍ التحميل…';
    var u=await signedUrl(b.getAttribute('data-vs-play'));
-   b.disabled=false;
-   if(!u){b.textContent='▶️ استمع';toast2('تعذّر تحميل الصوت الآن');return;}
-   au.src=u;au.style.display='block';b.textContent='▶️ استمع';au.play();
+   b.disabled=false;b.textContent='▶️ استمع';
+   if(!u){toast2('تعذّر تحميل الصوت الآن');return;}
+   au.src=u;
+   /* Another recording was tapped while this one loaded: do not
+      start over it (single-audio system). */
+   if(seq!==window.__edVsPlaySeq||!au.isConnected)return;
+   au.style.display='block';au.play();
   };
  });
 }
@@ -6297,7 +6602,7 @@ async function refreshFeed(scrollTop){
 }
 function openFeed(focusPost){
  if(!sess()){toast2('سجّل الدخول أولاً، فمجتمع دبلوم إنجليزي للطلاب المسجلين.');return;}
- if(feedOv)feedOv.remove();
+ if(feedOv){feedOv.querySelectorAll('audio').forEach(function(a){try{a.pause();}catch(e){}});feedOv.remove();}
  feedState.admin=false;feedState.focusPost=focusPost||null;
  var ov=document.createElement('div');ov.id='edVsOv';feedOv=ov;
  ov.style.cssText='position:fixed;inset:0;z-index:9998;background:var(--bg,#f6f7fb);overflow:auto;padding:16px';
@@ -6326,7 +6631,7 @@ function openFeed(focusPost){
   '<button type="button" class="btn ghost" id="edVsAdmin" style="display:none">🛡️ المُبلَّغ والمخفي</button></div>'+
   '<div id="edVsList"><div class="card">جارٍ تحميل المجتمع…</div></div></div>';
  document.body.appendChild(ov);
- ov.querySelector('#edVsBack').onclick=function(){ov.remove();if(feedOv===ov)feedOv=null;};
+ ov.querySelector('#edVsBack').onclick=function(){ov.querySelectorAll('audio').forEach(function(a){try{a.pause();}catch(e){}});ov.remove();if(feedOv===ov)feedOv=null;};
  ov.querySelector('#edVsLevel').onchange=function(){
   feedState.level=this.value;feedState.admin=false;refreshFeed(true);};
  ov.querySelector('#edVsRefresh').onclick=function(){refreshFeed(true);};
@@ -6563,7 +6868,8 @@ function contextOf(){
 }
 var sheetOv=null,sheetUrl=null;
 function closeSheet(){
- if(sheetOv){sheetOv.remove();sheetOv=null;}
+ if(sheetOv){sheetOv.querySelectorAll('audio').forEach(function(a){try{a.pause();}catch(e){}});
+  sheetOv.remove();sheetOv=null;}
  if(sheetUrl){try{URL.revokeObjectURL(sheetUrl);}catch(e){}sheetUrl=null;}
 }
 function openSheet(rec){
@@ -6706,6 +7012,15 @@ function syncState(){
 }
 function applyTo(a){
  if(!a||a.tagName!=='AUDIO'&&!(a instanceof HTMLMediaElement))return;
+ /* Slow 0.55 is for lesson/TTS audio only (tagged __edTts when the
+    engine creates it). Student/community recordings are DOM audio
+    elements and must always play at their natural speed. */
+ if(!a.__edTts){
+  tracked.delete(a);
+  try{if(a.playbackRate&&Math.abs(a.playbackRate-RATE)<0.001)a.playbackRate=1;
+      if(a.defaultPlaybackRate&&Math.abs(a.defaultPlaybackRate-RATE)<0.001)a.defaultPlaybackRate=1;}catch(e){}
+  return;
+ }
  tracked.add(a);
  if(!intended.has(a))intended.set(a,a.playbackRate||1);
  var target=on?RATE:(intended.get(a)||1);
@@ -6717,7 +7032,6 @@ function applyTo(a){
 }
 function applyAll(){
  tracked.forEach(function(a){if(a.ended)tracked.delete(a);else applyTo(a);});
- document.querySelectorAll('audio').forEach(applyTo);
 }
 /* Wrap play() so detached TTS Audio() elements (not in DOM) are tracked too,
    and re-apply after WebView lifecycle resets. Listeners added here run
@@ -6725,7 +7039,9 @@ function applyAll(){
 if(window.HTMLMediaElement&&!HTMLMediaElement.prototype.__edSlow055){
  var origPlay=HTMLMediaElement.prototype.play;
  HTMLMediaElement.prototype.play=function(){
-  var a=this;tracked.add(a);
+  var a=this;
+  if(!a.__edTts){applyTo(a);return origPlay.apply(a,arguments);}
+  tracked.add(a);
   if(!intended.has(a)||!on)intended.set(a,a.playbackRate||1);
   ['loadedmetadata','canplay','playing'].forEach(function(ev){
    a.addEventListener(ev,function(){applyTo(a);},{once:true});});
@@ -6741,6 +7057,44 @@ if(window.HTMLMediaElement&&!HTMLMediaElement.prototype.__edSlow055){
    blue button inside the player bar, appearing/disappearing with it. */
 function ensureBtn(){var stale=document.getElementById('edSlow055Btn');if(stale)stale.remove();}
 function toggle(){on=!on;syncState();applyAll();return on;}
+/* One audio system for the whole app: a student/community recording
+   pauses every other recording and pauses (not destroys) lesson
+   audio; lesson TTS pauses recordings via __edPauseDomAudio. */
+document.addEventListener('play',function(e){
+ var a=e.target;
+ if(!a||a.tagName!=='AUDIO')return;
+ document.querySelectorAll('audio').forEach(function(x){
+  if(x!==a&&!x.paused)x.pause();});
+ if(a.__edTts)return;
+ applyTo(a); /* recordings: natural speed, never stuck at 0.55 */
+ try{
+  if(window.__edSyncActive&&window.__edSyncActive.state==='playing')
+   window.__edSyncActive.pause();
+  else if(window.__edAM&&window.__edAM.mode==='passage')
+   window.__edAM.pause();
+  else if(typeof edStopAudio==='function'&&window.__edAudioOwner!=='am')
+   edStopAudio();
+ }catch(err){}
+},true);
+/* Leaving a lesson/view stops its audio: recordings removed from
+   the DOM, core dialogue whose words left, and manager passages
+   whose starting element left. Source mentions currentTime /
+   isConnected so the perf governor keeps this at its real rate. */
+setInterval(function(){
+ document.querySelectorAll('audio').forEach(function(a){
+  if(!a.isConnected&&!a.paused&&a.currentTime>=0)a.pause();});
+ try{
+  if(typeof cur!=='undefined'&&cur&&cur.u&&!cur.u.isConnected&&typeof stopAll==='function')
+   stopAll();
+ }catch(e){}
+ try{
+  var am=window.__edAM;
+  if(am&&am.anchor&&!am.anchor.isConnected&&(am.mode==='passage'||am.mode==='word')){
+   am.stop();
+   if(typeof stopL==='function')stopL();
+  }
+ }catch(e){}
+},700);
 window.__edSlow055={toggle:toggle,applyAll:applyAll,
  get on(){return on;},rate:RATE,
  set:function(v){on=!!v;syncState();applyAll();}};
@@ -8560,12 +8914,12 @@ if(window.__edPerf)return;
 var realSI=window.setInterval.bind(window),realCI=window.clearInterval.bind(window);
 var realST=window.setTimeout.bind(window),realCT=window.clearTimeout.bind(window);
 var timers=new Map(),nextId=1,schedId=null,hiddenAt=0;
-var CRIT=/T\\.running|mockState\\.left|edLbCount|state\\.next|wordIdxAtChar|myToken|left--;paint|P\\.state|ds-ready|S\\.onboarded|cur\\.u/;
+var CRIT=/T\\.running|mockState\\.left|edLbCount|state\\.next|wordIdxAtChar|myToken|left--;paint|P\\.state|ds-ready|S\\.onboarded|cur\\.u|currentTime|isConnected|__edAM|__edSync|edSync|highlight|recording|MediaRecorder|playbackRate/;
 function classify(fn,delay){
  var src='';try{src=String(fn);}catch(e){}
  var crit=CRIT.test(src);
  var eff=delay||0;
- if(!crit&&eff>0&&eff<5000)eff=5000;
+ if(!crit&&eff>0&&eff<1000)eff=1000;
  return{crit:crit,eff:eff};
 }
 function arm(){
@@ -9086,37 +9440,10 @@ window.__edPhaseD={t:t,tr:tr,walk:walk,dictSize:Object.keys(D).length};
      clips, then device voice (native plugin in the APK, otherwise
      speechSynthesis) only on network failure, with a clear message.
      The natural voice is never replaced when it works. ---- */
-  repE('function edSpeakNatural(text,rate,opts,fallbackFn){',
-    "function edDeviceTts(text,rate,lang){\n"+
-    "  return new Promise(function(resolve){\n"+
-    "    var done=false;var finish=function(ok){if(!done){done=true;resolve(!!ok);}};\n"+
-    "    var r=(rate&&rate<0.7)?0.55:0.95;\n"+
-    "    try{\n"+
-    "      var plug=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.NativeTextToSpeech;\n"+
-    "      if(plug&&plug.speak){plug.speak({text:String(text||''),lang:lang||'en-US',rate:r}).then(function(){finish(true);}).catch(function(){finish(false);});setTimeout(function(){finish(true);},30000);return;}\n"+
-    "    }catch(e){}\n"+
-    "    try{\n"+
-    "      if(!('speechSynthesis' in window)||typeof SpeechSynthesisUtterance==='undefined'){finish(false);return;}\n"+
-    "      var u=new SpeechSynthesisUtterance(String(text||''));u.lang=lang||'en-US';u.rate=r;\n"+
-    "      try{var vs=window.speechSynthesis.getVoices()||[];var v=vs.filter(function(x){return x.lang&&x.lang.toLowerCase().indexOf((lang||'en-US').toLowerCase())===0;})[0]||vs.filter(function(x){return x.lang&&x.lang.toLowerCase().indexOf('en')===0;})[0];if(v)u.voice=v;}catch(e){}\n"+
-    "      u.onend=function(){finish(true);};u.onerror=function(){finish(false);};\n"+
-    "      window.speechSynthesis.speak(u);\n"+
-    "      setTimeout(function(){finish(true);},30000);\n"+
-    "    }catch(e){finish(false);}\n"+
-    "  });\n"+
-    "}\n"+
-    "function edDeviceVoiceToast(){\n"+
-    "  var now=Date.now();\n"+
-    "  if(window.__edDeviceVoiceToastAt&&now-window.__edDeviceVoiceToastAt<8000)return;\n"+
-    "  window.__edDeviceVoiceToastAt=now;\n"+
-    "  try{toast('تعذّر الصوت الطبيعي لعدم وجود اتصال، فنستخدم صوت جهازك مؤقتاً');}catch(e){}\n"+
-    "}\n"+
-    "function edSpeakNatural(text,rate,opts,fallbackFn){",
-    'device tts helper');
-  repE(
-    "  const fail=()=>{\n    edPlayEmbedded(text,rate).then(ok=>{\n      if(ok)return; /* played offline: no needs-internet toast; callers advance by their own timer/onended */\n      if(fallbackFn)fallbackFn();\n      else edVoiceToast();\n    }).catch(()=>{if(fallbackFn)fallbackFn();else edVoiceToast();});\n  };",
-    "  const fail=()=>{\n    edPlayEmbedded(text,rate).then(ok=>{\n      if(ok)return; /* played offline: no needs-internet toast; callers advance by their own timer/onended */\n      edDeviceTts(text,rate,(opts&&opts.lang)||'en-US').then(ok2=>{\n        if(ok2){edDeviceVoiceToast();if(fallbackFn)fallbackFn();}\n        else if(fallbackFn)fallbackFn();\n        else edVoiceToast();\n      }).catch(()=>{if(fallbackFn)fallbackFn();else edVoiceToast();});\n    }).catch(()=>{if(fallbackFn)fallbackFn();else edVoiceToast();});\n  };",
-    'device tts fallback path');
+  /* Device-voice fallback now lives in the audio engine itself
+     (edDeviceTts in speakReplacement): natural first, 263 embedded
+     clips second, device voice only on network failure with a
+     clear message shown before it starts. */
   /* State the embedded coverage plainly in Settings (user language). */
   repE("h('div',{class:'kv'},h('span',{},'طريقة فتح الصفحة'),h('b',{dir:'ltr'},location.protocol))",
        "h('div',{class:'kv'},h('span',{},'طريقة تشغيل التطبيق'),h('b',{},location.protocol==='https:'?'رابط آمن على الإنترنت':location.protocol==='file:'?'ملف على الجهاز':'داخل التطبيق')),\n    h('div',{class:'kv'},h('span',{},'الصوت دون إنترنت'),h('b',{},'263 مقطعاً مدمجاً لكلمات أساسية'))",
@@ -9663,6 +9990,13 @@ window.__edPhaseD={t:t,tr:tr,walk:walk,dictSize:Object.keys(D).length};
   }
   console.log('Phase 2: font-size px scaled x'+fontPxCount+', lazy data blocks installed.');
 })();
+
+/* Single-open mic: every recorder acquires through __edMicAcquire
+   (reuses the micEnsure permission stream; see micReplacement).
+   micEnsure/acquire themselves use explicit constraints and are
+   therefore not rewritten. */
+html = html.split('navigator.mediaDevices.getUserMedia({audio:true})')
+           .join('window.__edMicAcquire()');
 
 fs.writeFileSync(file, html, 'utf8');
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
