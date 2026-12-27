@@ -56,7 +56,7 @@ jobs:
           cd "$PROJECT_DIR"
           node "$GITHUB_WORKSPACE/build-patches/patch-html.mjs"
           node -e "const fs=require('fs');const p='www/manifest.webmanifest';const m=JSON.parse(fs.readFileSync(p,'utf8'));m.icons=m.icons.map(i=>({...i,purpose:'any maskable'}));fs.writeFileSync(p,JSON.stringify(m,null,2)+'\n')"
-          if [ -f www/sw.js ]; then sed -i 's/english-diploma-shell-v[0-9]*/english-diploma-shell-v7/' www/sw.js; fi
+          if [ -f www/sw.js ]; then sed -i 's/english-diploma-shell-v[0-9]*/english-diploma-shell-v9/' www/sw.js; fi
           echo "PROJECT_DIR=$PWD" >> "$GITHUB_ENV"
       - name: Install and prepare Android
         run: |
@@ -67,6 +67,12 @@ jobs:
           MANIFEST=android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.RECORD_AUDIO' "$MANIFEST" || sed -i '/<manifest/a\    <uses-permission android:name="android.permission.RECORD_AUDIO" />' "$MANIFEST"
           grep -q 'android.permission.MODIFY_AUDIO_SETTINGS' "$MANIFEST" || sed -i '/<manifest/a\    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />' "$MANIFEST"
+          sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' "$MANIFEST"
+          grep -q 'android:allowBackup' "$MANIFEST" || sed -i 's/<application/<application android:allowBackup="false"/' "$MANIFEST"
+          sed -i 's/android:debuggable="true"/android:debuggable="false"/' "$MANIFEST"
+          grep -q 'android:debuggable' "$MANIFEST" || sed -i 's/<application/<application android:debuggable="false"/' "$MANIFEST"
+          sed -i 's/android:usesCleartextTraffic="true"/android:usesCleartextTraffic="false"/' "$MANIFEST"
+          grep -q 'android:usesCleartextTraffic' "$MANIFEST" || sed -i 's/<application/<application android:usesCleartextTraffic="false"/' "$MANIFEST"
           npx cap sync android
           if [ -f android/variables.gradle ]; then
             sed -i -E 's/minSdkVersion[[:space:]]*=[[:space:]]*[0-9]+/minSdkVersion = 24/' android/variables.gradle
@@ -86,7 +92,7 @@ jobs:
           set -euo pipefail
           cd "$PROJECT_DIR/android"
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
       - name: Sign APK with the permanent app key
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -101,12 +107,12 @@ jobs:
           test -n "$ANDROID_KEY_PASSWORD" || { echo "Missing GitHub Actions secret: ANDROID_KEY_PASSWORD"; exit 1; }
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/english-diploma.jks"
           BUILD_TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
-          APK="$PROJECT_DIR/android/app/build/outputs/apk/debug/app-debug.apk"
+          APK="$PROJECT_DIR/android/app/build/outputs/apk/release/app-release-unsigned.apk"
           "$BUILD_TOOLS/zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/english-diploma-aligned.apk"
-          "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/english-diploma.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "$PROJECT_DIR/android/app/build/outputs/apk/debug/English-Diploma-New.apk" "$RUNNER_TEMP/english-diploma-aligned.apk"
-          "$BUILD_TOOLS/apksigner" verify --verbose "$PROJECT_DIR/android/app/build/outputs/apk/debug/English-Diploma-New.apk"
+          "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/english-diploma.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "$PROJECT_DIR/android/app/build/outputs/apk/release/English-Diploma-New.apk" "$RUNNER_TEMP/english-diploma-aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$PROJECT_DIR/android/app/build/outputs/apk/release/English-Diploma-New.apk"
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
           name: English-Diploma-New-APK
-          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/English-Diploma-New.apk
+          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/release/English-Diploma-New.apk
