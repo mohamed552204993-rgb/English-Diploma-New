@@ -17476,7 +17476,8 @@ function ebShow(){
        '<br><span style="color:var(--good)">✓ الصحيحة: <span dir="auto">'+esc(it.answer)+'</span></span>')+
    (it.why?'<p style="margin:6px 0">'+esc(it.why)+'</p>':'')+
    '</div>';
-  setTimeout(function(){if(fb.isConnected){s.i++;ebShow();}},1200);
+  fb.insertAdjacentHTML('beforeend','<button type="button" class="dsbtn" id="edEbNext" style="margin-top:12px;width:100%;min-height:52px;padding:14px;font-weight:700">متابعة</button>');
+  fb.querySelector('#edEbNext').onclick=function(){if(this.disabled)return;this.disabled=true;s.i++;ebShow();};
  }
  if(it.kind==='mc'&&it.options&&it.options.length){
   var order=it.options.map(function(_,j){return j;});
@@ -19301,7 +19302,8 @@ function runSession(title,items,onDone){
     var skb=card.querySelector('#edSrsSkipQ');if(skb)skb.style.display='none';
     var fb=card.querySelector('#edSrsFb');
     fb.innerHTML='<p style="font-size:calc(16px*var(--ed-font-scale,1));line-height:1.7">'+(ok?'✅ أحسنت! ':'❌ الإجابة الصحيحة مظللة بالأخضر. ')+esc(it.why||'')+'</p>';
-    setTimeout(function(){if(card.isConnected){i++;show();}},1200);
+    fb.insertAdjacentHTML('beforeend',btn('متابعة',true));
+    fb.querySelector('[data-srs-btn]').onclick=function(){if(this.disabled)return;this.disabled=true;i++;show();};
    };
   });
  }
@@ -22747,27 +22749,23 @@ try{
     if(cb)cb(res);
     try{
      if(res&&res.skippedTask)return; /* recording skip already advances */
-     var t=ex&&ex.t;
-     if(PLAIN[t]){
-      setTimeout(function(){
-       if(host.isConnected&&contextSig()===sig)window.__edAutoNext();
-      },1200);
-     }else if(ex&&(ex.produce||ex.extended||ex.writing)){
-      /* Long tasks: feedback/correction stays readable; one next
-         button (not a prev/next pager) appears on completion. */
-      if(host.querySelector('[data-ed-next-step]'))return;
-      var b=document.createElement('button');
-      b.type='button';b.className='btn';b.setAttribute('data-ed-next-step','1');
-      b.style.cssText='display:block;width:100%;margin:12px 0;padding:12px';
-      b.textContent='التالي ←';
-      b.onclick=function(){if(contextSig()===sig)window.__edAutoNext();};
+     /* No auto-advance after answering (Mohammed 2026-12-27):
+        feedback stays until the student taps «متابعة» below it. */
+     if(host.querySelector('[data-ed-continue]'))return;
+     var b=document.createElement('button');
+     b.type='button';b.className='btn';b.setAttribute('data-ed-continue','1');
+     b.style.cssText='display:block;width:100%;margin:14px 0 6px;padding:14px;min-height:52px;font-size:calc(17px*var(--ed-font-scale,1));font-weight:700;position:static';
+     b.textContent='متابعة';
+     b.onclick=function(){if(b.disabled)return;b.disabled=true;if(contextSig()===sig)window.__edAutoNext();};
+     /* Some renderers append feedback/example right after cb, so
+        append on the next tick: the button lands below all of it
+        and covers nothing. */
+     setTimeout(function(){
+      if(!host.isConnected||contextSig()!==sig)return;
+      if(host.querySelector('[data-ed-continue]'))return;
       host.appendChild(b);
-      setTimeout(function(){try{b.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}},80);
-     }else if(t==='speak'&&res&&res.skipped){
-      setTimeout(function(){
-       if(host.isConnected&&contextSig()===sig)window.__edAutoNext();
-      },600);
-     }
+      try{b.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){}
+     },0);
     }catch(e){}
    };
    return _rxB(ex,host,prev,cb2);
