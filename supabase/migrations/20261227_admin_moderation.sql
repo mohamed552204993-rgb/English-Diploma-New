@@ -2,6 +2,24 @@
 -- unban, permanent account deletion with the email blocked from
 -- re-registering (email or Google). Service-role only; the support
 -- function checks the admin email first and drives GoTrue ban/delete.
+-- Live schema note: there is NO public.ed_admins table; the admin
+-- allowlist is public.ed_support_admins(email). Ensure it exists, seed
+-- the owner, and (re)define ed_is_admin() against it so community
+-- moderation never fails on a missing ed_admins relation.
+create table if not exists public.ed_support_admins(
+  email text primary key, created_at timestamptz not null default now());
+insert into public.ed_support_admins(email) values('mohamed552204993@gmail.com')
+  on conflict(email) do nothing;
+alter table public.ed_support_admins enable row level security;
+revoke all on public.ed_support_admins from anon,authenticated;
+grant all on public.ed_support_admins to service_role;
+create or replace function public.ed_is_admin() returns boolean
+language sql stable security definer set search_path=public as $$
+  select exists(select 1 from public.ed_support_admins
+    where lower(email)=lower(coalesce(auth.jwt()->>'email','')));
+$$;
+revoke all on function public.ed_is_admin() from public,anon;
+grant execute on function public.ed_is_admin() to authenticated,service_role;
 create table if not exists public.ed_user_bans(
   user_id uuid primary key,
   email text,
@@ -83,6 +101,10 @@ create or replace function public.ed_admin_record_ban(
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare until timestamptz:=now()+make_interval(days=>p_days); w int;
 begin
+  if exists(select 1 from public.ed_support_admins
+            where lower(email)=lower(trim(p_email))) then
+    raise exception 'cannot_moderate_admin';
+  end if;
   insert into public.ed_user_bans(user_id,email,banned_until,warnings,updated_at)
   values(p_user,lower(p_email),until,1,now())
   on conflict(user_id) do update
@@ -130,6 +152,10 @@ begin
   select email into real_email from auth.users where id=p_user;
   if real_email is null then raise exception 'user_not_found'; end if;
   if lower(real_email)<>lower(trim(p_email)) then raise exception 'email_mismatch'; end if;
+  if exists(select 1 from public.ed_support_admins
+            where lower(email)=lower(real_email)) then
+    raise exception 'cannot_delete_admin';
+  end if;
   insert into public.ed_banned_emails(email,reason)
   values(lower(real_email),'deleted_by_admin')
   on conflict(email) do nothing;
