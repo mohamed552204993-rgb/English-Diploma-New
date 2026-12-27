@@ -11475,6 +11475,106 @@ window.__edEnglishQuality=function(text,extraWords){
   console.log('ARABIC-CORRECTION: structured Arabic AI correction RTL, corrected English LTR, tutor explanations follow UI language.');
 })();
 
+/* Leaderboard icons + podium name wrap (Mohammed 2026-12-28, strict
+   scope: leaderboard medals/league icons/name wrapping only).
+   Root cause: podium 2nd/3rd and the league emblems were emoji
+   (🥈🥉🪨🔩💠) that the emoji-to-SVG converter mapped to one generic
+   'medal' glyph (showing "1") for both 2nd and 3rd, 'layers' for
+   Stone and a gear ('settings') for Iron. They are now drawn SVG:
+   silver medal with 2, bronze medal with 3 (1st keeps the existing
+   gold cup), and a distinct coloured emblem per league (rock,
+   bronze medal, anvil, silver ingot, gold coin, platinum shield,
+   diamond, champions trophy) in the weekly league card and the
+   current-league line. Podium names no longer break mid-word
+   ("Moham/med"): normal word breaking plus a phone-width font size
+   so a full word fits its podium card. Nothing else is touched. */
+(function(){
+  function repLb(oldStr,newStr,label){
+    if(html.includes(oldStr)){html=html.replace(oldStr,newStr);return;}
+    if(newStr&&html.includes(newStr.slice(0,70)))return;
+    throw new Error('Leaderboard-icons anchor not found: '+label);
+  }
+  /* ---- podium layout + name wrapping + medal/league icon CSS ---- */
+  repLb('.edlb-podium{display:flex;align-items:flex-end;gap:10px;',
+        '.edlb-podium{display:flex;align-items:flex-end;gap:6px;','podium gap');
+  repLb('border-radius:24px;padding:18px 16px 90px;',
+        'border-radius:24px;padding:18px 12px 90px;','leaderboard page padding');
+  repLb('.edlb-pod{flex:1;max-width:190px;border-radius:16px;padding:14px 8px;',
+        '.edlb-pod{flex:1;min-width:0;max-width:190px;border-radius:16px;padding:14px 4px;','podium card');
+  repLb('.edlb-pod b{display:block;margin:6px 0 2px;word-break:break-word}.edlb-pod small{opacity:.8}',
+        '.edlb-pod b{display:block;margin:6px 0 2px;word-break:normal;overflow-wrap:break-word;hyphens:none;font-size:clamp(.75rem,3.4vw,.95rem);line-height:1.35}' +
+        '.edlb-pod small{opacity:.8;display:block;font-size:.78rem;line-height:1.45;overflow-wrap:break-word}' +
+        '.edlb-pod.p2{background:rgba(148,163,184,.16);border-color:rgba(100,116,139,.55)}' +
+        '.edlb-pod.p3{background:rgba(205,127,50,.15);border-color:rgba(160,98,40,.55)}' +
+        '.edlb-medal{display:inline-block;line-height:0}.edlb-medal svg{display:block}' +
+        '.edlb-lgic{display:inline-block;line-height:0;vertical-align:-6px}.edlb-lgic svg{display:block}' +
+        'podium name + icon css');
+  repLb('.edlb-row .nm{flex:1;word-break:break-word}',
+        '.edlb-row .nm{flex:1;min-width:0;word-break:normal;overflow-wrap:break-word}',
+        'row name wrap');
+  repLb('.edlb-league .ic{font-size:1.5rem;display:block}',
+        '.edlb-league .ic{display:flex;justify-content:center;margin-bottom:4px}' +
+        '.edlb-league{border-top:4px solid var(--lgc,rgba(128,128,128,.35))}',
+        'league icon slot');
+
+  /* ---- drawn SVG medals + league emblems ---- */
+  var iconFns = `
+function medalHtml(rank,sm){
+  var silver=rank===2,size=sm?30:64,gid='edMedal'+rank+(sm?'S':'L');
+  var c1=silver?'#f4f6f8':'#f0b27a',c2=silver?'#c3cad2':'#cd7f32',c3=silver?'#8b95a1':'#9a5a24';
+  var edge=silver?'#6b7684':'#7c4517',num=silver?'#334155':'#fff7ed';
+  var rib=silver?'#3b82c4':'#b3543f',rib2=silver?'#2b5f94':'#8a3d2c';
+  return '<span class="edlb-medal" data-noicon="1" role="img" aria-label="'+(silver?'الميدالية الفضية — المركز الثاني':'الميدالية البرونزية — المركز الثالث')+'">'+
+  '<svg width="'+size+'" height="'+size+'" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">'+
+  '<defs><linearGradient id="'+gid+'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="'+c1+'"/><stop offset=".5" stop-color="'+c2+'"/><stop offset="1" stop-color="'+c3+'"/></linearGradient></defs>'+
+  '<path d="M22 4l7 16h6l7-16h-8l-2 6-2-6z" fill="'+rib+'" stroke="'+rib2+'" stroke-width="1.4" stroke-linejoin="round"/>'+
+  '<circle cx="32" cy="41" r="19" fill="url(#'+gid+')" stroke="'+edge+'" stroke-width="2"/>'+
+  '<circle cx="32" cy="41" r="14.5" fill="none" stroke="'+edge+'" stroke-width="1.2" opacity=".65"/>'+
+  '<text x="32" y="49" text-anchor="middle" font-size="21" font-weight="800" fill="'+num+'" font-family="inherit">'+rank+'</text></svg></span>';
+}
+var LEAGUE_ART=[
+ {c:'#78716c',s:'<path d="M8 36L15 16l13-7 13 9 1 18-12 6H18z" fill="#a8a29e" stroke="#57534e" stroke-width="2" stroke-linejoin="round"/><path d="M15 16l9 8-6 18M28 9l-4 15 17-6M24 24l8 18" fill="none" stroke="#78716c" stroke-width="1.8" stroke-linejoin="round"/>'},
+ {c:'#b87333',s:'<path d="M17 4l5 11h4l5-11h-6l-1 4-1-4z" fill="#8a3d2c"/><circle cx="24" cy="31" r="14" fill="#cd7f32" stroke="#7c4517" stroke-width="2"/><circle cx="24" cy="31" r="10" fill="none" stroke="#7c4517" stroke-width="1.2" opacity=".7"/><path d="M24 24l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5-3.6-3.5 5-.7z" fill="#fff7ed"/>'},
+ {c:'#475569',s:'<path d="M6 14h24l12 6-12 4H22v6h6v6H14v-6h6v-6H6z" fill="#64748b" stroke="#334155" stroke-width="2" stroke-linejoin="round"/><path d="M10 38h28v5H10z" fill="#475569" stroke="#334155" stroke-width="1.6"/><path d="M12 18h16" stroke="#cbd5e1" stroke-width="2.4" stroke-linecap="round"/>'},
+ {c:'#94a3b8',s:'<path d="M14 16h20l6 20H8z" fill="#d7dde5" stroke="#7d8a99" stroke-width="2" stroke-linejoin="round"/><path d="M14 16l5 20M34 16l-5 20M10.5 26h27" fill="none" stroke="#9fb0c0" stroke-width="1.7"/><path d="M17 20h8" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>'},
+ {c:'#d97706',s:'<circle cx="24" cy="24" r="18" fill="#f5b301" stroke="#9a6200" stroke-width="2.2"/><circle cx="24" cy="24" r="13.5" fill="none" stroke="#b97e04" stroke-width="1.4"/><path d="M24 14l3 6.4 7 1-5 4.9 1.2 6.9L24 29.9l-6.2 3.3L19 26.3l-5-4.9 7-1z" fill="#fff3c4" stroke="#9a6200" stroke-width="1.2" stroke-linejoin="round"/>'},
+ {c:'#0e7490',s:'<path d="M24 4l16 6v12c0 11-7 18-16 22C15 40 8 33 8 22V10z" fill="#c7e3ea" stroke="#0e7490" stroke-width="2.2" stroke-linejoin="round"/><path d="M24 9l11 4v9c0 8-4.8 13.2-11 16.4C17.8 35.2 13 30 13 22v-9z" fill="#e8f4f7"/><path d="M24 15l6 7-6 10-6-10z" fill="#22a7c4" stroke="#0e7490" stroke-width="1.4" stroke-linejoin="round"/>'},
+ {c:'#0891b2',s:'<path d="M15 8h18l9 12-18 22L6 20z" fill="#a5e8f5" stroke="#077a99" stroke-width="2" stroke-linejoin="round"/><path d="M6 20h36M15 8l9 12 9-12M24 20L15 8M24 20l9-12M15 20l9 22 9-22" fill="none" stroke="#0e9bbd" stroke-width="1.6" stroke-linejoin="round"/><path d="M15 8h18l-4 6H19z" fill="#e0f7fd"/>'},
+ {c:'#7c3aed',s:'<path d="M14 5h20v8c0 8-4.5 13-10 13S14 21 14 13z" fill="#f5b301" stroke="#9a6200" stroke-width="2" stroke-linejoin="round"/><path d="M14 9H7c0 7 3 11 8 12M34 9h7c0 7-3 11-8 12" fill="none" stroke="#d99a06" stroke-width="3.2" stroke-linecap="round"/><path d="M24 10l2 4.2 4.6.6-3.3 3.2.8 4.6L24 20.4l-4.1 2.2.8-4.6-3.3-3.2 4.6-.6z" fill="#7c3aed"/><path d="M21 26h6l1.4 7h-8.8z" fill="#e8a80c" stroke="#9a6200" stroke-width="1.4"/><rect x="15" y="33" width="18" height="5" rx="2" fill="#7c3aed"/><path d="M10 43c4 2 9 3 14 3s10-1 14-3" fill="none" stroke="#16a34a" stroke-width="2.4" stroke-linecap="round"/>'}
+];
+function leagueIconHtml(i,sm){
+  var a=LEAGUE_ART[i];if(!a)return'';
+  var size=sm?24:42;
+  return '<span class="edlb-lgic" data-noicon="1" role="img" aria-label="دوري '+LEAGUES[i][0]+'">'+
+    '<svg width="'+size+'" height="'+size+'" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">'+a.s+'</svg></span>';
+}
+`;
+  repLb('function rowHtml(r,total,zoned){', iconFns + 'function rowHtml(r,total,zoned){',
+        'medal + league icon functions');
+  repLb("var cup=r.rank===1?goldCupHtml(true):r.rank===2?'🥈':r.rank===3?'🥉':'';",
+        "var cup=r.rank===1?goldCupHtml(true):(r.rank===2||r.rank===3)?medalHtml(r.rank,true):'';",
+        'row medals');
+  repLb("var cups={1:goldCupHtml(false),2:'🥈',3:'🥉'};",
+        "var cups={1:goldCupHtml(false),2:medalHtml(2,false),3:medalHtml(3,false)};",
+        'podium medals');
+  repLb("return '<div class=\"edlb-league'+(i===curIdx?' cur':'')+'\"><span class=\"ic\">'+l[2]+'</span>'+l[0]+",
+        "return '<div class=\"edlb-league'+(i===curIdx?' cur':'')+'\" style=\"--lgc:'+LEAGUE_ART[i].c+'\"><span class=\"ic\">'+leagueIconHtml(i,false)+'</span>'+l[0]+",
+        'league card icons');
+  repLb("html+='<p style=\"margin:4px 0\"><b>دوريك الحالي:</b> '+esc(curIdx>=0?LEAGUES[curIdx][0]:state.league.league)+",
+        "html+='<p style=\"margin:4px 0\">'+(curIdx>=0?leagueIconHtml(curIdx,true)+' ':'')+'<b>دوريك الحالي:</b> '+esc(curIdx>=0?LEAGUES[curIdx][0]:state.league.league)+",
+        'current league icon');
+  repLb("var cup=rk===1?'🏆':rk===2?'🥈':rk===3?'🥉':'🏅';",
+        "var cup=rk===1?goldCupHtml(true):(rk===2||rk===3)?medalHtml(rk,true):'🏅';",
+        'hall of champions medals');
+  /* PWA shell cache bump so installed/web copies pick up the change. */
+  try{
+    var swLb=fs.readFileSync('www/sw.js','utf8');
+    fs.writeFileSync('www/sw.js',
+      swLb.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v18'),'utf8');
+  }catch(e){console.warn('LEADERBOARD-ICONS sw bump: '+(e&&e.message));}
+  console.log('LEADERBOARD-ICONS: silver 2 / bronze 3 drawn medals, 8 distinct league emblems, podium names wrap by word.');
+})();
+
 fs.writeFileSync(file, html, 'utf8');
 
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
