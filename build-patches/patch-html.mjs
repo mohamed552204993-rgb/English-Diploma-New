@@ -72,16 +72,53 @@ function edTtsUrl(text,lang,rate,voice){
 // reports offline: audio fetched before may be served from the HTTP cache.
 // On failure, fallbackFn (if any) handles it (e.g. advance/toast); otherwise
 // show the needs-internet toast. Never fall back to a device voice.
+function edEmbeddedClip(text){
+  try{
+    if(typeof AUDIO==='undefined')return null;
+    if(AUDIO[text])return AUDIO[text];
+    const norm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim();
+    const k=norm(text);
+    for(const key in AUDIO)if(norm(key)===k)return AUDIO[key];
+  }catch(e){}
+  return null;
+}
+function edPlayEmbedded(text,rate){
+  // Offline fallback ONLY: the 263 embedded clips (all verified valid MP3
+  // and linked to lesson words/sentences) play when the natural voice
+  // cannot be fetched and is not cached. Natural voice stays primary.
+  return new Promise(resolve=>{
+    const data=edEmbeddedClip(text);
+    if(!data){resolve(false);return;}
+    const token=window.__edAudioToken||0;
+    try{
+      const audio=new Audio('data:audio/mpeg;base64,'+data);
+      audio.playbackRate=(rate&&rate<0.7)?0.55:1;
+      try{audio.preservesPitch=true;audio.webkitPreservesPitch=true;}catch(e){}
+      CUR=audio;
+      let settled=false;
+      const done=ok=>{if(settled)return;settled=true;resolve(ok);};
+      audio.onended=()=>done(true);
+      audio.onerror=()=>done(false);
+      setTimeout(()=>done(true),20000);
+      const pr=audio.play();
+      if(pr&&pr.catch)pr.catch(()=>done(false));
+      if(token!==(window.__edAudioToken||0)){try{audio.pause();}catch(e){}done(false);}
+    }catch(e){resolve(false);}
+  });
+}
 function edSpeakNatural(text,rate,opts,fallbackFn){
   const o=Object.assign({},opts||{},{noBrowser:true,quiet:true});
+  const fail=()=>{
+    edPlayEmbedded(text,rate).then(ok=>{
+      if(ok)return; /* played offline: no needs-internet toast; callers advance by their own timer/onended */
+      if(fallbackFn)fallbackFn();
+      else edVoiceToast();
+    }).catch(()=>{if(fallbackFn)fallbackFn();else edVoiceToast();});
+  };
   onlineSpeakFallback(text,rate,o).then(ok=>{
     if(ok)return;
-    if(fallbackFn)fallbackFn();
-    else edVoiceToast();
-  }).catch(()=>{
-    if(fallbackFn)fallbackFn();
-    else edVoiceToast();
-  });
+    fail();
+  }).catch(fail);
 }
 function speak(t){
   edStopAudio();
@@ -333,7 +370,7 @@ html = html.replace(
   'function webAudioSlow(d,rate){}');
 html = html.replace(
   'const AN={};for(const k in AUDIO){AN[norm(k)]=AUDIO[k];}',
-  'const AN={}; /* embedded clips no longer used: natural voice only */');
+  'const AN={};for(const k in AUDIO){AN[norm(k)]=AUDIO[k];} /* 263 embedded clips: offline fallback only, natural voice first */');
 html = html.replace(
   /let VOICE=null;\nfunction pickVoice\(\)\{[\s\S]*?\}\}\nif\('speechSynthesis' in window\)\{pickVoice\(\);try\{speechSynthesis\.onvoiceschanged=pickVoice;\}catch\(err\)\{\}\}/,
   'let VOICE=null;function pickVoice(){VOICE=null;}');
@@ -345,6 +382,9 @@ html = html.replace(
 html = html.replace(
   "const hasTTS=()=>'speechSynthesis' in window;",
   'const hasTTS=()=>true;');
+html = html.replace(
+  "if(!hasTTS())warn(box,'الصوت غير متاح على هذا الجهاز، فلا يمكن تشغيل النماذج الصوتية. الجدول للقراءة فقط.');",
+  "warn(box,'الصوت الطبيعي يعمل من الخادم ويُحفظ على جهازك، والمقاطع المضمّنة تعمل دون اتصال.');");
 html = html.replace(
   /function voiceOf\(acc\)\{[\s\S]*?catch\(e\)\{return null;\}\}/,
   'function voiceOf(acc){return true;}');
@@ -772,8 +812,9 @@ function certShareFile(blob,filename){
     return ok;});
 }
 function certPdf(canvas){
-  return new Promise(function(res){
+  return new Promise(function(res,rej){
     canvas.toBlob(function(jpeg){
+      if(!jpeg){rej(new Error('pdf canvas empty'));return;}
       jpeg.arrayBuffer().then(function(buf){
         var img=new Uint8Array(buf),enc=new TextEncoder(),parts=[],offsets=[],len=0;
         function push(p){parts.push(p);len+=p.length;}
@@ -781,11 +822,11 @@ function certPdf(canvas){
         push(enc.encode('%PDF-1.4\\n'));
         obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
         obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
-        obj(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 561.26] /Resources << /XObject << /Im1 4 0 R >> >> /Contents 5 0 R >>');
+        obj(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /XObject << /Im1 4 0 R >> >> /Contents 5 0 R >>');
         offsets[4]=len;
         push(enc.encode('4 0 obj\\n<< /Type /XObject /Subtype /Image /Width '+canvas.width+' /Height '+canvas.height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+img.length+' >>\\nstream\\n'));
         push(img);push(enc.encode('\\nendstream\\nendobj\\n'));
-        var stream='q 841.89 0 0 561.26 0 0 cm /Im1 Do Q';
+        var stream='q 841.89 0 0 595.28 0 0 cm /Im1 Do Q';
         obj(5,'<< /Length '+stream.length+' >>\\nstream\\n'+stream+'\\nendstream');
         var xref=len;
         var tail='xref\\n0 6\\n0000000000 65535 f \\n';
@@ -793,7 +834,7 @@ function certPdf(canvas){
         tail+='trailer\\n<< /Size 6 /Root 1 0 R >>\\nstartxref\\n'+xref+'\\n%%EOF';
         push(enc.encode(tail));
         res(new Blob(parts,{type:'application/pdf'}));
-      });
+      }).catch(rej);
     },'image/jpeg',0.92);
   });
 }
@@ -881,6 +922,7 @@ async function certIssueDb(lv,name,score){
      returns code/student_name/level/course/issued_at and returns the existing
      certificate for the same owner+level+course instead of issuing a duplicate.
      Student name/score are not RPC arguments; score stays local for display. */
+  try{if(typeof sbPush==='function')await sbPush(true);}catch(e){}
   return certNormRow(await certRpc('ed_issue_certificate',{p_course:'English Diploma',p_level:lv}),lv,name,score);
 }
 var _qrLib=null;
@@ -1034,7 +1076,7 @@ certReplace('/* certificate artwork drawn on a canvas (2000 x 1414, A4 landscape
 
 // Energy/gems/streak/chests/shop UI. Isolated script; server RPCs are
 // source of truth when signed in, local wallet for guests.
-const edEnergyUi = "<script id=\"english-diploma-energy\">\n(function(){\n'use strict';\nvar KEY='dipl-en-wallet-v1';\nfunction ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){return null;}}\nfunction sess(){try{var j=JSON.parse(ls('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}\nfunction cfg(){return window.SUPABASE_CONFIG||{};}\nfunction ar(){try{return (document.documentElement.lang||'ar').indexOf('en')!==0;}catch(e){return true;}}\nfunction t(a,e){return ar()?a:e;}\nfunction esc(s){return String(s==null?'':s).replace(/[&<>\"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c];});}\nfunction toast2(x){try{if(typeof toast==='function')toast(x);}catch(e){}}\nfunction sessUid(){try{var s=sess();if(!s)return null;var part=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');while(part.length%4)part+='=';return JSON.parse(atob(part)).sub||null;}catch(e){return null;}}\nfunction isPro(){try{var uid=sessUid();if(!uid)return false;var j=JSON.parse(ls('dipl-en-pro')||'null');return !!(j&&j.pro&&j.uid===uid&&(!j.exp||Date.parse(j.exp)>Date.now()));}catch(e){return false;}}\nfunction uid(){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,6);}\n/* ---- guest/local wallet (same rules; server is source of truth when signed in) ---- */\nfunction localLoad(){try{var w=JSON.parse(ls(KEY)||'null');if(w&&typeof w.energy==='number')return w;}catch(e){}\n return {energy:100,gems:0,streak:0,updated:Date.now(),events:[],chests:[]};}\nfunction localSave(w){w.events=(w.events||[]).slice(-400);ls(KEY,JSON.stringify(w));}\nfunction regen(w){var now=Date.now();\n if(w.energy>=100){w.updated=now;return w;}\n var pts=Math.floor((now-w.updated)/360000);\n if(pts>0){w.energy=Math.min(100,w.energy+pts);w.updated=w.energy>=100?now:w.updated+pts*360000;}\n return w;}\nfunction nextIn(w){if(w.energy>=100)return 0;return Math.max(0,360-Math.floor((Date.now()-w.updated)/1000)%360);}\nvar state=null; /* {energy,gems,streak,next,chests,server} */\nfunction fromLocal(){var w=regen(localLoad());localSave(w);\n return {energy:w.energy,gems:w.gems,streak:w.streak,next:nextIn(w),\n  chests:w.chests.filter(function(c){return c.status==='unopened';}),server:false};}\nfunction fromServer(j){return {energy:j.energy,gems:j.gems,streak:j.streak,\n next:j.next_in_seconds||0,chests:j.chests||[],server:true};}\nasync function rpc(fn,body,retried){\n var c=cfg(),s=sess();if(!c.url||!s)return null;\n try{\n  var r=await fetch(c.url.replace(/\\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',\n   headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.access_token,'apikey':c.key},\n   body:JSON.stringify(body||{})});\n  var j=null;try{j=await r.json();}catch(e){}\n  if(r.status===401&&!retried&&s.refresh_token){\n   var rr=await fetch(c.url.replace(/\\/$/,'')+'/auth/v1/token?grant_type=refresh_token',\n    {method:'POST',headers:{'Content-Type':'application/json','apikey':c.key},\n     body:JSON.stringify({refresh_token:s.refresh_token})});\n   if(rr.ok){var jj=await rr.json();\n    if(jj.access_token){ls('dipl-en-sess',JSON.stringify({access_token:jj.access_token,refresh_token:jj.refresh_token||s.refresh_token}));\n     return rpc(fn,body,true);}}}\n  return j;\n }catch(e){return null;}\n}\nasync function refresh(){\n if(sess()){var j=await rpc('ed_wallet_status',{});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();return state;}}\n state=fromLocal();renderHud();return state;\n}\n/* ---- HUD ---- */\nvar css=document.createElement('style');css.id='ed-energy-css';\ncss.textContent=\n'#edHud{position:static;display:flex;justify-content:flex-end;gap:6px;max-width:880px;margin:0 auto;padding:10px 16px 2px;box-sizing:border-box}'+\n'#edHud button{display:flex;align-items:center;gap:4px;border:1px solid var(--line,#ddd);background:var(--paper,#fff);color:var(--ink,#123);border-radius:999px;padding:5px 11px;font:700 .85rem/1 inherit;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.08)}'+\n'#edHud .en{color:#b8860b}#edHud .gm{color:#0e7490}'+\n'#edOv{position:fixed;inset:0;z-index:100002;background:rgba(8,15,35,.55);display:flex;align-items:flex-end;justify-content:center}'+\n'#edOv .card{background:var(--paper,#fff);color:var(--ink,#123);width:min(520px,100%);max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px}'+\n'@media(min-width:640px){#edOv{align-items:center}#edOv .card{border-radius:20px}}'+\n'#edOv h2{margin:0 0 4px;font-size:1.15rem}#edOv .sub{opacity:.75;font-size:.9rem;margin-bottom:12px}'+\n'#edOv .packs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}'+\n'#edOv .pack{border:1px solid var(--line,#ddd);border-radius:14px;padding:12px 6px;text-align:center;background:transparent;color:inherit;cursor:pointer;font:inherit}'+\n'#edOv .pack b{display:block;font-size:1.05rem}#edOv .pack:disabled{opacity:.45;cursor:not-allowed}'+\n'#edOv .chests{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin:10px 0}'+\n'#edOv .chest{border:1px solid var(--line,#ddd);border-radius:14px;padding:14px 6px;text-align:center;background:transparent;color:inherit;cursor:pointer;font:inherit}'+\n'#edOv .chest .ic{font-size:2rem;display:block}'+\n'#edOv .close{width:100%;padding:12px;border:0;border-radius:12px;background:var(--accent,#2563eb);color:#fff;font:700 1rem inherit;cursor:pointer;margin-top:8px}'+\n'.edPop{position:fixed;inset:0;z-index:100003;display:flex;align-items:center;justify-content:center;pointer-events:none}'+\n'.edPop .in{background:var(--paper,#fff);color:var(--ink,#123);border-radius:20px;padding:26px 34px;text-align:center;font-size:1.2rem;font-weight:800;box-shadow:0 18px 50px rgba(0,0,0,.3);animation:edPopA .45s cubic-bezier(.2,1.6,.4,1)}'+\n'.edPop .big{font-size:3rem;display:block;animation:edBounce .6s ease infinite alternate}'+\n'@keyframes edPopA{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}'+\n'@keyframes edBounce{from{transform:translateY(0) rotate(-4deg)}to{transform:translateY(-10px) rotate(4deg)}}'+\n'.edShake{animation:edShakeA .5s ease}@keyframes edShakeA{0%,100%{transform:rotate(0)}25%{transform:rotate(-6deg) scale(1.08)}75%{transform:rotate(6deg) scale(1.08)}}';\ndocument.head.appendChild(css);\nvar hud=document.createElement('div');hud.id='edHud';\nhud.innerHTML='<button type=\"button\" id=\"edHudBtn\" aria-label=\"Energy and gems\">'+\n '<span class=\"en\">⚡ <b id=\"edEnergy\">100</b></span>'+\n '<span class=\"gm\">💎 <b id=\"edGems\">0</b></span></button>';\n/* in-flow strip between sticky header and #dsMain: reserves its own\n   space, so it can never cover header icons or the CEFR level pill */\nfunction placeHud(){var main=document.getElementById('dsMain');\n if(main&&main.parentNode){if(hud.parentNode!==main.parentNode||hud.nextSibling!==main)main.parentNode.insertBefore(hud,main);}\n else if(!hud.parentNode)document.body.appendChild(hud);}\nplaceHud();setInterval(placeHud,1500);\ndocument.addEventListener('ed-pro-changed',function(){renderHud();});\nfunction fmtNext(s){if(!s)return '';var m=Math.floor(s/60),ss=s%60;\n return t('النقطة التالية بعد ','Next point in ')+m+':'+String(ss).padStart(2,'0');}\nfunction renderHud(){var hudEl=document.getElementById('edHud');var pro=isPro();if(hudEl)hudEl.style.display='flex';var e=document.getElementById('edEnergy');if(e)e.textContent=pro?'∞':(state?state.energy:100);if(!state)return;\n var g=document.getElementById('edGems');\n if(g)g.textContent=state.gems;\n var b=document.getElementById('edHudBtn');\n if(b)b.title=t('الطاقة ','Energy ')+(pro?'∞':state.energy+'/100')+' · '+\n   t('الجواهر ','Gems ')+state.gems+(state.next?' · '+fmtNext(state.next):'');\n}\nsetInterval(function(){if(!state)return;\n if(state.next>0){state.next--;if(state.next===0)refresh();else renderHud();}\n},1000);\nfunction celebrate(icon,text){\n var d=document.createElement('div');d.className='edPop';\n d.innerHTML='<div class=\"in\"><span class=\"big\">'+icon+'</span>'+esc(text)+'</div>';\n document.body.appendChild(d);setTimeout(function(){d.remove();},2200);\n}\n/* ---- shop + chests sheet ---- */\nvar PACKS=[[20,10],[50,20],[100,35]];\nfunction chestName(ty){return ty==='perfect'?t('صندوق الدرس المثالي','Perfect lesson chest'):ty==='legendary'?t('أسطوري','Legendary'):ty==='rare'?t('نادر','Rare'):t('عادي','Normal');}\nfunction chestIcon(ty){return ty==='perfect'?'🏆':ty==='legendary'?'👑':ty==='rare'?'🎁':'📦';}\nasync function openSheet(){\n await refresh();\n var ov=document.createElement('div');ov.id='edOv';\n var packs=PACKS.map(function(p){\n  var dis=(isPro()||state.energy+p[0]>100||state.gems<p[1])?' disabled':'';\n  return '<button type=\"button\" class=\"pack\" data-pack=\"'+p[0]+'\"'+dis+'>⚡<b>+'+p[0]+'</b>'+\n   t('طاقة','energy')+'<br>💎 '+p[1]+'</button>';}).join('');\n var chests=state.chests.length?state.chests.map(function(c){\n  return '<button type=\"button\" class=\"chest\" data-chest=\"'+esc(c.id)+'\">'+\n   '<span class=\"ic\">'+chestIcon(c.type)+'</span>'+chestName(c.type)+'<br>'+\n   t('اضغط للفتح','Tap to open')+'</button>';}).join('')\n  :'<p class=\"sub\">'+t('لا صناديق بعد — أكمل درساً أو تحدياً لتكسب صندوقاً.','No chests yet — finish a lesson or challenge to earn one.')+'</p>';\n ov.innerHTML='<div class=\"card\" role=\"dialog\" aria-modal=\"true\">'+\n  '<h2>⚡ '+t('الطاقة والجواهر','Energy & Gems')+'</h2>'+\n  '<div class=\"sub\">'+t('طاقتك ','Your energy ')+'<b>'+(isPro()?'∞':state.energy+'/100')+'</b> · 💎 <b>'+state.gems+'</b>'+\n  (state.next?' · '+fmtNext(state.next):'')+\n  '<br>'+t('كل سؤال يخصم نقطة طاقة، وتتجدد 10 نقاط كل ساعة. 5 إجابات صحيحة متتالية = تكسب 1–5 جواهر عشوائياً.',\n           'Each question costs 1 energy; +10 every hour. 5 correct in a row = +1–5 gems at random.')+'</div>'+\n  '<h3>🛒 '+t('متجر الطاقة','Energy shop')+'</h3><div class=\"packs\">'+packs+'</div>'+\n  '<h3>🎁 '+t('صناديق المكافآت','Reward chests')+' ('+state.chests.length+')</h3>'+\n  '<div class=\"chests\">'+chests+'</div>'+\n  '<button type=\"button\" class=\"close\" id=\"edClose\">'+t('إغلاق','Close')+'</button></div>';\n document.body.appendChild(ov);\n ov.addEventListener('click',function(ev){if(ev.target===ov)ov.remove();});\n ov.querySelector('#edClose').onclick=function(){ov.remove();};\n ov.querySelectorAll('[data-pack]').forEach(function(b){\n  b.onclick=async function(){b.disabled=true;await buy(+b.dataset.pack);ov.remove();openSheet();};});\n ov.querySelectorAll('[data-chest]').forEach(function(b){\n  b.onclick=async function(){b.disabled=true;b.classList.add('edShake');\n   var award=await openChest(b.dataset.chest);\n   ov.remove();\n   if(award&&award.kind==='pro_week')celebrate('⭐',t('أسبوع احترافي مجاناً! ينتهي ','Free pro week! Ends ')+new Date(award.pro_until).toLocaleDateString());\n   else if(award&&award.kind==='energy')celebrate('⚡','+'+award.energy+' '+t('طاقة!','energy!'));\n   else if(award!=null)celebrate('💎','+'+(award.gems!=null?award.gems:award)+' '+t('جوهرة!','gems!'));};});\n}\ndocument.getElementById('edHudBtn').onclick=openSheet;\nwindow.edOpenEnergyShop=openSheet;\n/* ---- actions ---- */\nasync function buy(pack){\n if(isPro()){toast2(t('طاقتك غير محدودة ∞','Your energy is unlimited ∞'));return;}\n var price={20:10,50:20,100:35}[pack];if(!price)return;\n if(sess()){var j=await rpc('ed_buy_energy',{p_pack:pack,p_event_key:'buy:'+uid()});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   toast2(j.ok?t('تم شراء الطاقة ⚡','Energy purchased ⚡')\n     :j.error==='energy_full'?t('طاقتك ممتلئة تقريباً','Energy almost full')\n     :t('جواهرك لا تكفي','Not enough gems'));return;}}\n var w=regen(localLoad());\n if(w.energy+pack>100){toast2(t('طاقتك ممتلئة تقريباً','Energy almost full'));return;}\n if(w.gems<price){toast2(t('جواهرك لا تكفي','Not enough gems'));return;}\n w.energy+=pack;w.gems-=price;localSave(w);state=fromLocal();renderHud();\n toast2(t('تم شراء الطاقة ⚡','Energy purchased ⚡'));\n}\nasync function openChest(id){\n if(sess()){var j=await rpc('ed_open_chest',{p_chest_id:id});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   if(j.reward&&j.reward.kind==='pro_week'){try{localStorage.removeItem('dipl-en-pro');}catch(e){}\n    document.dispatchEvent(new Event('ed-pro-changed'));}\n   return j.reward||(j.award_gems!=null?{kind:'gems',gems:j.award_gems}:null);}\n  return null;}\n var w=regen(localLoad());\n var c=w.chests.filter(function(x){return x.id===id;})[0];\n if(!c||c.status==='opened')return c?c.gems_awarded:null;\n var award=0,eaward=0,kind='gems';\n if(c.type==='perfect'&&Math.random()>=0.55){kind='energy';\n  eaward=[10,20,30,50,100][Math.floor(Math.random()*5)];eaward=Math.min(eaward,100-w.energy);w.energy+=eaward;}\n else{award=c.type==='perfect'?5+Math.floor(Math.random()*26)\n          :c.type==='legendary'?30+Math.floor(Math.random()*31)\n          :c.type==='rare'?10+Math.floor(Math.random()*16)\n          :3+Math.floor(Math.random()*8);w.gems+=award;}\n c.status='opened';c.gems_awarded=award;localSave(w);\n state=fromLocal();renderHud();return {kind:kind,gems:award,energy:eaward};\n}\nasync function grantChest(sourceKey,type){\n if(sess()){var j=await rpc('ed_grant_chest',{p_source_key:sourceKey,p_type:type});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   if(j.granted)celebrate(chestIcon(type),t('كسبت صندوقاً ','You earned a ')+chestName(type)+t('!',' chest!'));\n   return;}}\n var w=regen(localLoad());\n if(w.chests.some(function(c){return c.source_key===sourceKey;}))return;\n w.chests.push({id:uid(),type:type,source_key:sourceKey,status:'unopened'});\n localSave(w);state=fromLocal();renderHud();\n celebrate(chestIcon(type),t('كسبت صندوقاً ','You earned a ')+chestName(type)+t('!',' chest!'));\n}\nasync function grantPerfect(lesson){\n if(sess()){var j=await rpc('ed_grant_perfect_chest',{p_lesson:lesson});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   if(j.granted)celebrate('🏆',t('درس مثالي! كسبت صندوقاً — اضغط الطاقة لفتحه','Perfect lesson! You earned a chest — tap energy to open it'));\n   return;}}\n var w=regen(localLoad());var src='perfect:'+lesson+':'+new Date().toISOString().slice(0,10);\n if(w.chests.some(function(c){return c.source_key===src;}))return;\n w.chests.push({id:uid(),type:'perfect',source_key:src,status:'unopened'});\n localSave(w);state=fromLocal();renderHud();\n celebrate('🏆',t('درس مثالي! كسبت صندوقاً','Perfect lesson! You earned a chest'));\n}\nasync function answer(correct,eventKey){\n if(isPro()&&!sess()){\n  var pw=regen(localLoad());\n  if(pw.events.indexOf(eventKey)>=0)return{duplicate:true,unlimited:true};\n  pw.events.push(eventKey);pw.streak=correct?pw.streak+1:0;var paward=0;\n  if(pw.streak>=5){paward=1+Math.floor(Math.random()*5);pw.gems+=paward;pw.streak=0;}\n  localSave(pw);if(state){state.gems=pw.gems;state.streak=pw.streak;}renderHud();\n  if(paward)celebrate('💎','+'+paward+' '+t('جواهر! 5 صحيحة متتالية 🔥','gems! 5 in a row 🔥'));\n  return{ok:true,award_gems:paward,unlimited:true};\n }\n if(sess()){var j=await rpc('ed_answer',{p_event_key:eventKey,p_correct:!!correct});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   var saw=j.award_gems!=null?j.award_gems:0;\n   if(saw)celebrate('💎','+'+saw+' '+t('جواهر! 5 صحيحة متتالية 🔥','gems! 5 in a row 🔥'));\n   return j;}\n  /* server unreachable or RPC absent: local wallet keeps free rules */ }\n var w=regen(localLoad());\n if(w.events.indexOf(eventKey)>=0){state=fromLocal();renderHud();return{duplicate:true};}\n if(w.energy<=0){state=fromLocal();renderHud();return{ok:false,error:'no_energy'};}\n w.energy--;w.events.push(eventKey);\n w.streak=correct?w.streak+1:0;var award=0;\n if(w.streak>=5){award=1+Math.floor(Math.random()*5);w.gems+=award;w.streak=0;}\n localSave(w);state=fromLocal();renderHud();\n if(award)celebrate('💎','+'+award+' '+t('جواهر! 5 صحيحة متتالية 🔥','gems! 5 in a row 🔥'));\n return{ok:true,award_gems:award};\n}\n/* ---- hook every question attempt (renderEx is the single question renderer) ---- */\nfunction hookQuestions(){\n if(typeof renderEx!=='function'||renderEx.__edEnergy)return;\n var orig=renderEx;\n var wrapped=function(ex,host,prev,cb){\n  if(prev)return orig(ex,host,prev,cb); /* already answered: no charge */\n  if(!isPro()&&state&&state.energy<=0){ /* free/guest: zero energy blocks questions */\n   host.innerHTML='<div style=\"text-align:center;padding:22px 10px\">'+\n    '<div style=\"font-size:2.6rem\">⚡</div><h3>'+t('نفدت طاقتك','Out of energy')+'</h3>'+\n    '<p>'+t('تتجدد الطاقة 10 نقاط كل ساعة','Energy refills +10 every hour')+\n    (state.next?' · <span id=\"edBlockNext\">'+fmtNext(state.next)+'</span>':'')+'</p>'+\n    '<button type=\"button\" class=\"btn\" id=\"edShopBtn\">🛒 '+t('اشترِ طاقة بالجواهر','Buy energy with gems')+'</button></div>';\n   var b=host.querySelector('#edShopBtn');if(b)b.onclick=openSheet;\n   return;\n  }\n  var done=false,eventKey='ans:'+uid();\n  return orig(ex,host,prev,function(res){\n   try{var L=(typeof S!=='undefined'&&S.last)||null;\n    if(!window.__edAttempt||window.__edAttempt.lesson!==L)\n     window.__edAttempt={lesson:L,answered:0,wrong:0,skipped:0};\n    if(res&&res.skipped)window.__edAttempt.skipped++;\n    else if(res){window.__edAttempt.answered++;if(!res.ok)window.__edAttempt.wrong++;}\n   }catch(e){}\n   if(!done&&res&&!res.skipped){done=true;answer(!!res.ok,eventKey);}\n   if(cb)cb(res);\n  });\n };\n wrapped.__edEnergy=true;\n try{renderEx=wrapped;}catch(e){window.renderEx=wrapped;}\n}\n/* ---- chests from lesson / exam / daily-challenge completion ---- */\nvar SEEN_KEY='dipl-en-wallet-seen-v1';\nfunction seenLoad(){try{return JSON.parse(ls(SEEN_KEY)||'null');}catch(e){return null;}}\nfunction checkCompletions(){\n try{\n  var done=S.done||{},exams=S.exams||{},seen=seenLoad();\n  if(!seen){ /* first run: seed existing progress, no retroactive chests */\n   ls(SEEN_KEY,JSON.stringify({done:Object.keys(done),exams:Object.keys(exams)}));return;}\n  var changed=false;\n  Object.keys(done).forEach(function(k){\n   if(seen.done.indexOf(k)<0){seen.done.push(k);changed=true;\n    var ratio=(done[k]&&typeof done[k]==='object')?(done[k].score||0):done[k];\n    var at=window.__edAttempt;\n    if(ratio>=1&&at&&at.lesson===k&&at.answered>=3&&at.wrong===0&&at.skipped===0)\n     grantPerfect(k);\n    else grantChest('lesson:'+k,ratio>=0.9?'rare':'normal');}});\n  Object.keys(exams).forEach(function(k){\n   if(seen.exams.indexOf(k)<0){seen.exams.push(k);changed=true;\n    grantChest('exam:'+k,k.charAt(0)==='L'?'legendary':'rare');}});\n  if(changed)ls(SEEN_KEY,JSON.stringify(seen));\n }catch(e){}\n}\nfunction hookRewards(){\n if(typeof addXP!=='function'||addXP.__edEnergy)return;\n var orig=addXP;\n var wrapped=function(n){\n  var r=orig(n);\n  try{if(n===20)grantChest('daily:'+new Date().toISOString().slice(0,10),'normal');}catch(e){}\n  setTimeout(checkCompletions,300);\n  return r;\n };\n wrapped.__edEnergy=true;\n try{addXP=wrapped;}catch(e){window.addXP=wrapped;}\n checkCompletions();setInterval(checkCompletions,4000);\n}\nrefresh().then(function(){hookQuestions();hookRewards();});\ndocument.addEventListener('visibilitychange',function(){if(!document.hidden)refresh();});\nwindow.edWalletRefresh=refresh;\n})();\n</script>\n";
+const edEnergyUi = "<script id=\"english-diploma-energy\">\n(function(){\n'use strict';\nvar KEY='dipl-en-wallet-v1';\nfunction ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){return null;}}\nfunction sess(){try{var j=JSON.parse(ls('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}\nfunction cfg(){return window.SUPABASE_CONFIG||{};}\nfunction ar(){try{return (document.documentElement.lang||'ar').indexOf('en')!==0;}catch(e){return true;}}\nfunction t(a,e){return ar()?a:e;}\nfunction esc(s){return String(s==null?'':s).replace(/[&<>\"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c];});}\nfunction toast2(x){try{if(typeof toast==='function')toast(x);}catch(e){}}\nfunction sessUid(){try{var s=sess();if(!s)return null;var part=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');while(part.length%4)part+='=';return JSON.parse(atob(part)).sub||null;}catch(e){return null;}}\nfunction isPro(){try{var uid=sessUid();if(!uid)return false;var j=JSON.parse(ls('dipl-en-pro')||'null');return !!(j&&j.pro&&j.uid===uid&&(!j.exp||Date.parse(j.exp)>Date.now()));}catch(e){return false;}}\nfunction uid(){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,6);}\n/* ---- guest/local wallet (same rules; server is source of truth when signed in) ---- */\nfunction localLoad(){try{var w=JSON.parse(ls(KEY)||'null');if(w&&typeof w.energy==='number')return w;}catch(e){}\n return {energy:100,gems:0,streak:0,updated:Date.now(),events:[],chests:[]};}\nfunction localSave(w){w.events=(w.events||[]).slice(-400);ls(KEY,JSON.stringify(w));}\nfunction regen(w){var now=Date.now();\n if(w.energy>=100){w.updated=now;return w;}\n var pts=Math.floor((now-w.updated)/360000);\n if(pts>0){w.energy=Math.min(100,w.energy+pts);w.updated=w.energy>=100?now:w.updated+pts*360000;}\n return w;}\nfunction nextIn(w){if(w.energy>=100)return 0;return Math.max(0,360-Math.floor((Date.now()-w.updated)/1000)%360);}\nvar state=null; /* {energy,gems,streak,next,chests,server} */\nfunction fromLocal(){var w=regen(localLoad());localSave(w);\n return {energy:w.energy,gems:w.gems,streak:w.streak,next:nextIn(w),\n  chests:w.chests.filter(function(c){return c.status==='unopened';}),server:false};}\nfunction fromServer(j){return {energy:j.energy,gems:j.gems,streak:j.streak,\n next:j.next_in_seconds||0,chests:j.chests||[],server:true};}\nasync function rpc(fn,body,retried){\n var c=cfg(),s=sess();if(!c.url||!s)return null;\n try{\n  var r=await fetch(c.url.replace(/\\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',\n   headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.access_token,'apikey':c.key},\n   body:JSON.stringify(body||{})});\n  var j=null;try{j=await r.json();}catch(e){}\n  if(r.status===401&&!retried&&s.refresh_token){\n   var rr=await fetch(c.url.replace(/\\/$/,'')+'/auth/v1/token?grant_type=refresh_token',\n    {method:'POST',headers:{'Content-Type':'application/json','apikey':c.key},\n     body:JSON.stringify({refresh_token:s.refresh_token})});\n   if(rr.ok){var jj=await rr.json();\n    if(jj.access_token){ls('dipl-en-sess',JSON.stringify({access_token:jj.access_token,refresh_token:jj.refresh_token||s.refresh_token}));\n     return rpc(fn,body,true);}}}\n  return j;\n }catch(e){return null;}\n}\nasync function refresh(){\n if(sess()){var j=await rpc('ed_wallet_status',{});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();return state;}}\n state=fromLocal();renderHud();return state;\n}\n/* ---- HUD ---- */\nvar css=document.createElement('style');css.id='ed-energy-css';\ncss.textContent=\n'#edHud{position:static;display:flex;justify-content:flex-end;gap:6px;max-width:880px;margin:0 auto;padding:10px 16px 2px;box-sizing:border-box}'+\n'#edHud button{display:flex;align-items:center;gap:4px;border:1px solid var(--line,#ddd);background:var(--paper,#fff);color:var(--ink,#123);border-radius:999px;padding:5px 11px;font:700 .85rem/1 inherit;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.08)}'+\n'#edHud .en{color:#b8860b}#edHud .gm{color:#0e7490}'+\n'#edOv{position:fixed;inset:0;z-index:100002;background:rgba(8,15,35,.55);display:flex;align-items:flex-end;justify-content:center}'+\n'#edOv .card{background:var(--paper,#fff);color:var(--ink,#123);width:min(520px,100%);max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px}'+\n'@media(min-width:640px){#edOv{align-items:center}#edOv .card{border-radius:20px}}'+\n'#edOv h2{margin:0 0 4px;font-size:1.15rem}#edOv .sub{opacity:.75;font-size:.9rem;margin-bottom:12px}'+\n'#edOv .packs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}'+\n'#edOv .pack{border:1px solid var(--line,#ddd);border-radius:14px;padding:12px 6px;text-align:center;background:transparent;color:inherit;cursor:pointer;font:inherit}'+\n'#edOv .pack b{display:block;font-size:1.05rem}#edOv .pack:disabled{opacity:.45;cursor:not-allowed}'+\n'#edOv .chests{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin:10px 0}'+\n'#edOv .chest{border:1px solid var(--line,#ddd);border-radius:14px;padding:14px 6px;text-align:center;background:transparent;color:inherit;cursor:pointer;font:inherit}'+\n'#edOv .chest .ic{font-size:2rem;display:block}'+\n'#edOv .close{width:100%;padding:12px;border:0;border-radius:12px;background:var(--accent,#2563eb);color:#fff;font:700 1rem inherit;cursor:pointer;margin-top:8px}'+\n'.edPop{position:fixed;inset:0;z-index:100003;display:flex;align-items:center;justify-content:center;pointer-events:none}'+\n'.edPop .in{background:var(--paper,#fff);color:var(--ink,#123);border-radius:20px;padding:26px 34px;text-align:center;font-size:1.2rem;font-weight:800;box-shadow:0 18px 50px rgba(0,0,0,.3);animation:edPopA .45s cubic-bezier(.2,1.6,.4,1)}'+\n'.edPop .big{font-size:3rem;display:block;animation:edBounce .6s ease infinite alternate}'+\n'@keyframes edPopA{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}'+\n'@keyframes edBounce{from{transform:translateY(0) rotate(-4deg)}to{transform:translateY(-10px) rotate(4deg)}}'+\n'.edShake{animation:edShakeA .5s ease}@keyframes edShakeA{0%,100%{transform:rotate(0)}25%{transform:rotate(-6deg) scale(1.08)}75%{transform:rotate(6deg) scale(1.08)}}';\ndocument.head.appendChild(css);\nvar hud=document.createElement('div');hud.id='edHud';\nhud.innerHTML='<button type=\"button\" id=\"edHudBtn\" aria-label=\"Energy and gems\">'+\n '<span class=\"en\">⚡ <b id=\"edEnergy\">100</b></span>'+\n '<span class=\"gm\">💎 <b id=\"edGems\">0</b></span></button>';\n/* in-flow strip between sticky header and #dsMain: reserves its own\n   space, so it can never cover header icons or the CEFR level pill */\nfunction placeHud(){var main=document.getElementById('dsMain');\n if(main&&main.parentNode){if(hud.parentNode!==main.parentNode||hud.nextSibling!==main)main.parentNode.insertBefore(hud,main);}\n else if(!hud.parentNode)document.body.appendChild(hud);}\nplaceHud();setInterval(placeHud,1500);\ndocument.addEventListener('ed-pro-changed',function(){renderHud();});\nfunction fmtNext(s){if(!s)return '';var m=Math.floor(s/60),ss=s%60;\n return t('النقطة التالية بعد ','Next point in ')+m+':'+String(ss).padStart(2,'0');}\nfunction renderHud(){var hudEl=document.getElementById('edHud');var pro=isPro();if(hudEl)hudEl.style.display='flex';var e=document.getElementById('edEnergy');if(e)e.textContent=pro?'∞':(state?state.energy:100);if(!state)return;\n var g=document.getElementById('edGems');\n if(g)g.textContent=state.gems;\n var b=document.getElementById('edHudBtn');\n if(b)b.title=t('الطاقة ','Energy ')+(pro?'∞':state.energy+'/100')+' · '+\n   t('الجواهر ','Gems ')+state.gems+(state.next?' · '+fmtNext(state.next):'');\n}\nsetInterval(function(){if(!state)return;\n if(state.next>0){state.next--;if(state.next===0)refresh();else renderHud();}\n},1000);\nvar __edPopQ=[],__edPopBusy=false,__edPopSeen={};\nfunction celebrate(icon,text){ var key=icon+'|'+text,now=Date.now(); if(__edPopSeen[key]&&now-__edPopSeen[key]<4000)return; __edPopSeen[key]=now; __edPopQ.push([icon,text]); if(__edPopBusy)return; __edPopBusy=true;\n (function next(){ var it=__edPopQ.shift(); if(!it){__edPopBusy=false;return;} var d=document.createElement('div');d.className='edPop'; d.innerHTML='<div class=\"in\"><span class=\"big\">'+it[0]+'</span>'+esc(it[1])+'</div>'; document.body.appendChild(d); setTimeout(function(){d.remove();next();},2200); })(); }\n/* ---- shop + chests sheet ---- */\nvar PACKS=[[20,10],[50,20],[100,35]];\nfunction chestName(ty){return ty==='perfect'?t('صندوق الدرس المثالي','Perfect lesson chest'):ty==='legendary'?t('أسطوري','Legendary'):ty==='rare'?t('نادر','Rare'):t('عادي','Normal');}\nfunction chestIcon(ty){return ty==='perfect'?'🏆':ty==='legendary'?'👑':ty==='rare'?'🎁':'📦';}\nasync function openSheet(){\n await refresh();\n var ov=document.createElement('div');ov.id='edOv';\n var packs=PACKS.map(function(p){\n  var dis=(isPro()||state.energy+p[0]>100||state.gems<p[1])?' disabled':'';\n  return '<button type=\"button\" class=\"pack\" data-pack=\"'+p[0]+'\"'+dis+'>⚡<b>+'+p[0]+'</b>'+\n   t('طاقة','energy')+'<br>💎 '+p[1]+'</button>';}).join('');\n var chests=state.chests.length?state.chests.map(function(c){\n  return '<button type=\"button\" class=\"chest\" data-chest=\"'+esc(c.id)+'\">'+\n   '<span class=\"ic\">'+chestIcon(c.type)+'</span>'+chestName(c.type)+'<br>'+\n   t('اضغط للفتح','Tap to open')+'</button>';}).join('')\n  :'<p class=\"sub\">'+t('لا صناديق بعد — أكمل درساً أو تحدياً لتكسب صندوقاً.','No chests yet — finish a lesson or challenge to earn one.')+'</p>';\n ov.innerHTML='<div class=\"card\" role=\"dialog\" aria-modal=\"true\">'+\n  '<h2>⚡ '+t('الطاقة والجواهر','Energy & Gems')+'</h2>'+\n  '<div class=\"sub\">'+t('طاقتك ','Your energy ')+'<b>'+(isPro()?'∞':state.energy+'/100')+'</b> · 💎 <b>'+state.gems+'</b>'+\n  (state.next?' · '+fmtNext(state.next):'')+\n  '<br>'+t('كل سؤال يخصم نقطة طاقة، وتتجدد 10 نقاط كل ساعة. 5 إجابات صحيحة متتالية = تكسب 1–5 جواهر عشوائياً.',\n           'Each question costs 1 energy; +10 every hour. 5 correct in a row = +1–5 gems at random.')+'</div>'+\n  '<h3>🛒 '+t('متجر الطاقة','Energy shop')+'</h3><div class=\"packs\">'+packs+'</div>'+\n  '<h3>🎁 '+t('صناديق المكافآت','Reward chests')+' ('+state.chests.length+')</h3>'+\n  '<div class=\"chests\">'+chests+'</div>'+\n  '<button type=\"button\" class=\"close\" id=\"edClose\">'+t('إغلاق','Close')+'</button></div>';\n document.body.appendChild(ov);\n ov.addEventListener('click',function(ev){if(ev.target===ov)ov.remove();});\n ov.querySelector('#edClose').onclick=function(){ov.remove();};\n ov.querySelectorAll('[data-pack]').forEach(function(b){\n  b.onclick=async function(){b.disabled=true;await buy(+b.dataset.pack);ov.remove();openSheet();};});\n ov.querySelectorAll('[data-chest]').forEach(function(b){\n  b.onclick=async function(){b.disabled=true;b.classList.add('edShake');\n   var award=await openChest(b.dataset.chest);\n   ov.remove();\n   if(award&&award.kind==='pro_week')celebrate('⭐',t('أسبوع احترافي مجاناً! ينتهي ','Free pro week! Ends ')+new Date(award.pro_until).toLocaleDateString());\n   else if(award&&award.kind==='energy')celebrate('⚡','+'+award.energy+' '+t('طاقة!','energy!'));\n   else if(award!=null)celebrate('💎','+'+(award.gems!=null?award.gems:award)+' '+t('جوهرة!','gems!'));};});\n}\ndocument.getElementById('edHudBtn').onclick=openSheet;\nwindow.edOpenEnergyShop=openSheet;\n/* ---- actions ---- */\nasync function buy(pack){\n if(isPro()){toast2(t('طاقتك غير محدودة ∞','Your energy is unlimited ∞'));return;}\n var price={20:10,50:20,100:35}[pack];if(!price)return;\n if(sess()){var j=await rpc('ed_buy_energy',{p_pack:pack,p_event_key:'buy:'+uid()});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   toast2(j.ok?t('تم شراء الطاقة ⚡','Energy purchased ⚡')\n     :j.error==='energy_full'?t('طاقتك ممتلئة تقريباً','Energy almost full')\n     :t('جواهرك لا تكفي','Not enough gems'));return;}}\n var w=regen(localLoad());\n if(w.energy+pack>100){toast2(t('طاقتك ممتلئة تقريباً','Energy almost full'));return;}\n if(w.gems<price){toast2(t('جواهرك لا تكفي','Not enough gems'));return;}\n w.energy+=pack;w.gems-=price;localSave(w);state=fromLocal();renderHud();\n toast2(t('تم شراء الطاقة ⚡','Energy purchased ⚡'));\n}\nasync function openChest(id){\n if(sess()){var j=await rpc('ed_open_chest',{p_chest_id:id});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   if(j.reward&&j.reward.kind==='pro_week'){try{localStorage.removeItem('dipl-en-pro');}catch(e){}\n    document.dispatchEvent(new Event('ed-pro-changed'));}\n   return j.reward||(j.award_gems!=null?{kind:'gems',gems:j.award_gems}:null);}\n  return null;}\n var w=regen(localLoad());\n var c=w.chests.filter(function(x){return x.id===id;})[0];\n if(!c||c.status==='opened')return c?c.gems_awarded:null;\n var award=0,eaward=0,kind='gems';\n if(c.type==='perfect'&&Math.random()>=0.55){kind='energy';\n  eaward=[10,20,30,50,100][Math.floor(Math.random()*5)];eaward=Math.min(eaward,100-w.energy);w.energy+=eaward;}\n else{award=c.type==='perfect'?5+Math.floor(Math.random()*26)\n          :c.type==='legendary'?30+Math.floor(Math.random()*31)\n          :c.type==='rare'?10+Math.floor(Math.random()*16)\n          :3+Math.floor(Math.random()*8);w.gems+=award;}\n c.status='opened';c.gems_awarded=award;localSave(w);\n state=fromLocal();renderHud();return {kind:kind,gems:award,energy:eaward};\n}\nasync function grantChest(sourceKey,type){\n if(sess()){var j=await rpc('ed_grant_chest',{p_source_key:sourceKey,p_type:type});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   if(j.granted)celebrate(chestIcon(type),t('كسبت صندوقاً ','You earned a ')+chestName(type)+t('!',' chest!'));\n   return;}}\n var w=regen(localLoad());\n if(w.chests.some(function(c){return c.source_key===sourceKey;}))return;\n w.chests.push({id:uid(),type:type,source_key:sourceKey,status:'unopened'});\n localSave(w);state=fromLocal();renderHud();\n celebrate(chestIcon(type),t('كسبت صندوقاً ','You earned a ')+chestName(type)+t('!',' chest!'));\n}\nasync function grantPerfect(lesson){\n if(sess()){var j=await rpc('ed_grant_perfect_chest',{p_lesson:lesson});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   if(j.granted)celebrate('🏆',t('درس مثالي! كسبت صندوقاً — اضغط الطاقة لفتحه','Perfect lesson! You earned a chest — tap energy to open it'));\n   return;}}\n var w=regen(localLoad());var src='perfect:'+lesson+':'+new Date().toISOString().slice(0,10);\n if(w.chests.some(function(c){return c.source_key===src;}))return;\n w.chests.push({id:uid(),type:'perfect',source_key:src,status:'unopened'});\n localSave(w);state=fromLocal();renderHud();\n celebrate('🏆',t('درس مثالي! كسبت صندوقاً','Perfect lesson! You earned a chest'));\n}\nasync function answer(correct,eventKey){\n if(isPro()&&!sess()){\n  var pw=regen(localLoad());\n  if(pw.events.indexOf(eventKey)>=0)return{duplicate:true,unlimited:true};\n  pw.events.push(eventKey);pw.streak=correct?pw.streak+1:0;var paward=0;\n  if(pw.streak>=5){paward=1+Math.floor(Math.random()*5);pw.gems+=paward;pw.streak=0;}\n  localSave(pw);if(state){state.gems=pw.gems;state.streak=pw.streak;}renderHud();\n  if(paward)celebrate('💎','+'+paward+' '+t('جواهر! 5 صحيحة متتالية 🔥','gems! 5 in a row 🔥'));\n  return{ok:true,award_gems:paward,unlimited:true};\n }\n if(sess()){var j=await rpc('ed_answer',{p_event_key:eventKey,p_correct:!!correct});\n  if(j&&typeof j.energy==='number'){state=fromServer(j);renderHud();\n   var saw=j.award_gems!=null?j.award_gems:0;\n   if(saw)celebrate('💎','+'+saw+' '+t('جواهر! 5 صحيحة متتالية 🔥','gems! 5 in a row 🔥'));\n   return j;}\n  /* server unreachable or RPC absent: local wallet keeps free rules */ }\n var w=regen(localLoad());\n if(w.events.indexOf(eventKey)>=0){state=fromLocal();renderHud();return{duplicate:true};}\n if(w.energy<=0){state=fromLocal();renderHud();return{ok:false,error:'no_energy'};}\n w.energy--;w.events.push(eventKey);\n w.streak=correct?w.streak+1:0;var award=0;\n if(w.streak>=5){award=1+Math.floor(Math.random()*5);w.gems+=award;w.streak=0;}\n localSave(w);state=fromLocal();renderHud();\n if(award)celebrate('💎','+'+award+' '+t('جواهر! 5 صحيحة متتالية 🔥','gems! 5 in a row 🔥'));\n return{ok:true,award_gems:award};\n}\n/* ---- hook every question attempt (renderEx is the single question renderer) ---- */\nfunction hookQuestions(){\n if(typeof renderEx!=='function'||renderEx.__edEnergy)return;\n var orig=renderEx;\n var wrapped=function(ex,host,prev,cb){\n  if(prev)return orig(ex,host,prev,cb); /* already answered: no charge */\n  if(!isPro()&&state&&state.energy<=0){ /* free/guest: zero energy blocks questions */\n   host.innerHTML='<div style=\"text-align:center;padding:22px 10px\">'+\n    '<div style=\"font-size:2.6rem\">⚡</div><h3>'+t('نفدت طاقتك','Out of energy')+'</h3>'+\n    '<p>'+t('تتجدد الطاقة 10 نقاط كل ساعة','Energy refills +10 every hour')+\n    (state.next?' · <span id=\"edBlockNext\">'+fmtNext(state.next)+'</span>':'')+'</p>'+\n    '<button type=\"button\" class=\"btn\" id=\"edShopBtn\">🛒 '+t('اشترِ طاقة بالجواهر','Buy energy with gems')+'</button></div>';\n   var b=host.querySelector('#edShopBtn');if(b)b.onclick=openSheet;\n   return;\n  }\n  var done=false,eventKey='ans:'+uid();\n  return orig(ex,host,prev,function(res){\n   try{var L=(typeof S!=='undefined'&&S.last)||null;\n    if(!window.__edAttempt||window.__edAttempt.lesson!==L)\n     window.__edAttempt={lesson:L,answered:0,wrong:0,skipped:0};\n    if(res&&res.skipped)window.__edAttempt.skipped++;\n    else if(res){window.__edAttempt.answered++;if(!res.ok)window.__edAttempt.wrong++;}\n   }catch(e){}\n   if(!done&&res&&!res.skipped){done=true;answer(!!res.ok,eventKey);}\n   if(cb)cb(res);\n  });\n };\n wrapped.__edEnergy=true;\n try{renderEx=wrapped;}catch(e){window.renderEx=wrapped;}\n}\n/* ---- chests from lesson / exam / daily-challenge completion ---- */\nvar SEEN_KEY='dipl-en-wallet-seen-v1';\nfunction seenLoad(){try{return JSON.parse(ls(SEEN_KEY)||'null');}catch(e){return null;}}\nfunction checkCompletions(){\n try{\n  var done=S.done||{},exams=S.exams||{},seen=seenLoad();\n  if(!seen){ /* first run: seed existing progress, no retroactive chests */\n   ls(SEEN_KEY,JSON.stringify({done:Object.keys(done),exams:Object.keys(exams)}));return;}\n  var changed=false;\n  Object.keys(done).forEach(function(k){\n   if(seen.done.indexOf(k)<0){seen.done.push(k);changed=true;\n    var ratio=(done[k]&&typeof done[k]==='object')?(done[k].score||0):done[k];\n    var at=window.__edAttempt;\n    if(ratio>=1&&at&&at.lesson===k&&at.answered>=3&&at.wrong===0&&at.skipped===0)\n     grantPerfect(k);\n    else grantChest('lesson:'+k,ratio>=0.9?'rare':'normal');}});\n  Object.keys(exams).forEach(function(k){\n   if(seen.exams.indexOf(k)<0){seen.exams.push(k);changed=true;\n    grantChest('exam:'+k,k.charAt(0)==='L'?'legendary':'rare');}});\n  if(changed)ls(SEEN_KEY,JSON.stringify(seen));\n }catch(e){}\n}\nfunction hookRewards(){\n if(typeof addXP!=='function'||addXP.__edEnergy)return;\n var orig=addXP;\n var wrapped=function(n){\n  var r=orig(n);\n  try{if(n===20)grantChest('daily:'+new Date().toISOString().slice(0,10),'normal');}catch(e){}\n  setTimeout(checkCompletions,300);\n  return r;\n };\n wrapped.__edEnergy=true;\n try{addXP=wrapped;}catch(e){window.addXP=wrapped;}\n checkCompletions();setInterval(checkCompletions,4000);\n}\nrefresh().then(function(){hookQuestions();hookRewards();});\ndocument.addEventListener('visibilitychange',function(){if(!document.hidden)refresh();});\nwindow.edWalletRefresh=refresh;\n})();\n</script>\n";
 if (!html.includes('english-diploma-energy')) {
   html = html.replace('</body>', edEnergyUi + '</body>');
 }
@@ -1813,6 +1855,8 @@ function legacy(sec){
   var items=(window.__hub&&window.__hub.sections())||[];
   for(var i=0;i<items.length;i++)if(items[i].t===titles[sec])return items[i].go();
  }catch(e){}
+ try{toast('المحتوى السابق غير متاح الآن، دروس هذا القسم المحدّثة أمامك.');}catch(e){}
+ openSection(sec);
 }
 
 /* Dictionary = search only (Mohammed 2026-12-26): type an Arabic or
@@ -2194,7 +2238,7 @@ function openLesson(l){
  if(l.q&&l.q.length){
   body+='<div class="card" style="margin-top:10px"><h3>اختبار قصير</h3>'+l.q.map(function(q,i){
    return '<div style="margin:14px 0"><b dir="auto">'+(i+1)+'. '+esc(q[0])+'</b>'+
-    q[1].map(function(o,j){return '<label style="display:block;margin:8px 0"><input type="radio" name="cq'+i+'" value="'+j+'"> <span dir="auto">'+esc(o)+'</span></label>';}).join('')+
+    (function(){var ord=q[1].map(function(_,j){return j;});var seed=0,str=l.id+':'+i;for(var c=0;c<str.length;c++)seed=(seed*31+str.charCodeAt(c))>>>0;for(var k=ord.length-1;k>0;k--){seed^=seed<<13;seed>>>=0;seed^=seed>>17;seed^=seed<<5;seed>>>=0;var j2=seed%(k+1),tmp=ord[k];ord[k]=ord[j2];ord[j2]=tmp;}return ord;})().map(function(j){return '<label style="display:block;margin:8px 0"><input type="radio" name="cq'+i+'" value="'+j+'"> <span dir="auto">'+esc(q[1][j])+'</span></label>';}).join('')+
     '<p class="edCurrWhy" hidden style="opacity:.85">'+esc(q[3]||'')+'</p></div>';
   }).join('')+'<button type="button" class="dsbtn" id="edCurrSubmit">صحّح واحفظ تقدمي</button><p id="edCurrScore"></p></div>';
  }
@@ -2257,13 +2301,15 @@ function openLesson(l){
   });
   el.querySelectorAll('.edCurrWhy').forEach(function(p){p.hidden=false;});
   var score=Math.round(100*correct/l.q.length);
-  var c=store();var first=c.done[l.id]==null;
+  var c=store();var firstPass=!(c.done[l.id]>=70);
   if(c.done[l.id]==null||score>c.done[l.id])c.done[l.id]=score;
   persist();
   el.querySelector('#edCurrScore').innerHTML='<b>نتيجتك: '+correct+' من '+l.q.length+' ('+score+'٪)</b> '+
    (score>=70?'أحسنت ✅ أكملت الدرس.':'راجع الشرح وحاول مجدداً.')+
-   ' <button type="button" class="dsbtn" id="edCurrNext">الدرس التالي</button>';
-  if(first&&score>=70){try{if(typeof addXP==='function')addXP(10);}catch(e){}}
+   ' <button type="button" class="dsbtn" id="edCurrReview">🔍 راجع أخطائي</button> <button type="button" class="dsbtn" id="edCurrNext">الدرس التالي</button>';
+  var rv=el.querySelector('#edCurrReview');
+  if(rv)rv.onclick=function(){var w=el.querySelector('label.ed-q-wrong');if(w){w.scrollIntoView({behavior:'smooth',block:'center'});w.style.outline='2px solid #dc2626';setTimeout(function(){w.style.outline='';},2500);}else{var sc=el.querySelector('#edCurrScore');if(sc)sc.scrollIntoView({behavior:'smooth',block:'center'});}};
+  if(firstPass&&score>=70){try{if(typeof addXP==='function')addXP(10);}catch(e){}}
   var nx=el.querySelector('#edCurrNext');
   if(nx)nx.onclick=function(){
    var list=lessons(l.section,l.level),idx=list.indexOf(l);
@@ -6476,6 +6522,164 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 })();
 </` + 'script>';
   if(!html.includes('id="english-diploma-display-name"')){
+    html=html.replace('</body>',block+'\n</body>');
+  }
+})();
+
+
+// ===== Audit fixes 1-11 (2026-12-27, Mohammed's specified order) =====
+// Only confirmed defects; no redesign, nothing deleted.
+(function(){
+  function rep(oldStr,newStr,label){
+    if(!html.includes(oldStr))throw new Error('Audit fix source not found: '+label);
+    html=html.replace(oldStr,newStr);
+  }
+  // 7) Curriculum: distinguish duplicate lesson titles (content differs,
+  //    later lessons are expanded reviews; nothing deleted).
+  rep("lesson('l506','Daily routine','الروتين اليومي'",
+      "lesson('l506','Daily routine — expanded','الروتين اليومي — مراجعة موسعة'",'dup title l506');
+  rep("lesson('l112','Used to','كنت أفعل (عادات الماضي)'",
+      "lesson('l112','Used to — review','كنت أفعل — مراجعة (عادات الماضي)'",'dup title l112');
+  rep("lesson('l109','At the airport','في المطار'",
+      "lesson('l109','At the airport — review','في المطار — مراجعة'",'dup title l109');
+  rep("lesson('l802','Future perfect & continuous','المستقبل التام والمستمر'",
+      "lesson('l802','Future perfect & continuous — advanced','المستقبل التام والمستمر — متقدم'",'dup title l802');
+  rep("lesson('l1601','Nominalisation','التحويل الاسمي في الكتابة الأكاديمية'",
+      "lesson('l1601','Nominalisation — academic writing','التحويل الاسمي في الكتابة الأكاديمية'",'dup title l1601');
+  // 6) Quizzes: meaning/listening distractors must not duplicate the
+  //    correct Arabic/English option (e.g. nevertheless/even so = ومع ذلك).
+  rep("const others=shuffle(L.vocab.filter(x=>x!==v)).slice(0,3);\n  return {t:'mc'",
+      "const seenAr=new Set([v.ar]);const others=shuffle(L.vocab.filter(x=>x!==v&&!seenAr.has(x.ar)&&seenAr.add(x.ar))).slice(0,3);\n  return {t:'mc'",'meaning dedupe');
+  rep("const others=shuffle(L.vocab.filter(x=>x!==v)).slice(0,3);\n  return {t:'listen'",
+      "const seenEn=new Set([v.en.toLowerCase()]);const others=shuffle(L.vocab.filter(x=>x!==v&&!seenEn.has(x.en.toLowerCase())&&seenEn.add(x.en.toLowerCase()))).slice(0,3);\n  return {t:'listen'",'listen dedupe');
+  // 7) XP: exam XP only on first pass, never on re-passing.
+  rep("if(pass){S.exams[X.key]=Math.max(S.exams[X.key]||0,r);",
+      "if(pass){const _firstPass=!S.exams[X.key];S.exams[X.key]=Math.max(S.exams[X.key]||0,r);",'exam firstPass');
+  rep("addXP(X.kind==='L'?100:40);}",
+      "X._xpAwarded=_firstPass?(X.kind==='L'?100:40):0;if(X._xpAwarded)addXP(X._xpAwarded);}",'exam xp once');
+  rep("(+${X.kind==='L'?100:40} XP)","(+${X._xpAwarded||0} XP)",'exam xp label');
+  // 9) Flashcards: never show wordless cards (entries without word/meaning).
+  rep("function all(){return window.__nb?window.__nb.list().map(norm):[];}",
+      "function all(){return window.__nb?window.__nb.list().filter(function(x){return x&&x.w&&x.ar;}).map(norm):[];}",'flash all filter');
+  rep("function dueList(){return window.__nb?window.__nb.due().map(norm):[];}",
+      "function dueList(){return window.__nb?window.__nb.due().filter(function(x){return x&&x.w&&x.ar;}).map(norm):[];}",'flash due filter');
+  // 11) Performance: drop duplicate Google Fonts stylesheet links.
+  (function(){
+    const seen=new Set();
+    html=html.replace(/<link[^>]+fonts\.googleapis\.com[^>]*>/g,function(tag){
+      const m=tag.match(/href="([^"]+)"/);const href=m?m[1]:tag;
+      if(seen.has(href))return '';
+      seen.add(href);return tag;
+    });
+  })();
+  // 11/5) Offline shell + cached natural audio: service worker v9.
+  // Written into www/ at build time so APK/PWA and web share it.
+  try{
+    fs.writeFileSync('www/sw.js', [
+      "'use strict';",
+      "const CACHE_NAME='english-diploma-shell-v9';",
+      "const AUDIO_CACHE='english-diploma-audio-v1';",
+      "const APP_SHELL=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];",
+      "self.addEventListener('install',function(e){e.waitUntil(caches.open(CACHE_NAME).then(function(c){return c.addAll(APP_SHELL).catch(function(){});}).then(function(){return self.skipWaiting();}));});",
+      "self.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==CACHE_NAME&&k!==AUDIO_CACHE;}).map(function(k){return caches.delete(k);}));}).then(function(){return self.clients.claim();}));});",
+      "self.addEventListener('fetch',function(e){var req=e.request;if(req.method!=='GET')return;var url=new URL(req.url);",
+      " if(url.pathname.indexOf('/functions/v1/tts')>=0){e.respondWith(caches.open(AUDIO_CACHE).then(function(c){return c.match(req).then(function(hit){if(hit)return hit;return fetch(req).then(function(res){if(res&&res.ok)c.put(req,res.clone());return res;});});}));return;}",
+      " if(url.origin!==self.location.origin)return;",
+      " e.respondWith(fetch(req).then(function(res){if(res&&res.ok&&(req.mode==='navigate'||/\\.(js|css|webmanifest|png)$/.test(url.pathname))){var copy=res.clone();caches.open(CACHE_NAME).then(function(c){c.put(req,copy);});}return res;}).catch(function(){return caches.match(req).then(function(hit){return hit||caches.match('./index.html');});}));});",
+      ""
+    ].join('\n'),'utf8');
+  }catch(e){ /* www/sw.js optional in some checkouts */ }
+
+  const block = String.raw`<style id="english-diploma-audit11-css">
+/* 1) Dark/light consistency: hardcoded light surfaces follow the theme */
+:root[data-theme="dark"] .edr-page{background:var(--paper,#131D2E)!important;color:var(--ink,#F1F5F9)!important}
+:root[data-theme="dark"] .edr-greet p,:root[data-theme="dark"] .edr-brand small{color:var(--muted,#9FADC2)!important}
+:root[data-theme="dark"] .edr-xp{background:#12392a!important;color:#6ee7b7!important}
+:root[data-theme="dark"] #gate .gt-panel,:root[data-theme="dark"] #gate .gt-sheet{background:var(--paper,#131D2E)!important;color:var(--ink,#F1F5F9)!important}
+:root[data-theme="dark"] #gate .gt-sec{background:var(--paper-2,#1A2638)!important;color:var(--ink,#F1F5F9)!important}
+:root[data-theme="dark"] input,:root[data-theme="dark"] textarea,:root[data-theme="dark"] select{color-scheme:dark}
+:root[data-theme="light"] input,:root[data-theme="light"] textarea,:root[data-theme="light"] select{color-scheme:light}
+/* 3) UI/nav: titles wrap instead of truncating; nav labels never overlap */
+#dsTop .ttl{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;line-height:1.25}
+.dsov>header h2{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;line-height:1.3}
+.crumb{white-space:normal!important;overflow-wrap:anywhere}
+#dsNav [data-tab]{min-width:0!important}
+#dsNav [data-tab] span:last-child{white-space:normal!important;overflow-wrap:anywhere;text-align:center;line-height:1.25!important}
+body[data-view="lesson"] #dsNav,body[data-view="exam"] #dsNav{display:flex!important}
+.edr-lesson-back{min-height:44px;padding:8px 14px;font-weight:700}
+</style>
+<script id="english-diploma-audit11">
+(function(){
+'use strict';
+if(window.__edAudit11)return;window.__edAudit11=true;
+/* 1) Theme persistence: keep meta theme-color in sync with the chosen
+   theme (S.theme in dipl-en-v1, applied before first paint), including
+   changes from another tab. */
+function syncMeta(){
+ try{
+  var dark=document.documentElement.getAttribute('data-theme')==='dark'||
+   (!document.documentElement.getAttribute('data-theme')&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);
+  var m=document.querySelector('meta[name=theme-color]');
+  if(m)m.setAttribute('content',dark?'#0B1120':'#F7F8FC');
+ }catch(e){}
+}
+syncMeta();
+try{new MutationObserver(syncMeta).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});}catch(e){}
+window.addEventListener('storage',function(e){if(e.key==='dipl-en-v1')syncMeta();});
+/* 4) Onboarding: a chosen starting level is honoured on the map until
+   the student has real progress or a placement result. Daily goal is
+   already saved to S.goal by onboarding and synced with progress. */
+try{
+ if(typeof S!=='undefined'&&S.onboarded&&S.profile&&['A1','A2','B1','B2','C1','C2'].indexOf(S.profile.level)>=0&&!S.placed){
+  var done=0;try{done=typeof doneCount==='function'?doneCount():Object.keys(S.done||{}).length;}catch(e){}
+  if(!done&&typeof R!=='undefined')R.level=S.profile.level;
+ }
+}catch(e){}
+/* 4) Placement test: progress saved on exit/offline and resumable.
+   State lives in S.placeResume (synced with progress); cleared on
+   completion. Starting again offers resume or a fresh test. */
+var origStart=(typeof startPlacement==='function')?startPlacement:null;
+function saveResume(){
+ try{
+  if(typeof R==='undefined'||!R.exam||R.exam.kind!=='p')return;
+  var X=R.exam;
+  if(X.done){if(S.placeResume){delete S.placeResume;if(typeof save==='function')save();}return;}
+  S.placeResume={at:Date.now(),stageIndex:X.stageIndex,i:X.i,ok:X.ok,lv:X.lv||{},bad:X.bad||{},
+   skipped:X.skipped||0,stages:(X.stages||[]).map(function(st){return{level:st.level,qs:st.qs};})};
+  if(typeof save==='function')save();
+ }catch(e){}
+}
+setInterval(function(){if(!document.hidden)saveResume();},1500);
+window.addEventListener('pagehide',saveResume);
+document.addEventListener('visibilitychange',function(){if(document.hidden)saveResume();});
+if(origStart){
+ startPlacement=function(){
+  try{
+   var r=(typeof S!=='undefined')?S.placeResume:null;
+   if(r&&r.stages&&r.stages.length&&Date.now()-r.at<30*864e5){
+    if(confirm('عندك اختبار تحديد مستوى غير مكتمل. اضغط موافق للمتابعة من حيث وقفت، أو إلغاء للبدء من جديد.')){
+     var stages=r.stages;
+     R.exam={kind:'p',id:'p',title:'اختبار تحديد المستوى الشامل',stages:stages,
+      stageIndex:Math.min(r.stageIndex||0,stages.length-1),qs:stages[Math.min(r.stageIndex||0,stages.length-1)].qs,
+      i:r.i||0,ok:r.ok||0,lv:r.lv||{},bad:r.bad||{},skipped:r.skipped||0,thr:0.8,done:false,lessons:[]};
+     R.view='exam';render();window.scrollTo(0,0);return;
+    }
+    delete S.placeResume;if(typeof save==='function')save();
+   }
+  }catch(e){}
+  origStart();
+ };
+}
+/* 10) Certificates: fall back to the registered display name. */
+try{
+ if(typeof S!=='undefined'&&!S.certName){
+  var dn=null;try{dn=localStorage.getItem('ed-display-name');}catch(e){}
+  if(dn)S.certName=dn;
+ }
+}catch(e){}
+})();
+</` + 'script>';
+  if(!html.includes('id="english-diploma-audit11"')){
     html=html.replace('</body>',block+'\n</body>');
   }
 })();
