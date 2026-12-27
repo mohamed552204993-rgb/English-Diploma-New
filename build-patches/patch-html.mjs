@@ -7390,23 +7390,71 @@ function renderSearch(el){
   var box=el.querySelector('#edSocResults');
   if(q.length<2){box.innerHTML='<div class="card">اكتب حرفين على الأقل.</div>';return;}
   box.innerHTML='<div class="card">جارٍ البحث…</div>';
-  /* Canonical RPC is ed_social_search(p_q) — the name the migration
-     defines. Older deployed builds/databases used ed_search_users, so
-     fall back to that alias on 400/404 instead of failing the search. */
-  var r=await rpc('ed_social_search',{p_q:q});
-  if(!r.ok&&(r.status===400||r.status===404))
-   r=await rpc('ed_search_users',{p_q:q});
-  /* Live divergent version names the argument p_query, so the p_q
-     call 404s there; retry with that name before giving up. */
-  if(!r.ok&&(r.status===400||r.status===404))
-   r=await rpc('ed_search_users',{p_query:q});
-  if(!r.ok){box.innerHTML='<div class="card">'+esc(errText(r))+'</div>';return;}
-  var rows=(Array.isArray(r.j)?r.j:[]).map(function(u){u=u||{};
-   return {user_id:u.user_id||u.id,display_name:u.display_name||u.name||u.full_name,
-    username:u.username,avatar_url:u.avatar_url,relation:u.relation,
-    level:u.level,xp:(u.xp!=null?u.xp:u.total_xp),
-    friends_count:(u.friends_count!=null?u.friends_count:u.friends),
-    last_active_at:u.last_active_at};});
+  /* Live probe 2026-12-27 (after migration success was reported):
+     canonical ed_social_search(p_q/p_query) still 404 PGRST202 and
+     ed_search_users(p_q) 404s with hint ed_search_users(p_query);
+     only ed_search_users(p_query) exists live (anon: 400
+     'not authenticated'). So try EVERY known name/argument variant,
+     live-proven first, and keep going on ANY failure (not just
+     400/404: divergent bodies can 400/403/500), on 200-with-error
+     shapes, and on empty results (a variant that only matches
+     usernames must not mask name matches from another). Stop early
+     only on 401 (login) or a non-empty normalized result. */
+  var variants=[['ed_search_users','p_query'],['ed_social_search','p_q'],
+   ['ed_search_users','p_q'],['ed_social_search','p_query'],
+   ['ed_search_users','q'],['ed_social_search','q'],
+   ['ed_search_users','p_search'],['ed_social_search','p_search'],
+   ['ed_search_users','query'],['ed_social_search','query'],
+   ['ed_search_users','p_term'],['ed_search_users','search']];
+  function pick(u,keys){for(var i=0;i<keys.length;i++)
+   if(u&&u[keys[i]]!=null&&u[keys[i]]!=='')return u[keys[i]];return null;}
+  function normRows(j){
+   var arr=null;
+   if(Array.isArray(j))arr=j;
+   else if(j&&typeof j==='object'){
+    if(j.ok===false||j.error)return null;
+    var ks=['users','results','data','items','rows','profiles','students','matches','list'];
+    for(var i=0;i<ks.length;i++)if(Array.isArray(j[ks[i]])){arr=j[ks[i]];break;}
+    if(!arr&&(j.user_id||j.id||j.uid))arr=[j];
+    if(!arr&&j.user&&typeof j.user==='object')arr=[j.user];
+   }
+   if(!arr)return null;
+   return arr.map(function(u){u=u||{};
+    if(u.user&&typeof u.user==='object')u=Object.assign({},u,u.user);
+    if(u.profile&&typeof u.profile==='object')u=Object.assign({},u.profile,u);
+    if(u.card&&typeof u.card==='object')u=Object.assign({},u.card,u);
+    var rel=pick(u,['relation','relationship','friend_status','status']);
+    rel={friends:'friend',friend:'friend',sent:'request_sent',
+     pending_sent:'request_sent',outgoing:'request_sent',
+     request_sent:'request_sent',received:'request_received',
+     pending_received:'request_received',incoming:'request_received',
+     request_received:'request_received',blocked:'blocked_by_me',
+     blocked_by_me:'blocked_by_me',self:'self',none:'none'}[rel]||rel;
+    return {user_id:pick(u,['user_id','id','uid','profile_id','target_id']),
+     display_name:pick(u,['display_name','name','full_name','username','user_name','handle']),
+     username:pick(u,['username','user_name','handle']),
+     avatar_url:pick(u,['avatar_url','avatar','picture','photo_url','image_url']),
+     relation:rel,
+     level:pick(u,['level','cefr_level','current_level']),
+     xp:pick(u,['xp','total_xp','points','score']),
+     friends_count:pick(u,['friends_count','friend_count','friends']),
+     last_active_at:pick(u,['last_active_at','last_active','last_seen_at','updated_at'])};
+   }).filter(function(u){return u.user_id;});
+  }
+  var rows=null,emptyOk=false,lastErr=null;
+  for(var vi=0;vi<variants.length;vi++){
+   var body={};body[variants[vi][1]]=q;
+   var r=await rpc(variants[vi][0],body);
+   if(r&&r.status===401){lastErr=r;break;}
+   var got=(r&&r.ok)?normRows(r.j):null;
+   if(got&&got.length){rows=got;break;}
+   if(got)emptyOk=true;
+   else if(r&&r.status!==404)lastErr=r;
+   else if(!lastErr)lastErr=r;
+  }
+  if(!rows&&!emptyOk){
+   box.innerHTML='<div class="card">'+esc(errText(lastErr||{status:404,j:null}))+'</div>';return;}
+  rows=rows||[];
   box.innerHTML=rows.length?rows.map(function(u){return userRow(u);}).join('')
    :'<div class="card">لا نتائج مطابقة.</div>';
   wireCommon(box,go);
