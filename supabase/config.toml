@@ -1,0 +1,4 @@
+# Support function does its own auth check (userOf + admin allowlist) and
+# must accept guest log_error calls, so gateway JWT verification stays off.
+[functions.support]
+verify_jwt = false

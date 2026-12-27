@@ -78,7 +78,12 @@ Deno.serve(async(req)=>{
   if(req.method==="OPTIONS") return new Response("ok",{headers:cors});
   if(req.method!=="POST") return J({ok:false,error:"method"},405);
   let b:any={}; try{b=await req.json()}catch{}
-  const action=clip(b.action,40), u=await userOf(req);
+  const ALIAS:Record<string,string>={ticket_create:"create_ticket",submit_ticket:"create_ticket",
+    tickets_mine:"my_tickets",me:"whoami",stats:"admin_stats",students:"admin_students",
+    list:"admin_list",bans:"admin_bans",warn:"admin_warn",unban:"admin_unban",
+    delete_account:"admin_delete_account",tickets:"admin_tickets",errors:"admin_errors"};
+  const rawAction=clip(b.action,40);
+  const action=ALIAS[rawAction]||rawAction, u=await userOf(req);
   try{
     if(action==="log_error"){
       const r=await db("rpc/ed_log_error",{method:"POST",body:JSON.stringify({
@@ -114,7 +119,7 @@ Deno.serve(async(req)=>{
       const rows=await db(`ed_support_tickets?user_id=eq.${u.id}&select=ref,category,title,status,admin_reply,created_at,updated_at&order=created_at.desc&limit=30`);
       return J({ok:true,tickets:rows,is_admin:await isAdmin(u)});
     }
-    if(action==="whoami") return J({ok:true,email:u.email,is_admin:await isAdmin(u)});
+    if(action==="whoami") return J({ok:true,email:u.email,is_admin:await isAdmin(u),version:"20261227-admin-mod-v2"});
     if(action==="ban_status"){
       const r=await db("rpc/ed_ban_status",{method:"POST",
         body:JSON.stringify({p_user:u.id})}).catch(()=>null);
