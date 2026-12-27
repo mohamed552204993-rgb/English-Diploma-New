@@ -69,8 +69,8 @@ jobs:
           grep -q 'android.permission.MODIFY_AUDIO_SETTINGS' "$MANIFEST" || sed -i '/<manifest/a\    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />' "$MANIFEST"
           sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' "$MANIFEST"
           grep -q 'android:allowBackup' "$MANIFEST" || sed -i 's/<application/<application android:allowBackup="false"/' "$MANIFEST"
-          sed -i 's/android:debuggable="true"/android:debuggable="false"/' "$MANIFEST"
-          grep -q 'android:debuggable' "$MANIFEST" || sed -i 's/<application/<application android:debuggable="false"/' "$MANIFEST"
+          sed -i 's/ android:debuggable="[^"]*"//' "$MANIFEST"
+          ! grep -q 'android:debuggable' "$MANIFEST"
           sed -i 's/android:usesCleartextTraffic="true"/android:usesCleartextTraffic="false"/' "$MANIFEST"
           grep -q 'android:usesCleartextTraffic' "$MANIFEST" || sed -i 's/<application/<application android:usesCleartextTraffic="false"/' "$MANIFEST"
           npx cap sync android
