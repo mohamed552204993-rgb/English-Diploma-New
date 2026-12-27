@@ -7974,5 +7974,442 @@ window.__edPhaseA={syncMinutes:syncMinutes};
 })();
 
 
+/* ===== Phase B fix order (items 3 and 9 only; 2026-12-27) =====
+   Strict scope:
+   3) Google OAuth: PKCE S256 + one-time state, code exchange only.
+      Direct access/refresh tokens in a callback are rejected, except
+      the narrow email-link types (recovery/signup/invite/magiclink/
+      email_change) which Supabase still delivers as hash tokens.
+      State/verifier mismatch or expiry rejects the callback.
+   9) No generic skip (only speaking/pronunciation recording keeps a
+      skip), no prev/next question pager, auto-advance ~1.2s after
+      answering a plain question, exam percent over the full question
+      count, placement ratio over the full stage question count.
+   Energy, subscriptions, payment, social, admin and errbook systems
+   are untouched. */
+(function(){
+  function repB(oldStr,newStr,label){
+    if(html.includes(oldStr)){html=html.replace(oldStr,newStr);return;}
+    if(newStr&&html.includes(newStr.slice(0,70)))return;
+    throw new Error('Phase B anchor not found: '+label);
+  }
+  function repBAll(oldStr,newStr,label){
+    if(!html.includes(oldStr))throw new Error('Phase B anchor not found: '+label);
+    html=html.split(oldStr).join(newStr);
+  }
+
+  /* ---------- 3) OAuth PKCE + state ---------- */
+  /* Google button delegates to the Phase B OAuth starter (defined in
+     the script block below; clicks happen after all scripts load). */
+  repB("$('#gtGoogle').addEventListener('click',function(){\n"+
+       "  var c=cfg();\n"+
+       "  if(!c){msg('خدمة الحسابات غير مهيأة حالياً.');return;}\n"+
+       "  var target=c.url.replace(/\\/$/,'')+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(window.__authRedirect?window.__authRedirect():redirect());\n"+
+       "  location.assign(target);\n"+
+       "});",
+       "$('#gtGoogle').addEventListener('click',function(){\n"+
+       "  var c=cfg();\n"+
+       "  if(!c){msg('خدمة الحسابات غير مهيأة حالياً.');return;}\n"+
+       "  if(window.__edOAuthStart)window.__edOAuthStart(c,window.__authRedirect?window.__authRedirect():redirect());\n"+
+       "  else msg('خدمة الحسابات غير مهيأة حالياً.');\n"+
+       "});",
+       'google button');
+  /* Web hash tokens: only narrow email-link types may store a session;
+     a direct OAuth-style token callback (no type) is rejected. */
+  repB("const at=p.get('access_token'),rt=p.get('refresh_token'),ty=p.get('type'),er=p.get('error_code')||p.get('error');\n"+
+       "  if(at&&rt){",
+       "const at=p.get('access_token'),rt=p.get('refresh_token'),ty=p.get('type'),er=p.get('error_code')||p.get('error');\n"+
+       "  if(at&&rt&&['recovery','signup','invite','magiclink','email_change'].indexOf(ty)>=0){",
+       'web hash token types');
+  repB("  else if(er){try{sessionStorage.setItem('dipl-en-flow','err:'+er);}",
+       "  else if(at||rt){history.replaceState(null,'',location.pathname+location.search);"+
+       "try{toast('تم رفض رابط دخول غير موثّق. سجّل الدخول من جديد.');}catch(e){}}\n"+
+       "  else if(er){try{sessionStorage.setItem('dipl-en-flow','err:'+er);}",
+       'web direct token reject');
+  /* Native deep link: delegate to the Phase B callback handler (or
+     queue the URL until it loads). Email-link token types are handled
+     narrowly there; direct OAuth tokens are rejected there. */
+  repB("  function handle(url) {\n"+
+       "    try {\n"+
+       "      if (!url || url.indexOf('auth-callback') < 0) return;\n"+
+       "      var hash = url.split('#')[1] || '';\n"+
+       "      var p = new URLSearchParams(hash);\n"+
+       "      var at = p.get('access_token'), rt = p.get('refresh_token');\n"+
+       "      if (at && rt) {\n"+
+       "        localStorage.setItem('dipl-en-sess', JSON.stringify({access_token: at, refresh_token: rt}));\n"+
+       "        location.reload();\n"+
+       "      }\n"+
+       "    } catch (e) {}\n"+
+       "  }",
+       "  function handle(url) {\n"+
+       "    try {\n"+
+       "      if (!url || url.indexOf('auth-callback') < 0) return;\n"+
+       "      if (window.__edOAuthHandleUrl) window.__edOAuthHandleUrl(url);\n"+
+       "      else window.__edOAuthPendingUrl = url;\n"+
+       "    } catch (e) {}\n"+
+       "  }",
+       'native auth handle');
+
+  /* ---------- 9) skip / pager / auto-advance / denominators ---------- */
+  /* Generic skip button: removed for every exercise type. Speaking
+     (renderSpeak own skip), speaking production (data-sp=skip) and
+     curriculum speaking/pronunciation (edCurrSkip below) keep theirs. */
+  repB("    if(ex&&(ex.produce||ex.extended||ex.writing))return out; /* own skip */",
+       "    return out; /* Phase B item 9: no generic skip; recording keeps its own */",
+       'generic skip');
+  /* Curriculum skip: speaking/pronunciation recording lessons only. */
+  repB(" body+='<button type=\"button\" class=\"dsbtn\" id=\"edCurrSkip\" style=\"margin-top:12px;width:100%\">⏭️ تخطي هذه الخطوة — الدرس التالي</button>';",
+       " if(l.section==='speaking'||l.section==='pronunciation')"+
+       "body+='<button type=\"button\" class=\"dsbtn\" id=\"edCurrSkip\" style=\"margin-top:12px;width:100%\">⏭️ تخطي هذه الخطوة — الدرس التالي</button>';",
+       'curriculum skip');
+  /* Mock exam skip: removed (submit already warns on unanswered). */
+  repB("   '<button type=\"button\" class=\"dsbtn\" data-mock-skip=\"'+i+'\">⏭️ تخطي هذا السؤال</button></div>';",
+       "   '</div>';",
+       'mock skip');
+  /* SRS skip: removed; answer auto-advances after ~1.2s. */
+  repB("   opts+'<button type=\"button\" id=\"edSrsSkipQ\" style=\"display:block;width:100%;margin:8px 0;padding:12px;border-radius:14px;border:2px dashed #b9cbd6;background:#fff;color:#33505f;font-size:16px;font-weight:700;cursor:pointer\">تخطي هذه الخطوة ⏭️</button><div id=\"edSrsFb\"></div>';",
+       "   opts+'<div id=\"edSrsFb\"></div>';",
+       'srs skip');
+  repB("    fb.innerHTML='<p style=\"font-size:16px;line-height:1.7\">'+(ok?'✅ أحسنت! ':'❌ الإجابة الصحيحة مظللة بالأخضر. ')+esc(it.why||'')+'</p>'+btn(i+1>=items.length?'عرض النتيجة':'التالي',true);\n"+
+       "    fb.querySelector('[data-srs-btn]').onclick=function(){i++;show();};",
+       "    fb.innerHTML='<p style=\"font-size:16px;line-height:1.7\">'+(ok?'✅ أحسنت! ':'❌ الإجابة الصحيحة مظللة بالأخضر. ')+esc(it.why||'')+'</p>';\n"+
+       "    setTimeout(function(){if(card.isConnected){i++;show();}},1200);",
+       'srs auto-advance');
+  /* Extended reading/listening skip: removed. */
+  repB("  '<button type=\"button\" id=\"ext-skip\" style=\"display:block;width:100%;margin:8px 0;padding:12px;border-radius:14px;border:2px solid #cfe3da;background:#fff;color:#33505f;font-size:15px;cursor:pointer\">تخطي هذه الخطوة</button></div>';",
+       "  '</div>';",
+       'extended skip');
+  /* Writing skip: removed (handler guarded). */
+  repB("  '<button type=\"button\" class=\"btn ghost\" data-wp=\"skip\">⏭️ تخطي هذه الخطوة</button></div>'+",
+       "  '</div>'+",
+       'writing skip');
+  repB(" el('skip').onclick=function(){",
+       " if(el('skip'))el('skip').onclick=function(){",
+       'writing skip handler guard');
+  /* Errbook drill: next button replaced by ~1.2s auto-advance. */
+  repB("   '<button type=\"button\" class=\"dsbtn\" id=\"edEbNext\" style=\"margin-top:8px;width:100%\">'+\n"+
+       "   (s.i+1>=s.items.length?'عرض النتيجة':'التالي')+'</button></div>';\n"+
+       "  fb.querySelector('#edEbNext').onclick=function(){s.i++;ebShow();};",
+       "   '</div>';\n"+
+       "  setTimeout(function(){if(fb.isConnected){s.i++;ebShow();}},1200);",
+       'errbook auto-advance');
+  /* Exam: no next button; auto-advance handles progression. */
+  repB('<div class="ubtns"><button class="pri" id="xnext" disabled>التالي</button><button id="xquit">خروج</button></div>',
+       '<div class="ubtns"><button id="xquit">خروج</button></div>',
+       'exam next button');
+  repB("$('#xnext').disabled=false;save();});\n"+
+       "  $('#xnext').onclick=()=>{X.i++;render();window.scrollTo(0,0);};",
+       "save();});",
+       'exam next handler');
+  /* Daily quiz: no next button; auto-advance handles progression. */
+  repB('  body.innerHTML=`<div class="exhead">سؤال ${Q.i+1} من ${Q.items.length}</div><div id="qhost"></div><div class="row"><button class="btn" id="qnext" disabled>${Q.i===Q.items.length-1?\'النتيجة\':\'التالي\'}</button></div>`;',
+       '  body.innerHTML=`<div class="exhead">سؤال ${Q.i+1} من ${Q.items.length}</div><div id="qhost"></div>`;',
+       'quiz next button');
+  repB("renderEx(Q.items[Q.i],$('#qhost'),null,res=>{Q.answered=true;if(!res.skipped&&res.ok)Q.ok++;$('#qnext').disabled=false;});",
+       "renderEx(Q.items[Q.i],$('#qhost'),null,res=>{Q.answered=true;if(!res.skipped&&res.ok)Q.ok++;});",
+       'quiz next handler');
+  /* Lesson pager: no prev/next on question or summary pages. A single
+     next remains only on the vocab/tip intro pages (not questions),
+     otherwise the student could not reach the exercises. */
+  repB("  if(document.body.hasAttribute('data-own')||['index','unit','lesson'].indexOf(R.view)<0)return;",
+       "  if(document.body.hasAttribute('data-own')||R.view!=='lesson'||!R.run)return;\n"+
+       "  var __curPage=pageList(R.run)[R.run.p];\n"+
+       "  if(__curPage!=='vocab'&&__curPage!=='tip')return;",
+       'pager question pages');
+  repB("  var prev=h('button',{type:'button',class:'btn ghost',disabled:R.view==='index',onclick:function(){navPage(-1);}});\n"+
+       "  prev.innerHTML=IC.prev+'<span>'+tr('السابق','Previous')+'</span>';\n",
+       "",
+       'pager prev button');
+  repB("  page.append(h('nav',{class:'dsPager','aria-label':tr('التنقل بين الصفحات','Page navigation')},prev,next));",
+       "  page.append(h('nav',{class:'dsPager','aria-label':tr('التنقل بين الصفحات','Page navigation')},next));",
+       'pager nav');
+  /* Existing completion/skip advance helpers clicked the pager next;
+     route them through the Phase B advance instead. */
+  repBAll("var nx=document.querySelector('.dsPager .btn:not(.ghost)');if(nx&&!nx.disabled)nx.click();",
+          "if(window.__edAutoNext)window.__edAutoNext();else{var nx=document.querySelector('.dsPager .btn:not(.ghost)');if(nx&&!nx.disabled)nx.click();}",
+          'advance helpers');
+  repB("  var nx=document.querySelector('.dsPager .btn:not(.ghost)');\n"+
+       "  if(nx&&!nx.disabled)nx.click();",
+       "  if(window.__edAutoNext)window.__edAutoNext();",
+       'community advance helper');
+  /* Exam percent: full denominator (skipped/unanswered count wrong). */
+  repB("  const attempted=Math.max(1,X.qs.length-(X.skipped||0)),r=X.ok/attempted,pass=r>=X.thr;",
+       "  const r=X.qs.length?X.ok/X.qs.length:0,pass=r>=X.thr;",
+       'exam percent denominator');
+  /* Placement: stage ratio and per-level accuracy over the full stage
+     question count, so skipping cannot inflate the threshold. */
+  repB("  const stage=X.stages[X.stageIndex],stats=(X.lv||{})[stage.level]||[0,0];\n"+
+       "  const ratio=stats[1]?stats[0]/stats[1]:0;",
+       "  const stage=X.stages[X.stageIndex],stats=(X.lv||{})[stage.level]||[0,0];\n"+
+       "  const ratio=stage.qs.length?stats[0]/stage.qs.length:0;",
+       'placement stage ratio');
+  repB("  CURR.forEach(lv=>{const v=(X.lv||{})[lv.level];if(v&&v[1])acc[lv.level]=v[0]/v[1];});",
+       "  CURR.forEach(lv=>{const v=(X.lv||{})[lv.level];const st=(X.stages||[]).find(z=>z.level===lv.level);"+
+       "const den=st?st.qs.length:(v?v[1]:0);if(v&&den)acc[lv.level]=v[0]/den;});",
+       'placement accuracy denominator');
+
+  const blockB = String.raw`<script id="english-diploma-phase-b">
+(function(){
+'use strict';
+if(window.__edPhaseB)return;window.__edPhaseB=true;
+function toast2(t){try{if(typeof toast==='function')toast(t);}catch(e){}}
+
+/* ================= 3) OAuth PKCE S256 + state ================= */
+var PKCE_KEY='dipl-en-oauth-pkce',DONE_KEY='dipl-en-oauth-done';
+var EMAIL_TYPES=['recovery','signup','invite','magiclink','email_change'];
+function b64url(bytes){
+ var bin='';for(var i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
+ return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function randToken(n){
+ var a=new Uint8Array(n);crypto.getRandomValues(a);return b64url(a);
+}
+/* Pure-JS SHA-256 (fallback where crypto.subtle is unavailable). */
+function sha256Bytes(ascii){
+ var K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+ 0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+ 0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+ 0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+ 0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+ 0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+ 0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+ 0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+ var H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+ var bytes=[],i,j;
+ for(i=0;i<ascii.length;i++)bytes.push(ascii.charCodeAt(i)&255);
+ var bitLen=bytes.length*8;
+ bytes.push(128);
+ while(bytes.length%64!==56)bytes.push(0);
+ for(i=7;i>=0;i--)bytes.push(Math.floor(bitLen/Math.pow(2,i*8))&255);
+ function rr(x,n){return (x>>>n)|(x<<(32-n));}
+ var w=new Array(64);
+ for(var off=0;off<bytes.length;off+=64){
+  for(i=0;i<16;i++)w[i]=(bytes[off+i*4]<<24)|(bytes[off+i*4+1]<<16)|(bytes[off+i*4+2]<<8)|bytes[off+i*4+3];
+  for(i=16;i<64;i++){
+   var s0=rr(w[i-15],7)^rr(w[i-15],18)^(w[i-15]>>>3);
+   var s1=rr(w[i-2],17)^rr(w[i-2],19)^(w[i-2]>>>10);
+   w[i]=(w[i-16]+s0+w[i-7]+s1)|0;
+  }
+  var a=H[0],b=H[1],c=H[2],d=H[3],e=H[4],f=H[5],g=H[6],h=H[7];
+  for(i=0;i<64;i++){
+   var S1=rr(e,6)^rr(e,11)^rr(e,25);
+   var ch=(e&f)^(~e&g);
+   var t1=(h+S1+ch+K[i]+w[i])|0;
+   var S0=rr(a,2)^rr(a,13)^rr(a,22);
+   var mj=(a&b)^(a&c)^(b&c);
+   var t2=(S0+mj)|0;
+   h=g;g=f;f=e;e=(d+t1)|0;d=c;c=b;b=a;a=(t1+t2)|0;
+  }
+  H=[(H[0]+a)|0,(H[1]+b)|0,(H[2]+c)|0,(H[3]+d)|0,(H[4]+e)|0,(H[5]+f)|0,(H[6]+g)|0,(H[7]+h)|0];
+ }
+ var out=[];
+ for(i=0;i<8;i++)for(j=3;j>=0;j--)out.push((H[i]>>>(j*8))&255);
+ return out;
+}
+function challengeS256(verifier){
+ return b64url(sha256Bytes(verifier));
+}
+function oauthCfg(){
+ try{var c=window.SUPABASE_CONFIG;if(c&&c.url&&c.key)return c;}catch(e){}
+ try{if(typeof sbCfg==='function')return sbCfg();}catch(e){}
+ return null;
+}
+function storedPkce(){
+ try{var j=JSON.parse(localStorage.getItem(PKCE_KEY)||'null');
+  return j&&j.verifier&&j.state?j:null;}catch(e){return null;}
+}
+function clearPkce(){try{localStorage.removeItem(PKCE_KEY);}catch(e){}}
+function sameStr(a,b){
+ a=String(a||'');b=String(b||'');
+ if(a.length!==b.length||!a.length)return false;
+ var d=0;for(var i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);
+ return d===0;
+}
+window.__edOAuthStart=function(c,redirectBase){
+ try{
+  var verifier=randToken(48),state=randToken(24);
+  localStorage.setItem(PKCE_KEY,JSON.stringify({verifier:verifier,state:state,at:Date.now()}));
+  var native=/^[a-z][a-z0-9.+-]*:\/\//i.test(redirectBase)&&
+             redirectBase.indexOf('http')!==0;
+  /* Web: state rides in the redirect query (same host as the Site URL,
+     so Supabase redirect validation accepts it and preserves it next
+     to ?code=). Native deep link: state rides in the fragment, which
+     redirect allow-list matching ignores. */
+  var redirectTo=native?redirectBase+'#ed_state='+encodeURIComponent(state)
+                       :redirectBase+(redirectBase.indexOf('?')>=0?'&':'?')+
+                        'ed_state='+encodeURIComponent(state);
+  var target=c.url.replace(/\/$/,'')+'/auth/v1/authorize?provider=google'+
+   '&redirect_to='+encodeURIComponent(redirectTo)+
+   '&code_challenge='+encodeURIComponent(challengeS256(verifier))+
+   '&code_challenge_method=s256&state='+encodeURIComponent(state);
+  location.assign(target);
+ }catch(e){toast2('تعذّر بدء تسجيل الدخول. حاول مجدداً.');}
+};
+function parseCallback(url){
+ var q='',hash='';
+ var hi=url.indexOf('#');if(hi>=0){hash=url.slice(hi+1);url=url.slice(0,hi);}
+ var qi=url.indexOf('?');if(qi>=0)q=url.slice(qi+1);
+ var qp=new URLSearchParams(q),hp=new URLSearchParams(hash);
+ function get(k){return qp.get(k)||hp.get(k);}
+ return {code:get('code'),state:get('ed_state')||get('state'),
+  at:get('access_token'),rt:get('refresh_token'),type:get('type'),
+  error:get('error_code')||get('error')};
+}
+function cleanWebUrl(){
+ try{history.replaceState(null,'',location.pathname);}catch(e){}
+}
+function rejectCallback(clean){
+ clearPkce();if(clean)cleanWebUrl();
+ toast2('تم رفض رابط دخول غير موثّق. سجّل الدخول من جديد.');
+ return false;
+}
+async function exchangeCode(code,verifier){
+ var c=oauthCfg();if(!c)return null;
+ var r=await fetch(c.url.replace(/\/$/,'')+'/auth/v1/token?grant_type=pkce',{
+  method:'POST',
+  headers:{'Content-Type':'application/json','apikey':c.key},
+  body:JSON.stringify({auth_code:code,code_verifier:verifier})});
+ var j={};try{j=await r.json();}catch(e){}
+ return r.ok&&j.access_token&&j.refresh_token?j:null;
+}
+/* Returns true only for a verified PKCE callback or a narrow
+   email-link token callback. Direct tokens and state mismatches are
+   rejected and never store a session. */
+window.__edOAuthHandleUrl=async function(url,isWeb){
+ try{
+  var p=parseCallback(String(url||''));
+  if(p.at||p.rt){
+   if(p.at&&p.rt&&EMAIL_TYPES.indexOf(p.type)>=0){
+    localStorage.setItem('dipl-en-sess',
+     JSON.stringify({access_token:p.at,refresh_token:p.rt}));
+    if(p.type==='recovery'){
+     try{sessionStorage.setItem('dipl-en-flow','recovery');}catch(e){}
+    }
+    if(isWeb)cleanWebUrl();else location.reload();
+    return true;
+   }
+   return rejectCallback(isWeb);
+  }
+  if(!p.code){
+   if(p.error)return rejectCallback(isWeb);
+   return false;
+  }
+  var stored=storedPkce();
+  if(!stored||!sameStr(p.state,stored.state)||
+     Date.now()-(stored.at||0)>15*60*1000){
+   return rejectCallback(isWeb);
+  }
+  var verifier=stored.verifier;
+  clearPkce(); /* one-time: verifier/state cannot be replayed */
+  var j=null;
+  try{j=await exchangeCode(p.code,verifier);}catch(e){}
+  if(!j)return rejectCallback(isWeb);
+  localStorage.setItem('dipl-en-sess',
+   JSON.stringify({access_token:j.access_token,refresh_token:j.refresh_token}));
+  try{localStorage.setItem(DONE_KEY,'1');}catch(e){}
+  if(isWeb)cleanWebUrl();
+  location.reload();
+  return true;
+ }catch(e){return rejectCallback(isWeb);}
+};
+window.__edOAuth={handleUrl:window.__edOAuthHandleUrl,
+ start:window.__edOAuthStart,_challenge:challengeS256};
+/* Web callback on load: only act when a code/error is present, so
+   ordinary visits and email hash links keep their existing flow. */
+(function(){
+ var p=parseCallback(location.href);
+ if(p.code||(p.error&&(p.state||storedPkce()))){
+  window.__edOAuthHandleUrl(location.href,true);
+ }
+ if(window.__edOAuthPendingUrl){
+  var u=window.__edOAuthPendingUrl;window.__edOAuthPendingUrl=null;
+  window.__edOAuthHandleUrl(u,false);
+ }
+ try{
+  if(localStorage.getItem(DONE_KEY)==='1'){
+   localStorage.removeItem(DONE_KEY);
+   setTimeout(function(){
+    toast2('تم تسجيل الدخول ✅');
+    try{if(typeof sbPull==='function'&&typeof sbPush==='function')
+     sbPull(true).then(function(){return sbPush(true);});}catch(e){}
+   },600);
+  }
+ }catch(e){}
+})();
+
+/* ================= 9) auto-advance ================= */
+function contextSig(){
+ try{
+  if(typeof R!=='undefined'&&R.view==='exam'&&R.exam)
+   return 'exam:'+R.exam.i+':'+(R.exam.stageIndex||0);
+  if(document.getElementById('qhost')&&typeof R!=='undefined'&&R.quiz)
+   return 'quiz:'+R.quiz.i;
+  if(typeof R!=='undefined'&&R.view==='lesson'&&R.run)
+   return 'lesson:'+R.run.lid+':'+R.run.p;
+ }catch(e){}
+ return '';
+}
+window.__edAutoNext=function(){
+ try{
+  if(typeof R!=='undefined'&&R.view==='exam'&&R.exam){
+   R.exam.i++;render();window.scrollTo(0,0);return true;
+  }
+  if(document.getElementById('qhost')&&typeof R!=='undefined'&&R.quiz){
+   R.quiz.i++;if(typeof renderQuiz==='function')renderQuiz();return true;
+  }
+  if(typeof R!=='undefined'&&R.view==='lesson'&&R.run&&
+     typeof navPage==='function'){navPage(1);return true;}
+ }catch(e){}
+ return false;
+};
+var PLAIN={mc:1,listen:1,order:1,type:1,dict:1};
+try{
+ if(typeof renderEx==='function'&&!renderEx.__edPhaseB){
+  var _rxB=renderEx;
+  var wrappedB=function(ex,host,prev,cb){
+   if(prev||!cb)return _rxB(ex,host,prev,cb);
+   var fired=false;
+   var cb2=function(res){
+    if(fired)return;fired=true;
+    var sig=contextSig();
+    if(cb)cb(res);
+    try{
+     if(res&&res.skippedTask)return; /* recording skip already advances */
+     var t=ex&&ex.t;
+     if(PLAIN[t]){
+      setTimeout(function(){
+       if(host.isConnected&&contextSig()===sig)window.__edAutoNext();
+      },1200);
+     }else if(t==='speak'&&res&&res.skipped){
+      setTimeout(function(){
+       if(host.isConnected&&contextSig()===sig)window.__edAutoNext();
+      },600);
+     }else if(t==='speak'||(ex&&(ex.produce||ex.extended||ex.writing))){
+      /* Long tasks: feedback/correction stays readable; one next
+         button (not a prev/next pager) appears on completion. */
+      if(host.querySelector('[data-ed-next-step]'))return;
+      var b=document.createElement('button');
+      b.type='button';b.className='btn';b.setAttribute('data-ed-next-step','1');
+      b.style.cssText='display:block;width:100%;margin:12px 0;padding:12px';
+      b.textContent='التالي ←';
+      b.onclick=function(){if(contextSig()===sig)window.__edAutoNext();};
+      host.appendChild(b);
+     }
+    }catch(e){}
+   };
+   return _rxB(ex,host,prev,cb2);
+  };
+  wrappedB.__edPhaseB=true;
+  renderEx=wrappedB;
+ }
+}catch(e){}
+})();
+</` + 'script>';
+  if(!html.includes('id="english-diploma-phase-b"')){
+    html=html.replace('</body>',blockB+'\n</body>');
+  }
+})();
+
+
 fs.writeFileSync(file, html, 'utf8');
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
