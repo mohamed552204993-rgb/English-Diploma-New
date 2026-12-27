@@ -10695,6 +10695,94 @@ window.__edEnglishQuality=function(text,extraWords){
   console.log('QA-UI: nav/overlay stacking, latn time digits, touch targets, AA contrast, dialogue keyboard access, mic EN, PWA guarantee, H1 dedupe, final diploma + unit tests.');
 })();
 
+/* ===== «متابعة» button after answering (Mohammed, 2026-12-27) =====
+   His video: after choosing an answer the app auto-advanced in ~1.2s,
+   so he could not see his mistake. Now nothing advances on its own
+   after an answer (right or wrong): the feedback, correct answer,
+   example and explanation stay on screen until the student taps
+   «متابعة», which appears in-flow below all of that content (static
+   position, full width, covers nothing) and advances exactly one
+   question/step. Applies to every flow that auto-advanced:
+   - core lessons, quick quiz, placement test, level/unit exams and
+     the mistakes review exam (all renderEx + __edAutoNext);
+   - SRS and cumulative review (shared runSession);
+   - «دفتر أخطائي» drill (ebShow).
+   Long tasks (speaking/writing/extended) already waited for a tap;
+   their «التالي ←» button becomes the same «متابعة» for consistency.
+   Inspected and deliberately unchanged (no auto-advance after an
+   answer there): timed mock exam (all 20 questions on one page,
+   radio answers, no feedback until submit/timeout), skills training
+   lessons (manual «صحّح واحفظ تقدمي» then «الدرس التالي»), daily
+   challenge (links into those training lessons), grammar/foundation
+   quizzes and games (already a manual next button). Explicit skip
+   buttons keep advancing immediately: skipping is the student's own
+   tap, not an answered question. */
+(function(){
+  function repC(oldStr,newStr,label){
+    if(!html.includes(oldStr))throw new Error('CONTINUE-BTN anchor not found: '+label);
+    html=html.replace(oldStr,newStr);
+  }
+  /* 1) Core lessons / quick quiz / placement & level tests / review
+        exam: replace the 1.2s auto-advance (and the long-task next
+        button) with one «متابعة» button for every answered exercise. */
+  repC("     var t=ex&&ex.t;\n"+
+       "     if(PLAIN[t]){\n"+
+       "      setTimeout(function(){\n"+
+       "       if(host.isConnected&&contextSig()===sig)window.__edAutoNext();\n"+
+       "      },1200);\n"+
+       "     }else if(ex&&(ex.produce||ex.extended||ex.writing)){\n"+
+       "      /* Long tasks: feedback/correction stays readable; one next\n"+
+       "         button (not a prev/next pager) appears on completion. */\n"+
+       "      if(host.querySelector('[data-ed-next-step]'))return;\n"+
+       "      var b=document.createElement('button');\n"+
+       "      b.type='button';b.className='btn';b.setAttribute('data-ed-next-step','1');\n"+
+       "      b.style.cssText='display:block;width:100%;margin:12px 0;padding:12px';\n"+
+       "      b.textContent='التالي ←';\n"+
+       "      b.onclick=function(){if(contextSig()===sig)window.__edAutoNext();};\n"+
+       "      host.appendChild(b);\n"+
+       "      setTimeout(function(){try{b.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}},80);\n"+
+       "     }else if(t==='speak'&&res&&res.skipped){\n"+
+       "      setTimeout(function(){\n"+
+       "       if(host.isConnected&&contextSig()===sig)window.__edAutoNext();\n"+
+       "      },600);\n"+
+       "     }",
+       "     /* No auto-advance after answering (Mohammed 2026-12-27):\n"+
+       "        feedback stays until the student taps «متابعة» below it. */\n"+
+       "     if(host.querySelector('[data-ed-continue]'))return;\n"+
+       "     var b=document.createElement('button');\n"+
+       "     b.type='button';b.className='btn';b.setAttribute('data-ed-continue','1');\n"+
+       "     b.style.cssText='display:block;width:100%;margin:14px 0 6px;padding:14px;min-height:52px;font-size:calc(17px*var(--ed-font-scale,1));font-weight:700;position:static';\n"+
+       "     b.textContent='متابعة';\n"+
+       "     b.onclick=function(){if(b.disabled)return;b.disabled=true;if(contextSig()===sig)window.__edAutoNext();};\n"+
+       "     /* Some renderers append feedback/example right after cb, so\n"+
+       "        append on the next tick: the button lands below all of it\n"+
+       "        and covers nothing. */\n"+
+       "     setTimeout(function(){\n"+
+       "      if(!host.isConnected||contextSig()!==sig)return;\n"+
+       "      if(host.querySelector('[data-ed-continue]'))return;\n"+
+       "      host.appendChild(b);\n"+
+       "      try{b.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){}\n"+
+       "     },0);",
+       'core/quiz/exam continue button');
+  /* 2) SRS + cumulative review: same button below the feedback. */
+  repC("    setTimeout(function(){if(card.isConnected){i++;show();}},1200);",
+       "    fb.insertAdjacentHTML('beforeend',btn('متابعة',true));\n"+
+       "    fb.querySelector('[data-srs-btn]').onclick=function(){if(this.disabled)return;this.disabled=true;i++;show();};",
+       'srs/cumulative continue button');
+  /* 3) «دفتر أخطائي» drill: same button below the feedback. */
+  repC("  setTimeout(function(){if(fb.isConnected){s.i++;ebShow();}},1200);",
+       "  fb.insertAdjacentHTML('beforeend','<button type=\"button\" class=\"dsbtn\" id=\"edEbNext\" style=\"margin-top:12px;width:100%;min-height:52px;padding:14px;font-weight:700\">متابعة</button>');\n"+
+       "  fb.querySelector('#edEbNext').onclick=function(){if(this.disabled)return;this.disabled=true;s.i++;ebShow();};",
+       'errbook continue button');
+  /* PWA shell cache bump so installed/web copies pick up the change. */
+  try{
+    var sw=fs.readFileSync('www/sw.js','utf8');
+    fs.writeFileSync('www/sw.js',
+      sw.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v14'),'utf8');
+  }catch(e){console.warn('CONTINUE-BTN sw bump: '+(e&&e.message));}
+  console.log('CONTINUE-BTN: «متابعة» after answering, no auto-advance (core/quiz/exams/SRS/cumulative/errbook).');
+})();
+
 fs.writeFileSync(file, html, 'utf8');
 
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
