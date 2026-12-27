@@ -178,7 +178,7 @@ const overriddenSpeak = String.raw`speak=function(t,slow,quiet){
   const text=String(t||'').trim();
   if(!text)return;
   const lang=S.accent==='UK'?'en-GB':'en-US';
-  edSpeakNatural(text,sl?.65:.9,{lang:lang,quiet:quiet});
+  edSpeakNatural(text,sl?.495:.9,{lang:lang,quiet:quiet});
 };`;
 replaceRequired(/speak=function\(t,slow,quiet\)\s*\{[\s\S]*?\};/, overriddenSpeak, 'later speak reassignment');
 
@@ -192,7 +192,7 @@ const listeningPlayer = String.raw`function play(lines,slow){
     if(my!==tok||i>=lines.length)return;
     const text=String(lines[i][1]||'');const lang=S.accent==='UK'?'en-GB':'en-US';
     const voice=lines[i][2]||(lines[i][0]==='B'?'male':'female');
-    const ok=await onlineSpeakFallback(text,slow?.65:.9,{lang:lang,voice:voice,noBrowser:true,quiet:true});
+    const ok=await onlineSpeakFallback(text,slow?.495:.9,{lang:lang,voice:voice,noBrowser:true,quiet:true});
     if(!ok&&my===tok&&typeof edVoiceToast==='function')edVoiceToast();
     if(my===tok)setTimeout(()=>go(i+1),250);
   };
@@ -299,11 +299,11 @@ replaceRequired(
   + "      if(idx>=0)mark(wordBase+idx);\n"
   + "      if(a.ended&&chunkIdx===syncTimes.length-1){clearInterval(timer);clearHL();}\n"
   + "    },45);\n"
-  + "    edSpeakNatural(spoken,slow?.65:.9,{lang:S.accent==='UK'?'en-GB':'en-US'},()=>{clearInterval(timer);clearHL();edVoiceToast();});\n"
+  + "    edSpeakNatural(spoken,slow?.495:.9,{lang:S.accent==='UK'?'en-GB':'en-US'},()=>{clearInterval(timer);clearHL();edVoiceToast();});\n"
   + "    myToken=window.__edAudioToken;\n"
   + "  }else{\n"
-  + "    fallback(total/(14*(slow?.65:.9))*1000);\n"
-  + "    edSpeakNatural(spoken,slow?.65:.9,{lang:S.accent==='UK'?'en-GB':'en-US'},()=>{clearInterval(timer);clearHL();edVoiceToast();});\n"
+  + "    fallback(total/(14*(slow?.495:.9))*1000);\n"
+  + "    edSpeakNatural(spoken,slow?.495:.9,{lang:S.accent==='UK'?'en-GB':'en-US'},()=>{clearInterval(timer);clearHL();edVoiceToast();});\n"
   + "  }\n"
   + "}",
   'dialogue player natural voice only');
@@ -313,7 +313,7 @@ replaceRequired(
   /speak=function\(t,slow\)\{[\s\S]*?\};\nconst SR=/,
   "speak=function(t,slow){const sl=slow||S.slow;"
   + "const lang=S.accent==='UK'?'en-GB':'en-US';"
-  + "edSpeakNatural(String(t||''),sl?.65:.9,{lang:lang});};\nconst SR=",
+  + "edSpeakNatural(String(t||''),sl?.495:.9,{lang:lang});};\nconst SR=",
   'intermediate speak override');
 // 6b) Neutralise every remaining embedded-clip / device-voice helper so no
 // reachable path can play AUDIO/AN clips or a system voice. playClip now
@@ -321,12 +321,12 @@ replaceRequired(
 replaceRequired(
   /function playClip\(d,sl,quiet\)\{[\s\S]*?catch\(x\)\{return false;\}\}/,
   "function playClip(d,sl,quiet,text){if(text&&typeof onlineSpeakFallback==='function')"
-  + "{onlineSpeakFallback(text,sl?.65:.9,{quiet:quiet});return true;}return false;}",
+  + "{onlineSpeakFallback(text,sl?.495:.9,{quiet:quiet});return true;}return false;}",
   'embedded playClip neutralised');
 replaceRequired(
   /playClip=function\(d,sl,quiet\)\{[\s\S]*?\n\};/,
   "playClip=function(d,sl,quiet,text){if(text&&typeof onlineSpeakFallback==='function')"
-  + "{onlineSpeakFallback(text,sl?.65:.9,{quiet:quiet});return true;}return false;};",
+  + "{onlineSpeakFallback(text,sl?.495:.9,{quiet:quiet});return true;}return false;};",
   'v15 embedded playClip neutralised');
 html = html.replace(
   /function webAudioSlow\(d,rate\)\{[\s\S]*?,\(\)=>\{\}\);\}/,
@@ -356,7 +356,7 @@ html = html.replace(
 replaceRequired(
   /function sayAcc\(t,acc\)\{[\s\S]*?\n\}/,
   "function sayAcc(t,acc){const lang=acc==='UK'?'en-GB':'en-US';"
-  + "edSpeakNatural(String(t||''),S.slow?.65:.9,{lang:lang});}",
+  + "edSpeakNatural(String(t||''),S.slow?.495:.9,{lang:lang});}",
   'pronunciation sayAcc');
 // Arabic grammar explanation voice.
 replaceRequired(
@@ -372,8 +372,8 @@ html = html.replace(
   "const play=s=>{try{if(typeof window.speak==='function')window.speak(s);else if(window.speechSynthesis){window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(s);u.lang='en-US';window.speechSynthesis.speak(u);}}catch(e){}};",
   "const play=s=>{try{if(typeof window.speak==='function')window.speak(s);else if(typeof onlineSpeakFallback==='function')onlineSpeakFallback(s,.9,{lang:'en-US'});}catch(e){}};");
 html = html.replace(
-  "function say(t,slow){try{if(typeof speak==='function')speak(t,slow);else if(window.speechSynthesis){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=slow?.6:.85;speechSynthesis.speak(u);}}catch(e){}}",
-  "function say(t,slow){try{if(typeof speak==='function')speak(t,slow);else if(typeof onlineSpeakFallback==='function')onlineSpeakFallback(t,slow?.65:.9,{lang:'en-US'});}catch(e){}}");
+  "function say(t,slow){try{if(typeof speak==='function')speak(t,slow);else if(window.speechSynthesis){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=slow?.495:.9;speechSynthesis.speak(u);}}catch(e){}}",
+  "function say(t,slow){try{if(typeof speak==='function')speak(t,slow);else if(typeof onlineSpeakFallback==='function')onlineSpeakFallback(t,slow?.495:.9,{lang:'en-US'});}catch(e){}}");
 html = html.replace('</head>', '<style id="toast-zfix">#toast{z-index:100001!important}</style></head>');
 // Paint the current background from the very first frame. The legacy wood
 // background style sits in <head>, while the current theme style is millions
@@ -437,7 +437,7 @@ if (!html.includes('id="early-background"')) {
 }
 const slowOld = "function speakSlow(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=S.accent==='UK'?'en-GB':'en-US';u.rate=.6;speechSynthesis.speak(u);}catch(x){toast('الصوت غير متاح');}}";
 // Slow button: natural stored/Polly audio at the slow rate.
-const slowNew = "window.speakSlow=function speakSlow(t){try{const text=String(t||'');try{document.querySelectorAll('[data-a=\"slow\"]').forEach(b=>{const o=b.innerHTML;b.textContent='🐢 جارٍ التشغيل ببطء…';setTimeout(()=>{b.innerHTML=o;},2500);});}catch(e){}const lang=S.accent==='UK'?'en-GB':'en-US';edSpeakNatural(text,.65,{lang:lang});}catch(x){onlineSpeakFallback(t,.65);}}";
+const slowNew = "window.speakSlow=function speakSlow(t){try{const text=String(t||'');try{document.querySelectorAll('[data-a=\"slow\"]').forEach(b=>{const o=b.innerHTML;b.textContent='🐢 جارٍ التشغيل ببطء…';setTimeout(()=>{b.innerHTML=o;},2500);});}catch(e){}const lang=S.accent==='UK'?'en-GB':'en-US';edSpeakNatural(text,.495,{lang:lang});}catch(x){onlineSpeakFallback(t,.65);}}";
 if (html.includes(slowOld)) html = html.replace(slowOld, slowNew);
 else throw new Error('Could not find exact speakSlow implementation');
 // 7) Google OAuth return on Android: Google sign-in opens in the external
@@ -1560,10 +1560,7 @@ function applyNav(){
   nav.querySelectorAll('[data-tab]').forEach(function(b){
     var id=b.getAttribute('data-tab');
     if(id==='progress'){b.remove();return;}
-    var spans=b.querySelectorAll('span');
-    var sp=null;
-    spans.forEach(function(x){if(!x.hasAttribute('data-nav-icon'))sp=x;});
-    if(sp&&labels[id]&&sp.textContent!==labels[id])sp.textContent=labels[id];
+    var sp=b.querySelector('span');if(sp&&labels[id])sp.textContent=labels[id];
     var active=(mode==='home'&&id==='home')||(mode==='map'&&id==='leaderboard')||
       (!mode&&document.body.getAttribute('data-tab')===id);
     if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
@@ -1667,16 +1664,12 @@ document.addEventListener('click',function(e){
 var css=document.createElement('style');css.id='ed-redesign-css';
 css.textContent=
 '#dsNav{display:flex!important;z-index:100050!important}'+
-'@media(max-width:899px){#dsNav .nb{flex:1 1 0!important;min-width:0!important;max-width:none!important;padding:6px 2px!important;gap:2px!important}'+
-'#dsNav .nb span{font-size:12px!important;line-height:1.25!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;max-width:100%}'+
-'#dsNav .nb [data-nav-icon]{font-size:20px!important;line-height:1!important}}'+
 'body{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}'+
 '#edCurrOv,#edSrsOv,#edVsOv{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))!important}'+
 '.dsPager{margin-bottom:18px}'+
-'body.edr-home #dsTop,body.edr-home .fnd-banner,[data-edr-home] .fnd-banner,'+
+'body.edr-home #dsTop,body.edr-home #edHud,body.edr-home .fnd-banner,[data-edr-home] .fnd-banner,'+
 'body.edr-map #dsTop,body.edr-map #edHud,body.edr-map .fnd-banner,[data-edr-map] .fnd-banner{display:none!important}'+
 '#dsNav .nb[aria-current="page"]{color:#0f766e!important}'+
-'body.edr-home #edHud{display:flex!important;justify-content:flex-end;padding:10px 16px 0;margin:0 auto;max-width:760px}'+
 '.edr-page{width:100%;max-width:760px;margin-inline:auto;box-sizing:border-box;background:#fff;color:#0f172a;border-radius:24px;padding:18px 16px 28px;box-shadow:0 8px 30px rgba(15,118,110,.08)}'+
 'body.edr-home #page,body.edr-map #page{width:100%;min-width:0}'+
 '.edr-brand{display:flex;align-items:center;gap:10px}.edr-brand img{border-radius:12px}'+
@@ -2160,7 +2153,7 @@ function openLesson(l){
   body+='<div class="card" style="margin-top:10px"><h3>'+(l.section==='writing'?'النموذج':'النص')+'</h3>'+
    '<p dir="ltr" data-grammar-interactive="true" style="text-align:left;line-height:1.95">'+esc(txt)+'</p>'+
    '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="dsbtn" data-say="'+esc(txt)+'">🔊 استمع</button>'+
-   '<button type="button" class="dsbtn" data-slow="'+esc(txt)+'">🐢 ببطء</button>'+
+   '<button type="button" class="dsbtn" data-slow="'+esc(txt)+'">🐢 بطيء 0.55</button>'+
    (l.ar?'<button type="button" class="dsbtn" id="edCurrAr">الترجمة العربية</button>':'')+'</div>'+
    (l.ar?'<p id="edCurrArTxt" hidden style="line-height:1.9">'+esc(l.ar)+'</p>':'')+'</div>';
  }
@@ -2753,10 +2746,11 @@ function showBar(){
  if(!AM.bar){
   AM.bar=document.createElement('div');AM.bar.id='edAmBar';
   AM.bar.setAttribute('style','position:fixed;left:50%;transform:translateX(-50%);bottom:86px;z-index:100020;display:flex;gap:8px;background:var(--card,#fff);border:1px solid rgba(128,128,128,.35);border-radius:99px;padding:6px 8px;box-shadow:0 6px 24px rgba(0,0,0,.18)');
-  AM.bar.innerHTML='<button type="button" class="dsbtn" data-am="pause">⏸ إيقاف مؤقت</button><button type="button" class="dsbtn" data-am="restart">🔁 من البداية</button><button type="button" class="dsbtn" data-am="stop" aria-label="إيقاف">⏹</button>';
+  AM.bar.innerHTML='<button type="button" class="dsbtn" data-am="pause">⏸ إيقاف مؤقت</button><button type="button" class="dsbtn" data-am="restart">🔁 من البداية</button><button type="button" class="dsbtn" data-am="slow">🐢 بطيء 0.55</button><button type="button" class="dsbtn" data-am="stop" aria-label="إيقاف">⏹</button>';
   document.body.appendChild(AM.bar);
   AM.bar.addEventListener('click',function(ev){
    var b=ev.target.closest('[data-am]');if(!b)return;ev.stopPropagation();
+   if(b.dataset.am==='slow'){if(window.__edSlow055)window.__edSlow055.toggle();return;}
    if(b.dataset.am==='stop'){AM.stop();return;}
    if(b.dataset.am==='restart'){if(AM.passage){AM.interrupt=null;AM.word=null;AM.passage.part=0;AM.passage.offset=0;AM.passage.paused=false;playPart();}return;}
    if(AM.mode==='passage')AM.pause();else if(AM.passage&&AM.passage.paused)AM.resume();
@@ -2771,7 +2765,7 @@ function speakText(text,opts){
  try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}
  try{if(window.speechSynthesis)speechSynthesis.cancel();}catch(e){}
  AM.curText=String(text||'');AM.startedAt=Date.now();
- var rate=opts.slow?0.65:0.9,done=false;
+ var rate=(opts.slow||(typeof S!=='undefined'&&S.slow))?0.495:0.9,done=false;
  function finish(){if(done||gen!==AM.gen)return;done=true;if(opts.onDone)opts.onDone();}
  AM.timer=setTimeout(finish,estMs(AM.curText,rate)+500);
  /* Natural stored/Polly audio only: no device-voice fallback. On failure
@@ -2817,7 +2811,7 @@ AM.registerPassage=function(parts,opts){
 AM.pause=function(){
  var p=AM.passage;if(!p||AM.mode!=='passage')return;
  var elapsed=Date.now()-(p.partStartedAt||Date.now());
- var chars=Math.floor(elapsed/88*(p.slow?0.65:0.9));
+ var chars=Math.floor(elapsed/88*((p.slow||(typeof S!=='undefined'&&S.slow))?0.495:0.9));
  p.offset=Math.min(String(p.parts[p.part].text||'').length,(p.offset||0)+Math.max(0,chars));
  /* back up to a word boundary */
  var full=String(p.parts[p.part].text||'');
@@ -3322,17 +3316,12 @@ function convertNav(){
     btn.setAttribute('aria-label','المتصدرون');
     var svg=btn.querySelector('svg');
     if(svg){var sp=document.createElement('span');sp.textContent='🏆';
-      sp.setAttribute('data-nav-icon','1');
       sp.style.cssText='font-size:22px;line-height:1';svg.replaceWith(sp);}
     var label=btn.querySelector('span:last-child')||btn.querySelector('span');
     if(label)label.textContent='المتصدرون';
   }
   var lb=nav.querySelector('[data-tab="leaderboard"]');
   if(lb){var spans=lb.querySelectorAll('span');
-    /* repair builds where the label overwrote the trophy icon span */
-    if(spans.length>1&&spans[0].textContent.trim()==='المتصدرون'){
-      spans[0].textContent='🏆';spans[0].setAttribute('data-nav-icon','1');
-      spans[0].style.cssText='font-size:22px;line-height:1';}
     spans.forEach(function(s){if(s.textContent.trim()==='الدروس')s.textContent='المتصدرون';});}
 }
 document.addEventListener('click',function(e){
@@ -3648,7 +3637,7 @@ function renderProd(ex,host,prev,cb){
   '<p class="note">استمع ثم سجّل نفسك وأنت تكررها بنفس الإيقاع.</p>'+
   '<p class="en edsp-en" dir="ltr">'+esc(pr.shadow)+'</p>'+
   '<div class="edsp-row"><button type="button" class="btn ghost" data-sp="listen-shadow">🔊 استمع</button>'+
-  '<button type="button" class="btn ghost" data-sp="slow-shadow">🐢 ببطء</button>'+
+  '<button type="button" class="btn ghost" data-sp="slow-shadow">🐢 بطيء 0.55</button>'+
   '<button type="button" class="btn edsp-rec" data-sp="rec-shadow">🎙️ سجّل صوتك</button></div>'+
   '<audio data-sp="audio-shadow" controls style="width:100%;margin-top:10px" hidden></audio>'+
   '<div class="edsp-fb" data-sp="fb-shadow" role="status"></div></div>'+
@@ -4339,34 +4328,26 @@ function refreshCard(){
  var due=dueCards().length,blocks=cumBlocks();
  /* ONE cumulative-review box on home only (Mohammed 2026-12-27).
     Redesign home detection, not legacy R.view (stale after lessons). */
- var view0='';try{view0=R.view;}catch(e){}
- var onHome=(document.body.classList.contains('edr-home')||
+ var onHome=document.body.classList.contains('edr-home')||
    document.body.getAttribute('data-tab')==='home'||
-   !!document.querySelector('[data-edr-home]'))&&
-   view0!=='lesson'&&view0!=='exam'&&
-   document.body.getAttribute('data-view')!=='lesson'&&
-   document.body.getAttribute('data-view')!=='exam';
- if(!onHome){if(old)old.remove();
-  var r0=document.getElementById('edHomeMiniRow');if(r0&&!r0.children.length)r0.remove();return;}
+   !!document.querySelector('[data-edr-home]');
+ if(!onHome){if(old)old.remove();return;}
  var el=old||document.createElement('button');
  el.id='edSrsHome';el.type='button';
- el.style.cssText='flex:1 1 0;min-width:0;display:block;margin:0;padding:10px 12px;border-radius:16px;background:#e9f7f1;border:2px solid #bfe6d6;color:#14202b;cursor:pointer;text-align:right;font-family:inherit';
+ el.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:10px;width:calc(100% - 32px);margin:14px 16px;padding:14px 16px;border-radius:18px;background:#e9f7f1;border:2px solid #bfe6d6;color:#14202b;cursor:pointer;text-align:right;font-family:inherit';
  var parts=[];
  if(due)parts.push(due+' بطاقة اليوم');
  parts.push(blocks.length?blocks.length+' مراجعة متاحة':'كل المستويات · مجموعات ٥ دروس');
- el.innerHTML='<span style="display:block;font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🔁 المراجعة التراكمية</span>'+
-  '<span style="display:block;color:#33505f;font-size:12.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+parts.join(' · ')+' ←</span>';
- var row=document.getElementById('edHomeMiniRow');
- if(!row){
-  row=document.createElement('div');row.id='edHomeMiniRow';
-  row.style.cssText='display:flex;gap:10px;width:calc(100% - 32px);margin:12px 16px 4px;align-items:stretch';
-  var cardEl2=host.querySelector('.edr-card');
-  var greet2=host.querySelector('.edr-greet');
-  if(cardEl2&&cardEl2.parentNode)cardEl2.parentNode.insertBefore(row,cardEl2);
-  else if(greet2&&greet2.parentNode)greet2.parentNode.insertBefore(row,greet2.nextSibling);
-  else host.insertBefore(row,host.firstChild);
+ el.innerHTML='<span><span style="display:block;font-size:18px;font-weight:800">🔁 المراجعة التراكمية</span>'+
+  '<span style="display:block;color:#33505f;font-size:15px;margin-top:2px">'+parts.join(' · ')+'</span></span>'+
+  '<span style="background:#0a7d5c;color:#fff;border-radius:99px;padding:8px 16px;font-weight:800;white-space:nowrap">افتح ←</span>';
+ if(!old||!document.body.contains(old)){
+  var greet=host.querySelector('.edr-greet');
+  var cardEl=host.querySelector('.edr-card');
+  if(greet&&greet.parentNode)greet.parentNode.insertBefore(el,greet.nextSibling);
+  else if(cardEl&&cardEl.parentNode)cardEl.parentNode.insertBefore(el,cardEl);
+  else host.insertBefore(el,host.firstChild);
  }
- if(el.parentNode!==row)row.insertBefore(el,row.firstChild);
  el.onclick=openReviewHub;
 }
 var lastDone=-1;
@@ -5232,33 +5213,24 @@ function refreshCard(){
  var st=state();if(!st)return;
  var host=document.getElementById('page')||document.body;
  var old=document.getElementById('edPlanHome');
- var view0='';try{view0=R.view;}catch(e){}
- var onHome=(document.body.classList.contains('edr-home')||
-   document.body.getAttribute('data-tab')==='home'||
-   !!document.querySelector('[data-edr-home]'))&&
-   view0!=='lesson'&&view0!=='exam'&&
-   document.body.getAttribute('data-view')!=='lesson'&&
-   document.body.getAttribute('data-view')!=='exam';
- if(!onHome){if(old)old.remove();
-  var r0=document.getElementById('edHomeMiniRow');if(r0&&!r0.children.length)r0.remove();return;}
+ try{if(typeof R!=='undefined'&&R.view!=='index'){if(old)old.remove();return;}}catch(e){}
  var mins=Math.floor(st.minutes[today()]||0);
  var cur=currentLevel();
  var el=old||document.createElement('button');
  el.id='edPlanHome';el.type='button';
- el.style.cssText='flex:1 1 0;min-width:0;display:block;margin:0;padding:10px 12px;border-radius:16px;background:#eef4ff;border:2px solid #c9dcf5;color:#14202b;cursor:pointer;text-align:right;font-family:inherit';
- el.innerHTML='<span style="display:block;font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">📅 خطة دراستي</span>'+
-  '<span style="display:block;color:#33505f;font-size:12.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">اليوم '+mins+'/'+st.daily+' د · '+cur+' ~'+weeksLeft(cur,st.daily)+' أسبوع 🔥'+streak()+' ←</span>';
- var row=document.getElementById('edHomeMiniRow');
- if(!row){
-  row=document.createElement('div');row.id='edHomeMiniRow';
-  row.style.cssText='display:flex;gap:10px;width:calc(100% - 32px);margin:12px 16px 4px;align-items:stretch';
-  var cardEl=host.querySelector('.edr-card');
-  var greet=host.querySelector('.edr-greet');
-  if(cardEl&&cardEl.parentNode)cardEl.parentNode.insertBefore(row,cardEl);
-  else if(greet&&greet.parentNode)greet.parentNode.insertBefore(row,greet.nextSibling);
-  else host.insertBefore(row,host.firstChild);
+ el.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:10px;width:calc(100% - 32px);margin:14px 16px;padding:14px 16px;border-radius:18px;background:#eef4ff;border:2px solid #c9dcf5;color:#14202b;cursor:pointer;text-align:right;font-family:inherit';
+ el.innerHTML='<span><span style="display:block;font-size:18px;font-weight:800">📅 خطة دراستي</span>'+
+  '<span style="display:block;color:#33505f;font-size:15px;margin-top:2px">اليوم '+mins+'/'+st.daily+' دقيقة · '+cur+' باقي ~'+weeksLeft(cur,st.daily)+' أسبوع · 🔥 '+streak()+'</span></span>'+
+  '<span style="background:#2456a6;color:#fff;border-radius:99px;padding:8px 16px;font-weight:800;white-space:nowrap">افتح ←</span>';
+ if(!old){
+  var srs=document.getElementById('edSrsHome');
+  if(srs&&srs.parentNode)srs.parentNode.insertBefore(el,srs.nextSibling);
+  else{
+   var anchor=host.querySelector('h1,h2');
+   if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(el,anchor.nextSibling);
+   else host.insertBefore(el,host.firstChild);
+  }
  }
- if(el.parentNode!==row)row.appendChild(el);
  el.onclick=openPlan;
 }
 setInterval(function(){try{refreshCard();}catch(e){}},2500);
@@ -5480,7 +5452,7 @@ function createPlayer(cfg){
   fetchSeg(i).then(function(url){
    if(gen!==P.gen)return;
    var a=new Audio();a.preload='auto';
-   var __rate=(typeof S!=='undefined'&&S.slow)?(.65/.9):1;
+   var __rate=(typeof S!=='undefined'&&S.slow)?0.55:1;
    var __applyRate=function(){try{a.defaultPlaybackRate=__rate;}catch(e){}try{a.playbackRate=__rate;}catch(e){}try{a.preservesPitch=true;}catch(e){}};
    __applyRate();a.addEventListener('loadedmetadata',__applyRate);a.addEventListener('canplay',__applyRate);a.addEventListener('playing',__applyRate);
    a.src=url;__applyRate();
@@ -5613,14 +5585,9 @@ function errText(r){
  if(/login_required/.test(m)||r.status===401)return'سجّل الدخول أولاً، فمجتمع دبلوم إنجليزي للطلاب المسجلين.';
  if(/daily_limit/.test(m))return'وصلت إلى حد اليوم. عُد غداً للنشر من جديد.';
  if(/not_found/.test(m))return'هذا التسجيل لم يعد موجوداً.';
- if(/forbidden|row-level security|permission denied/i.test(m))return'ليس لديك صلاحية لهذا الإجراء. سجّل الدخول من جديد وحاول.';
- if(/empty_post/.test(m))return'اكتب رسالة أو سجّل صوتك أولاً.';
- if(/bad_path/.test(m))return'تعذّر نشر التسجيل. أعد تسجيل صوتك وحاول مجدداً.';
- if(/mime|content type|invalid.*type/i.test(m))return'صيغة التسجيل غير مدعومة على هذا الجهاز. أعد التسجيل وحاول مجدداً.';
- if(r.status===413||/too large|payload/i.test(m))return'التسجيل كبير جداً. سجّل مقطعاً أقصر وحاول مجدداً.';
+ if(/forbidden/.test(m))return'ليس لديك صلاحية لهذا الإجراء.';
  if(r.status===404)return'ميزة مجتمع دبلوم إنجليزي تُفعَّل على الخادم الآن، جرّب بعد قليل.';
- if(!r.status)return'تعذّر الاتصال بالخادم. تأكد من الإنترنت وحاول مجدداً.';
- return'تعذّر إتمام الطلب الآن ('+(m||('رمز '+r.status))+'). حاول مجدداً.';
+ return'تعذّر إتمام الطلب الآن، تأكد من اتصالك وحاول مجدداً.';
 }
 function extOf(mime){
  mime=String(mime||'');
@@ -5630,34 +5597,13 @@ function extOf(mime){
  if(/wav/.test(mime))return'wav';
  return'webm';
 }
-function normMime(mime){
- mime=String(mime||'').split(';')[0].trim().toLowerCase();
- var ok=['audio/webm','audio/mp4','audio/mpeg','audio/ogg','audio/wav','audio/x-m4a','audio/aac','audio/3gpp','audio/amr','audio/x-wav','audio/opus'];
- if(ok.indexOf(mime)>=0)return mime;
- if(/mp4|m4a|aac/.test(mime))return'audio/mp4';
- if(/ogg|opus/.test(mime))return'audio/ogg';
- if(/wav/.test(mime))return'audio/wav';
- if(/3gp/.test(mime))return'audio/3gpp';
- if(/amr/.test(mime))return'audio/amr';
- return'audio/webm';
-}
 async function uploadAudio(blob,mime){
  var u=uid();if(!u)return{ok:false,status:401,j:{message:'login_required'}};
  var name=(window.crypto&&crypto.randomUUID)?crypto.randomUUID()
    :(Date.now()+'-'+Math.random().toString(36).slice(2,10));
- var ct=normMime(mime||blob.type);
- var path=u+'/'+name+'.'+extOf(ct);
+ var path=u+'/'+name+'.'+extOf(mime||blob.type);
  var r=await api('/storage/v1/object/'+BUCKET+'/'+path,
-   {method:'POST',body:blob,contentType:ct});
- if(!r.ok&&/mime|content type|invalid.*type/i.test((r.j&&(r.j.message||r.j.error))||'')){
-  /* some Android WebViews report odd recorder mime types: retry once
-     with a bucket-accepted audio type so publish does not fail */
-  var ct2=ct==='audio/webm'?'audio/mp4':'audio/webm';
-  var path2=u+'/'+name+'.'+extOf(ct2);
-  var r2=await api('/storage/v1/object/'+BUCKET+'/'+path2,
-    {method:'POST',body:blob,contentType:ct2});
-  if(r2.ok)return{ok:true,status:r2.status,j:r2.j,path:path2};
- }
+   {method:'POST',body:blob,contentType:(mime||blob.type||'audio/webm').split(';')[0]});
  return{ok:r.ok,status:r.status,j:r.j,path:path};
 }
 async function signedUrl(path){
@@ -6327,6 +6273,81 @@ window.__edRecSheet={open:openSheet,close:closeSheet};
 })();
 </` + 'script>';
   if (!html.includes('id="english-diploma-community-plus"')) {
+    html = html.replace('</body>', block + '\n</body>');
+  }
+})();
+
+
+// ===== Slow 0.55 toggle everywhere (2026-12-27) =====
+// Mohammed: a slow button wherever audio plays, actually 0.55, not just a label.
+(function(){
+  const block = `<script id="english-diploma-slow055">
+(function(){
+'use strict';
+var RATE=0.55, on=false;
+try{on=localStorage.getItem('ed-slow055')==='1';}catch(e){}
+var tracked=new Set(), intended=new WeakMap();
+function syncState(){
+ try{if(typeof S!=='undefined')S.slow=on;}catch(e){}
+ try{localStorage.setItem('ed-slow055',on?'1':'0');}catch(e){}
+ var b=document.getElementById('edSlow055Btn');
+ if(b){b.textContent=on?'🐢 بطيء 0.55 ✓':'🐢 بطيء 0.55';b.setAttribute('aria-pressed',on?'true':'false');
+  b.style.background=on?'#4f46e5':'var(--card,#fff)';b.style.color=on?'#fff':'inherit';}
+ document.querySelectorAll('[data-am="slow"]').forEach(function(x){
+  x.textContent=on?'🐢 بطيء 0.55 ✓':'🐢 بطيء 0.55';});
+}
+function applyTo(a){
+ if(!a||a.tagName!=='AUDIO'&&!(a instanceof HTMLMediaElement))return;
+ tracked.add(a);
+ if(!intended.has(a))intended.set(a,a.playbackRate||1);
+ var target=on?RATE:(intended.get(a)||1);
+ try{a.preservesPitch=true;}catch(e){}
+ try{a.mozPreservesPitch=true;}catch(e){}
+ try{a.webkitPreservesPitch=true;}catch(e){}
+ try{a.defaultPlaybackRate=target;}catch(e){}
+ try{if(Math.abs(a.playbackRate-target)>0.001)a.playbackRate=target;}catch(e){}
+}
+function applyAll(){
+ tracked.forEach(function(a){if(a.ended)tracked.delete(a);else applyTo(a);});
+ document.querySelectorAll('audio').forEach(applyTo);
+}
+/* Wrap play() so detached TTS Audio() elements (not in DOM) are tracked too,
+   and re-apply after WebView lifecycle resets. Listeners added here run
+   after the players' own rate listeners, so 0.55 wins while slow is on. */
+if(window.HTMLMediaElement&&!HTMLMediaElement.prototype.__edSlow055){
+ var origPlay=HTMLMediaElement.prototype.play;
+ HTMLMediaElement.prototype.play=function(){
+  var a=this;tracked.add(a);
+  if(!intended.has(a)||!on)intended.set(a,a.playbackRate||1);
+  ['loadedmetadata','canplay','playing'].forEach(function(ev){
+   a.addEventListener(ev,function(){applyTo(a);},{once:true});});
+  var r=origPlay.apply(a,arguments);
+  applyTo(a);
+  if(r&&r.then)r.then(function(){applyTo(a);}).catch(function(){});
+  setTimeout(function(){applyTo(a);},60);
+  return r;
+ };
+ HTMLMediaElement.prototype.__edSlow055=true;
+}
+function ensureBtn(){
+ if(!document.body||document.getElementById('edSlow055Btn'))return;
+ var b=document.createElement('button');
+ b.id='edSlow055Btn';b.type='button';b.className='dsbtn';
+ b.setAttribute('style','position:fixed;left:10px;bottom:150px;z-index:100030;border-radius:99px;padding:8px 12px;font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.20);border:1px solid rgba(128,128,128,.4)');
+ b.onclick=function(ev){ev.stopPropagation();toggle();};
+ document.body.appendChild(b);syncState();
+}
+function toggle(){on=!on;syncState();applyAll();return on;}
+window.__edSlow055={toggle:toggle,applyAll:applyAll,
+ get on(){return on;},rate:RATE,
+ set:function(v){on=!!v;syncState();applyAll();}};
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ensureBtn);
+else ensureBtn();
+setInterval(function(){ensureBtn();if(on)applyAll();},1500);
+syncState();
+})();
+</` + 'script>';
+  if (!html.includes('id="english-diploma-slow055"')) {
     html = html.replace('</body>', block + '\n</body>');
   }
 })();
