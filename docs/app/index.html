@@ -8160,7 +8160,7 @@ function conv(page){
   opts.forEach(([o,i])=>{const b=h('button',{type:'button',class:'btn',dir:'ltr',style:'display:block;width:100%;margin:4px 0;text-align:start'},o[0]);
     b.onclick=()=>{if(cs.pick!=null)return;cs.pick=i;const ok=i===0;if(ok)cs.ok++;b.textContent=(ok?'✓ ':'✗ ')+o[0];
       fb.append(h('p',{},ok?'رد مناسب!':'ليس الأنسب. '+o[1]),ok?null:h('p',{},'الأنسب: ',h('span',{class:'en',dir:'ltr'},t[1][0][0])),
-        h('button',{type:'button',class:'btn',onclick:()=>{cs.hist.push([t[0],t[1][0][0]]);cs.i++;cs.pick=null;render();}},cs.i+1>=T.length?'إنهاء':'التالي'));
+        h('button',{type:'button',class:'btn',onclick:()=>{cs.hist.push([t[0],t[1][0][0]]);cs.i++;cs.pick=null;render();}},'متابعة'));
       speak(t[1][0][0]);};
     page.append(b);});
   page.append(fb);
@@ -8791,7 +8791,7 @@ function renderQuiz(box){
   const finish=(ok)=>{
     Q.ans=true;if(ok)Q.score++;else Q.wrong.push(q.key||(Q.id+':'+Q.i));
     fbHost.append(h('div',{class:'fbx '+(ok?'good':'bad')},h('b',{},ok?'✓ إجابة صحيحة':'✗ إجابة غير صحيحة'),h('div',{},q.why)));
-    fbHost.append(h('button',{type:'button',class:'btn',onclick:()=>{Q.i++;Q.ans=null;Q.sel=[];render();window.scrollTo(0,0);}},Q.i+1>=Q.qs.length?'عرض النتيجة':'التالي'));
+    fbHost.append(h('button',{type:'button',class:'btn',onclick:()=>{Q.i++;Q.ans=null;Q.sel=[];render();window.scrollTo(0,0);}},'متابعة'));
   };
   if(q.t==='choice'){
     const wrap=h('div',{class:'chs'});
@@ -9285,8 +9285,8 @@ function qz(box,tr){
     if(i>=items.length){const p=Math.round(sc/items.length*100);const old=S.spec.q[k]||0;S.spec.q[k]=Math.max(old,p);save();
       box.append(h('div',{class:'card'},h('h3',{},`نتيجتك: ${p}%`),h('p',{},p>=PASS?'✅ اجتزت الاختبار (الحد 80%).':'لم تبلغ 80% بعد. راجع الأقسام ثم أعد المحاولة.'),h('p',{class:'note'},'أفضل نتيجة محفوظة: '+S.spec.q[k]+'%')),h('button',{type:'button',class:'btn',onclick:()=>{i=0;sc=0;draw();}},'إعادة الاختبار'));return;}
     const q=items[i];const c=h('div',{class:'card'},h('div',{class:'note'},`سؤال ${i+1} من ${items.length}`),h('b',{},q.k==='o'?q.q:en(q.q)));
-    const fin=(ok,why)=>{if(ok)sc++;c.append(h('div',{class:'fb'},(ok?'✅ صحيح. ':'❌ غير صحيح. ')+why),h('button',{type:'button',class:'btn',onclick:next},i+1>=items.length?'النتيجة':'التالي'));};
-    if(q.k==='m'){const hh=h('div',{});mcq(hh,q.o,q.a,q.w,ok=>{if(ok)sc++;hh.append(h('button',{type:'button',class:'btn',onclick:next},i+1>=items.length?'النتيجة':'التالي'));});c.append(hh);}
+    const fin=(ok,why)=>{if(ok)sc++;c.append(h('div',{class:'fb'},(ok?'✅ صحيح. ':'❌ غير صحيح. ')+why),h('button',{type:'button',class:'btn',onclick:next},'متابعة'));};
+    if(q.k==='m'){const hh=h('div',{});mcq(hh,q.o,q.a,q.w,ok=>{if(ok)sc++;hh.append(h('button',{type:'button',class:'btn',onclick:next},'متابعة'));});c.append(hh);}
     else if(q.k==='t'){const inp=h('input',{class:'in',type:'text',autocomplete:'off',autocapitalize:'off',spellcheck:'false'});const b=h('button',{type:'button',class:'btn',onclick:()=>{inp.disabled=true;b.hidden=true;const ok=q.a.some(x=>norm(x)===norm(inp.value));fin(ok,ok?q.w:`الإجابة: ${q.a[0]}. ${q.w}`);}},'تحقق');c.append(inp,b);}
     else{const pool=[...q.a].sort(()=>Math.random()-.5);const pick=[];const out=h('div',{class:'card',dir:'ltr',style:'min-height:44px'});const bank=h('div',{dir:'ltr'});
       const draw2=()=>{out.textContent=pick.join(' ');};
@@ -9333,7 +9333,7 @@ function renderPath(box,tr){
       const start=h('button',{type:'button',class:'btn',onclick:()=>{let n=0,score=0;qbox.textContent='';
         const draw=()=>{qbox.textContent='';if(n>=L[10].length){const pct=Math.round(score/L[10].length*100);state.scores=state.scores||{};state.scores[i]=pct;if(pct>=75)state.done[i]=true;S.spec.path[tr.id]=state;save();qbox.append(h('div',{class:'card'},h('b',{},'النتيجة: '+pct+'%'),h('p',{},pct>=75?'أحسنت! تم اجتياز الدرس وفتح الدرس التالي.':'لم تصل إلى 75%. راجع الدرس وحاول مرة أخرى.')));return;}
           const q=L[10][n],c=h('div',{class:'card'},h('p',{},'سؤال '+(n+1)+' من '+L[10].length),h('b',{},q[0]));
-          q[1].forEach((o,j)=>c.append(h('button',{type:'button',class:'opt',onclick:()=>{c.querySelectorAll('button').forEach(b=>b.disabled=true);const ok=j===q[2];if(ok)score++;c.append(h('p',{class:'fb'},(ok?'✓ صحيح. ':'✗ غير صحيح. ')+q[3]));c.append(h('button',{type:'button',class:'btn',onclick:()=>{n++;draw();}},'التالي'));}},o)));
+          q[1].forEach((o,j)=>c.append(h('button',{type:'button',class:'opt',onclick:()=>{c.querySelectorAll('button').forEach(b=>b.disabled=true);const ok=j===q[2];if(ok)score++;c.append(h('p',{class:'fb'},(ok?'✓ صحيح. ':'✗ غير صحيح. ')+q[3]));c.append(h('button',{type:'button',class:'btn',onclick:()=>{n++;draw();}},'متابعة'));}},o)));
           qbox.append(c);};draw();}},'ابدأ الاختبار');qbox.append(start);
     }
     box.append(card);
@@ -9617,7 +9617,7 @@ function quizView(page){
   if(q.i>=n){summary(page);return;}
   const it=q.items[q.i],w=it.w,box=h('div',{class:'vb-q'});page.append(box);
   const feedback=(ok,extra)=>{const f=h('div',{class:'vb-fb '+(ok?'good':'bad'),role:'status'},ok?'✓ إجابة صحيحة':'✗ ليست الإجابة الصحيحة');if(extra)f.append(extra);return f;};
-  const nextBtn=()=>h('button',{type:'button',class:'btn',style:'width:100%;margin-top:10px',onclick:nextItem},q.i+1<n?'التالي':'عرض النتيجة');
+  const nextBtn=()=>h('button',{type:'button',class:'btn',style:'width:100%;margin-top:10px',onclick:nextItem},'متابعة');
   const wordLine=()=>h('div',{class:'vb-big en',dir:'ltr'},w.w);
   const ipaLine=()=>w.ipa?h('div',{class:'vb-ipa en',dir:'ltr'},'/'+w.ipa+'/'):null;
   if(q.mode==='flash'){
@@ -14602,7 +14602,7 @@ function viewPractice(host){
     b.addEventListener('click',()=>{g.querySelectorAll('button').forEach(x=>x.disabled=true);const ok=o===t;if(ok)good++;b.classList.add(ok?'ok':'bad');
      if(!ok)g.querySelectorAll('button').forEach(x=>{if(x.textContent===(lowerMode?LET[t].lo:LET[t].c))x.classList.add('ok');});
      m.textContent=ok?PRAISE[rnd(PRAISE.length)]:'الإجابة الصحيحة: '+(lowerMode?LET[t].lo:LET[t].c)+' — اسم هذا الحرف يُنطق «'+LET[t].nm+'».';m.className='fl-msg '+(ok?'okc':'badc');
-     m.append(h('div',{},h('button',{type:'button',class:'btn',onclick:()=>{n++;round();}},n+1>=order.length?'إنهاء':'التالي ←')));});
+     m.append(h('div',{},h('button',{type:'button',class:'btn',onclick:()=>{n++;round();}},'متابعة')));});
     g.append(b);});
    hostE.append(g,m);
   }
@@ -14742,7 +14742,7 @@ function runQuiz(host){
     h('b',{},good?PRAISE[rnd(PRAISE.length)]:'ليست صحيحة.'),
     good?null:h('div',{class:'fl-ans'},'الإجابة الصحيحة: ',h('span',{class:/^[A-Za-z]/.test(String(correct))?'en':''},correct)),
     h('div',{class:'fl-why'},why||'')),
-    h('button',{type:'button',class:'btn fl-next',onclick:()=>{i++;if(i>=n)result();else show();}},i+1>=n?'عرض النتيجة':'السؤال التالي ←'));
+    h('button',{type:'button',class:'btn fl-next',onclick:()=>{i++;if(i>=n)result();else show();}},'متابعة'));
    try{fbh.scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){}
   });
  }
@@ -15024,7 +15024,7 @@ function viewPractice(host){
     b.addEventListener('click',()=>{g.querySelectorAll('button').forEach(x=>x.disabled=true);const ok=o===t;if(ok)good++;b.classList.add(ok?'ok':'bad');
      if(!ok)g.querySelectorAll('button').forEach(x=>{if(x.textContent===String(t))x.classList.add('ok');});
      msg.textContent=ok?PRAISE[rnd(PRAISE.length)]:'الإجابة الصحيحة: '+t+' — يُكتب بالإنجليزية '+nm(t)+' وينطق «'+pr(t)+'».';msg.className='fl-msg '+(ok?'okc':'badc');
-     msg.append(h('div',{},h('button',{type:'button',class:'btn',onclick:()=>{n++;round();}},n+1>=order.length?'إنهاء':'التالي ←')));});
+     msg.append(h('div',{},h('button',{type:'button',class:'btn',onclick:()=>{n++;round();}},'متابعة')));});
     g.append(b);});
    hostE.append(g,msg);
   })();
@@ -15091,7 +15091,7 @@ function runQuiz(host){
    res.push({q:Q[i],good,correct:cd});
    fbh.append(h('div',{class:'fl-fb '+(good?'ok':'bad'),role:'status'},h('b',{},good?PRAISE[rnd(PRAISE.length)]:'ليست صحيحة.'),
     good||!cd?null:h('div',{class:'fl-ans'},'الإجابة الصحيحة: ',h('span',{class:isLtr(cd)?'en':''},cd)),h('div',{class:'fl-why'},why||'')),
-    h('button',{type:'button',class:'btn fl-next',onclick:()=>{i++;if(i>=n)result();else show();}},i+1>=n?'عرض النتيجة':'السؤال التالي ←'));
+    h('button',{type:'button',class:'btn fl-next',onclick:()=>{i++;if(i>=n)result();else show();}},'متابعة'));
    try{fbh.scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){}
   });
  }
@@ -15244,7 +15244,7 @@ function runQ(host,Q){
   const cb=(good,correct,why)=>{
    if(good)ok++;res.push({q,good,correct});
    fbh.append(h('div',{class:'fl-fb '+(good?'ok':'bad'),role:'status'},h('b',{},good?PRAISE[rnd(PRAISE.length)]:'ليست صحيحة.'),good?null:h('div',{class:'fl-ans'},'الإجابة الصحيحة: ',h('span',{class:/^[A-Za-z0-9]/.test(String(correct))?'en':''},correct)),h('div',{class:'fl-why'},why||'')),
-    h('button',{type:'button',class:'btn fl-next',onclick:()=>{i++;if(i>=n)finish(host,ok,n,res);else show();}},i+1>=n?'عرض النتيجة':'السؤال التالي ←'));
+    h('button',{type:'button',class:'btn fl-next',onclick:()=>{i++;if(i>=n)finish(host,ok,n,res);else show();}},'متابعة'));
    try{fbh.scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){}
   };
   if(q.kind==='drag')dragQ(q,card,cb);else renderQ(q,card,cb);
@@ -17119,7 +17119,7 @@ function openLesson(l){
   persist();
   el.querySelector('#edCurrScore').innerHTML='<b>نتيجتك: '+correct+' من '+l.q.length+' ('+score+'٪)</b> '+
    (score>=70?'أحسنت ✅ أكملت الدرس.':'راجع الشرح وحاول مجدداً.')+
-   ' <button type="button" class="dsbtn" id="edCurrReview">🔍 راجع أخطائي</button> <button type="button" class="dsbtn" id="edCurrNext">الدرس التالي</button>';
+   ' <button type="button" class="dsbtn" id="edCurrReview">🔍 راجع أخطائي</button> <button type="button" class="dsbtn" id="edCurrNext">متابعة</button>';
   var rv=el.querySelector('#edCurrReview');
   if(rv)rv.onclick=function(){var w=el.querySelector('label.ed-q-wrong');if(w){w.scrollIntoView({behavior:'smooth',block:'center'});w.style.outline='2px solid #dc2626';setTimeout(function(){w.style.outline='';},2500);}else{var sc=el.querySelector('#edCurrScore');if(sc)sc.scrollIntoView({behavior:'smooth',block:'center'});}};
   if(firstPass){try{if(typeof addXP==='function')addXP(10);}catch(e){}}
@@ -19600,7 +19600,28 @@ function renderExt(ex,host,prev,cb){
    var why=host.querySelector('#ext-why-'+qi);
    why.style.display='block';
    why.innerHTML=(ok?'✅ صحيح. ':'❌ الإجابة الصحيحة مظللة بالأخضر. ')+esc(q[3]||'');
-   if(Object.keys(answered).length>=p.q.length)finish();
+   if(Object.keys(answered).length>=p.q.length){finish();return;}
+   /* «متابعة» below this question's feedback (Mohammed 2026-12-28):
+      in-flow, full width, covers nothing; one tap goes to exactly
+      the next unanswered question. No auto-advance. */
+   if(!why.parentNode.querySelector('[data-ed-ext-continue]')){
+    var cb2=document.createElement('button');
+    cb2.type='button';cb2.className='btn';cb2.setAttribute('data-ed-ext-continue',String(qi));
+    cb2.style.cssText='display:block;width:100%;margin:14px 0 6px;padding:14px;min-height:52px;font-size:calc(17px*var(--ed-font-scale,1));font-weight:700;position:static';
+    cb2.textContent='متابعة';
+    cb2.onclick=function(){
+     for(var k=0;k<p.q.length;k++){
+      if(answered[k]==null){
+       var nb=host.querySelector('[data-q="'+k+'"]');
+       var target=nb?nb.parentNode:null;
+       if(target)try{target.scrollIntoView({behavior:'smooth',block:'start'});}catch(e){}
+       return;
+      }
+     }
+    };
+    why.parentNode.appendChild(cb2);
+    setTimeout(function(){try{cb2.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){}},60);
+   }
   };
  });
  var skip=host.querySelector('#ext-skip');
@@ -23391,6 +23412,147 @@ label:has(>input[type="checkbox"]){min-height:44px}
  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",run);else run();
  try{new MutationObserver(sched).observe(document.body,{childList:true,subtree:true});}catch(_){}
  document.addEventListener("langchange",sched);
+})();
+</script>
+<script id="english-diploma-continue-all">
+(function(){
+'use strict';
+if(window.__edContinueAll)return;window.__edContinueAll=true;
+var BTN_CSS="display:block;width:100%;margin:14px 0 6px;padding:14px;min-height:52px;font-size:calc(17px*var(--ed-font-scale,1));font-weight:700;position:static";
+function makeBtn(onTap){
+ var b=document.createElement("button");
+ b.type="button";b.className="btn edContBtn";b.setAttribute("data-ed-continue-all","1");
+ b.style.cssText=BTN_CSS;b.textContent="متابعة";
+ b.onclick=function(){onTap();};return b;
+}
+function scrollToEl(el){if(el)try{el.scrollIntoView({behavior:"smooth",block:"start"});}catch(e){}}
+function hasBtn(el){return !!(el&&el.querySelector("[data-ed-continue-all]"));}
+/* Submit-all radio quizzes: skills curriculum (cq), independent
+   skills tests (skillq), timed mock exam (mq). Selecting an answer
+   reveals «متابعة» below that question; one tap scrolls to exactly
+   the next question, or to the submit control after the last one.
+   Correctness is never revealed here (mock integrity preserved). */
+function scanRadios(){
+ var groups={},order=[];
+ document.querySelectorAll("input[type=radio]").forEach(function(r){
+  if(!/^(cq|skillq|mq)\d+$/.test(r.name))return;
+  if(!groups[r.name]){groups[r.name]=[];order.push(r.name);}
+  groups[r.name].push(r);
+ });
+ order.forEach(function(name,gi){
+  var radios=groups[name];
+  var label=radios[0].closest("label");
+  var block=label?label.parentNode:null;
+  if(!block||hasBtn(block))return;
+  var btn=makeBtn(function(){
+   var nextName=order[gi+1];
+   if(nextName&&groups[nextName]&&groups[nextName][0]){
+    var nl=groups[nextName][0].closest("label");
+    scrollToEl(nl?nl.parentNode:groups[nextName][0]);return;
+   }
+   scrollToEl(document.querySelector("#edCurrSubmit,[data-skill-action=mark],#edMockSubmit"));
+  });
+  btn.style.display="none";block.appendChild(btn);
+  var show=function(){btn.style.display="block";};
+  radios.forEach(function(r){r.addEventListener("change",show);if(r.checked)show();});
+ });
+}
+/* Feedback cards that had no continue: grammar quiz, specialisation
+   reading/listening, old reading/listening/grammar sections. */
+function scanCards(){
+ document.querySelectorAll(".grx-qcard").forEach(function(card){
+  var fb=card.querySelector(".grx-feedback");
+  if(!fb||hasBtn(card))return;
+  if(card.textContent.indexOf("ترجمتي صحيحة")>=0)return; /* self-grade pending */
+  card.appendChild(makeBtn(function(){
+   var cards=Array.prototype.slice.call(document.querySelectorAll(".grx-qcard"));
+   var idx=cards.indexOf(card);
+   for(var k=idx+1;k<cards.length;k++){if(!cards[k].querySelector(".grx-feedback")){scrollToEl(cards[k]);return;}}
+   scrollToEl(document.querySelector(".grx-result")||cards[cards.length-1]);
+  }));
+ });
+ document.querySelectorAll(".card").forEach(function(card){
+  var fb=card.querySelector(":scope > .fb");
+  if(!fb||hasBtn(card))return;
+  var opts=card.querySelectorAll(".opt");
+  if(!opts.length)return;
+  var anyEnabled=false;opts.forEach(function(o){if(!o.disabled)anyEnabled=true;});
+  if(anyEnabled)return; /* not answered yet */
+  if(card.querySelector("button.btn")){
+   var hasNext=false;
+   card.querySelectorAll("button.btn").forEach(function(x){if(x.textContent.trim()==="متابعة")hasNext=true;});
+   if(hasNext)return; /* quiz runner already added its own */
+  }
+  card.appendChild(makeBtn(function(){
+   var cards=Array.prototype.slice.call(document.querySelectorAll(".card"));
+   var idx=cards.indexOf(card);
+   for(var k=idx+1;k<cards.length;k++){
+    var o=cards[k].querySelector(".opt:not([disabled])");
+    if(o){scrollToEl(cards[k]);return;}
+   }
+   scrollToEl(card);
+  }));
+ });
+ document.querySelectorAll(".wp-r,.prow").forEach(function(box){
+  if(hasBtn(box))return;
+  var marked=false;
+  box.querySelectorAll("button").forEach(function(b){
+   var t=(b.textContent||"").trim();
+   if(t.indexOf("✓")===0||t.indexOf("✗")===0)marked=true;
+  });
+  var fb=box.querySelector(":scope > .fb");
+  if(!marked&&!fb)return;
+  if(!box.querySelector("button"))return;
+  box.appendChild(makeBtn(function(){
+   var boxes=Array.prototype.slice.call(document.querySelectorAll(".wp-r,.prow"));
+   var idx=boxes.indexOf(box);
+   for(var k=idx+1;k<boxes.length;k++){
+    var nb=boxes[k];
+    if(nb.querySelector("button")&&!nb.querySelector(":scope > .fb")&&!hasBtn(nb)){scrollToEl(nb);return;}
+   }
+   scrollToEl(box);
+  }));
+ });
+}
+/* Result feedback: CEFR assessment and independent skills tests. */
+function scanResults(){
+ var cefr=document.getElementById("cefrOut");
+ if(cefr&&cefr.querySelector("div")&&!hasBtn(cefr)){
+  cefr.appendChild(makeBtn(function(){
+   var ov=document.getElementById("edCefrOv");if(ov)ov.remove();
+  }));
+ }
+ var skill=document.getElementById("skillFeedback");
+ if(skill&&skill.querySelector(".conv-answer")&&!hasBtn(skill)){
+  skill.appendChild(makeBtn(function(){
+   var back=document.querySelector("[data-skill-action=back]");
+   if(back)back.click();else window.scrollTo(0,0);
+  }));
+ }
+ /* Speaking production: «متابعة» below each part feedback. */
+ document.querySelectorAll("[data-sp=fb-shadow],[data-sp=fb-answer]").forEach(function(fb){
+  if(!fb.textContent.trim()||hasBtn(fb.parentNode))return;
+  var btn=makeBtn(function(){
+   var cards=Array.prototype.slice.call(document.querySelectorAll(".edsp-card"));
+   var mine=fb.closest(".edsp-card");var idx=cards.indexOf(mine);
+   if(idx>=0&&cards[idx+1]){scrollToEl(cards[idx+1]);return;}
+   scrollToEl(document.querySelector("[data-ed-continue]"));
+  });
+  fb.parentNode.appendChild(btn);
+ });
+}
+var scheduled=false;
+function scan(){
+ scheduled=false;
+ try{scanRadios();}catch(e){}
+ try{scanCards();}catch(e){}
+ try{scanResults();}catch(e){}
+}
+function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(scan);}
+try{new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true});}catch(e){}
+document.addEventListener("change",schedule,true);
+document.addEventListener("click",function(){setTimeout(schedule,60);},true);
+schedule();
 })();
 </script>
 </body></html>
