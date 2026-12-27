@@ -81,7 +81,10 @@ returns jsonb language sql security definer set search_path=public,auth as $$
       coalesce(b.warnings,0) as warnings
     from auth.users u
     left join public.ed_profiles p on p.user_id=u.id
-    left join public.subscriptions s on s.user_id=u.id
+    left join lateral (
+      select plan,current_period_end from public.subscriptions
+      where user_id=u.id order by current_period_end desc nulls last limit 1
+    ) s on true
     left join public.ed_user_bans b on b.user_id=u.id
     where (not coalesce(p_pro_only,false))
        or (s.plan='pro' and s.current_period_end>now())
@@ -129,7 +132,7 @@ end $$;
 create or replace function public.ed_ban_status(p_user uuid)
 returns jsonb language sql security definer set search_path=public as $$
   select coalesce(
-    (select jsonb_build_object('banned',banned_until>now(),'banned_until',banned_until,
+    (select jsonb_build_object('banned',coalesce(banned_until>now(),false),'banned_until',banned_until,
                                'warnings',warnings)
      from public.ed_user_bans where user_id=p_user),
     jsonb_build_object('banned',false,'warnings',0));
@@ -172,26 +175,64 @@ begin
 end $$;
 
 -- Permanent deletion, step 2: erase the student's rows everywhere.
+-- Live schema: every owner column is uuid (auth.users.id); a few legacy
+-- tables may carry the same id as text, so match both exactly. NOTE:
+-- public.profiles is keyed by user_id uuid, it has NO id column.
 create or replace function public.ed_admin_delete_user_data(p_user uuid)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare r record; n int:=0;
 begin
   for r in
-    select table_name,column_name from information_schema.columns
+    select table_name,column_name,data_type from information_schema.columns
     where table_schema='public'
       and column_name in ('user_id','inviter_id','invitee_id','reporter_id','actor_id')
-      and data_type='uuid'
+      and data_type in ('uuid','text')
+    order by table_name,column_name
   loop
-    execute format('delete from public.%I where %I=$1',r.table_name,r.column_name)
-      using p_user;
+    if r.data_type='uuid' then
+      execute format('delete from public.%I where %I=$1',r.table_name,r.column_name)
+        using p_user;
+    else
+      execute format('delete from public.%I where %I=$1',r.table_name,r.column_name)
+        using p_user::text;
+    end if;
     n:=n+1;
   end loop;
-  if to_regclass('public.profiles') is not null then
+  -- profiles variant keyed by id uuid (only if that column really exists)
+  if exists(select 1 from information_schema.columns
+            where table_schema='public' and table_name='profiles'
+              and column_name='id' and data_type='uuid') then
     delete from public.profiles where id=p_user;
   end if;
   delete from public.ed_user_bans where user_id=p_user;
   return jsonb_build_object('ok',true,'tables_cleaned',n);
 end $$;
+
+-- Every RPC the support function calls, defined here too so running
+-- this one migration leaves the admin panel fully working.
+create or replace function public.ed_admin_users_count()
+returns bigint language sql security definer set search_path=public,auth as $$
+  select count(*) from auth.users;
+$$;
+create or replace function public.ed_admin_referrals(p_status text)
+returns jsonb language sql security definer set search_path=public,auth as $$
+  select coalesce(jsonb_agg(row_to_json(x) order by x.created_at desc),'[]'::jsonb)
+  from (
+    select coalesce(nullif(ip.display_name,''),iu.email) as inviter_name, iu.email as inviter_email,
+           coalesce(nullif(ep.display_name,''),eu.email) as invitee_name, eu.email as invitee_email,
+           r.status, r.reject_reason, r.created_at, r.rewarded_at
+    from public.referrals r
+    join auth.users iu on iu.id=r.inviter_id
+    join auth.users eu on eu.id=r.invitee_id
+    left join public.ed_profiles ip on ip.user_id=r.inviter_id
+    left join public.ed_profiles ep on ep.user_id=r.invitee_id
+    where r.status=p_status
+  ) x;
+$$;
+revoke all on function public.ed_admin_users_count() from public,anon,authenticated;
+revoke all on function public.ed_admin_referrals(text) from public,anon,authenticated;
+grant execute on function public.ed_admin_users_count() to service_role;
+grant execute on function public.ed_admin_referrals(text) to service_role;
 
 revoke all on function public.ed_admin_resolve_user(text) from public,anon,authenticated;
 revoke all on function public.ed_admin_record_ban(uuid,text,int,text) from public,anon,authenticated;
