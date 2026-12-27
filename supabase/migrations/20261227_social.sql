@@ -58,7 +58,7 @@ update public.ed_profiles set
 delete from public.ed_profiles a using public.ed_profiles b
  where a.user_id is not null and a.user_id=b.user_id and a.ctid>b.ctid;
 -- Same for pre-existing duplicate usernames (case-insensitive): keep
--- the first, clear the rest; ed_ensure_profile regenerates a unique
+-- the first, clear the rest; ed_ensure_social_profile regenerates a unique
 -- username for cleared rows on next use.
 update public.ed_profiles a set username=null
  where a.username is not null and exists(
@@ -151,7 +151,7 @@ alter table public.ed_voice_notifications
 
 -- Live ed_profiles carries extra columns from an earlier divergent
 -- social version (xp/level/streak/created_at/hide_stats). If any is
--- NOT NULL without a default, ed_ensure_profile's insert fails and
+-- NOT NULL without a default, ed_ensure_social_profile's insert fails and
 -- search dies with it, so give each a default and backfill nulls.
 do $$
 declare c text; d text;
@@ -171,14 +171,13 @@ end $$;
 
 -- ---------- helpers ----------
 -- Live already has a divergent social version whose helper signatures
--- differ (ed_ensure_profile(p_user), ed_social_card(p_user) one-arg,
+-- differ (ed_ensure_social_profile(p_uid), ed_social_card(p_user) one-arg,
 -- ed_search_users(p_query), ed_friend_request(p_target)...).
 -- CREATE OR REPLACE cannot rename an input parameter, so replacing
--- ed_ensure_profile(p_user) with (p_uid) aborted this whole migration
+-- the social helper signature aborted this whole migration
 -- live and canonical search was never created. Drop the social-owned
 -- helpers first (cascade only removes the storage policy, triggers
 -- and divergent functions, all recreated below).
-drop function if exists public.ed_ensure_profile(uuid) cascade;
 drop function if exists public.ed_social_card(uuid) cascade;
 drop function if exists public.ed_social_card(uuid,uuid) cascade;
 drop function if exists public.ed_are_friends(uuid,uuid) cascade;
@@ -233,7 +232,7 @@ returns text language sql stable security definer set search_path=public as $$
 $$;
 
 -- Ensure a profile row (with a generated unique username) exists.
-create or replace function public.ed_ensure_profile(p_uid uuid)
+create or replace function public.ed_ensure_social_profile(p_uid uuid)
 returns void language plpgsql security definer set search_path=public as $$
 declare base text; cand text; n int:=0;
 begin
@@ -288,7 +287,7 @@ declare uid uuid:=auth.uid(); q text:=trim(coalesce(p_q,''));
 begin
   if uid is null then raise exception 'login_required'; end if;
   if char_length(q)<2 then return '[]'::jsonb; end if;
-  perform public.ed_ensure_profile(uid);
+  perform public.ed_ensure_social_profile(uid);
   -- Return the same card shape the UI renders for friends/search
   -- (userRow): card + level + last_active_at (hidden when the student
   -- hid their stats), matching ed_friends_list exactly.
@@ -327,8 +326,8 @@ begin
   target:=coalesce(p_user,uid);
   if not exists(select 1 from auth.users where id=target) then
     raise exception 'not_found'; end if;
-  perform public.ed_ensure_profile(uid);
-  perform public.ed_ensure_profile(target);
+  perform public.ed_ensure_social_profile(uid);
+  perform public.ed_ensure_social_profile(target);
   select * into prof from public.ed_profiles where user_id=target;
   is_friend:=public.ed_are_friends(target,uid);
   can_see:=target=uid or is_friend or public.ed_is_admin()
@@ -410,7 +409,7 @@ returns jsonb language plpgsql security definer set search_path=public as $$
 declare uid uuid:=auth.uid(); un text;
 begin
   if uid is null then raise exception 'login_required'; end if;
-  perform public.ed_ensure_profile(uid);
+  perform public.ed_ensure_social_profile(uid);
   if p_username is not null then
     un:=lower(trim(p_username));
     if un !~ '^[a-z0-9_]{3,24}$' then
@@ -629,7 +628,7 @@ begin
   select count(*) into today_count from public.ed_voice_posts
     where user_id=uid and created_at>now()-interval '24 hours';
   if today_count>=10 then raise exception 'daily_limit'; end if;
-  perform public.ed_ensure_profile(uid);
+  perform public.ed_ensure_social_profile(uid);
   aud:=case when p_audience='friends' then 'friends'
             when p_audience='public' then 'public'
             else coalesce((select recordings_visibility
@@ -884,7 +883,8 @@ revoke all on function public.ed_can_view_post(uuid,uuid) from public,anon;
 -- storage RLS policy evaluates this as the signed-in user
 grant execute on function public.ed_can_view_post(uuid,uuid) to authenticated;
 revoke all on function public.ed_social_avatar(uuid) from public,anon,authenticated;
-revoke all on function public.ed_ensure_profile(uuid) from public,anon,authenticated;
+revoke all on function public.ed_ensure_social_profile(uuid) from public,anon,authenticated;
+grant execute on function public.ed_ensure_social_profile(uuid) to service_role;
 revoke all on function public.ed_social_card(uuid,uuid) from public,anon,authenticated;
 revoke all on function public.ed_social_search(text) from public,anon;
 revoke all on function public.ed_social_profile(uuid) from public,anon;

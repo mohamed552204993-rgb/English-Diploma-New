@@ -124,6 +124,15 @@ Deno.serve(async (req: Request) => {
 
   if (action === "claim") {
     if (!inviteCode) return json({ ok: false, status: "rejected", reason: "code_not_found" });
+    // Device anti-abuse is mandatory (server RPC enforces it too);
+    // the app always sends a stable install hash.
+    if (!deviceHash || deviceHash.length < 16) {
+      return json({ ok: false, status: "rejected", reason: "device_required" });
+    }
+    const banR = await rpc("ed_ban_status", { p_user: uid }).catch(() => null);
+    if (banR?.ok && (banR.j as { banned?: unknown })?.banned === true) {
+      return json({ ok: false, status: "rejected", reason: "account_banned" }, 403);
+    }
     // Specific reason instead of a generic failure when this account already
     // received its welcome week (auto-claimed from the invite link, claimed
     // manually before, or is Pro from a referral).

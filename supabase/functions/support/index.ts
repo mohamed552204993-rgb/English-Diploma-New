@@ -37,6 +37,27 @@ async function resolveTarget(email:string){
   if(!r||!r.user_id) return null;
   return r;
 }
+// Admin actions target by user_id (never an email parsed from card
+// text); the email is resolved server-side from auth.users and is
+// only used for the typed confirmation + audit log.
+async function resolveTargetById(userId:string){
+  const r=await db("rpc/ed_admin_resolve_user_by_id",{method:"POST",
+    body:JSON.stringify({p_user:userId})}).catch(()=>null);
+  if(!r||!r.user_id||!r.email) return null;
+  return r;
+}
+const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Per-isolate flood guard for unauthenticated log_error (the DB
+// function additionally dedupes fingerprints and caps alerts).
+const errBuckets=new Map<string,{start:number,n:number}>();
+function errAllowed(req:Request){
+  const ip=(req.headers.get("cf-connecting-ip")||
+    (req.headers.get("x-forwarded-for")||"").split(",")[0]||"unknown").trim();
+  const now=Date.now(),b=errBuckets.get(ip);
+  if(!b||now-b.start>=60000){errBuckets.set(ip,{start:now,n:1});
+    if(errBuckets.size>5000)errBuckets.clear();return true;}
+  b.n++;return b.n<=30;
+}
 // Admin allowlist is public.ed_support_admins(email) on the live schema
 // (there is no ed_admins table). Cached 60s; hardcoded owner email is
 // only a fallback if the table read itself fails, to avoid lockout.
@@ -86,12 +107,14 @@ Deno.serve(async(req)=>{
   const action=ALIAS[rawAction]||rawAction, u=await userOf(req);
   try{
     if(action==="log_error"){
+      if(!errAllowed(req)) return J({ok:false,error:"rate_limited"},429);
       const r=await db("rpc/ed_log_error",{method:"POST",body:JSON.stringify({
         p_kind:clip(b.kind,60)||"error",p_message:clip(b.message,500)||"unknown",
         p_page:clip(b.page,200),p_device:clip(b.device,200),p_app_version:clip(b.app_version,40)})});
-      // alert once per fingerprint (first occurrence), grouped thereafter
+      // Email only when the DB says alert (deduped fingerprint,
+      // global alert cap); old DB shape falls back to first sight.
       let email=null;
-      if(r&&r.occurrences===1){
+      if(r&&(r.alert===true||(r.alert===undefined&&r.occurrences===1))){
         email=await queueEmail(`[English Diploma] خطأ جديد: ${clip(b.kind,60)}`,
           `النوع: ${clip(b.kind,60)}\nالرسالة: ${clip(b.message,500)}\nالصفحة: ${clip(b.page,200)}\nالوقت: ${new Date().toISOString()}`,
           "error",r.fingerprint);
@@ -100,6 +123,9 @@ Deno.serve(async(req)=>{
     }
     if(!u) return J({ok:false,error:"unauthorized"},401);
     if(action==="create_ticket"){
+      const ban=await db("rpc/ed_ban_status",{method:"POST",
+        body:JSON.stringify({p_user:u.id})}).catch(()=>null);
+      if(ban&&ban.banned) return J({ok:false,error:"account_banned"},403);
       const title=clip(b.title,140),body=clip(b.body,4000);
       if(title.length<3||body.length<5) return J({ok:false,error:"invalid"},400);
       const recent=await db(`ed_support_tickets?user_id=eq.${u.id}&created_at=gte.${new Date(Date.now()-3600e3).toISOString()}&select=id`);
@@ -172,17 +198,21 @@ Deno.serve(async(req)=>{
       return J({ok:true,bans:Array.isArray(rows)?rows:[]});
     }
     if(action==="admin_warn"||action==="admin_unban"||action==="admin_delete_account"){
-      const email=clip(b.email,200).toLowerCase();
-      if(!email||email===ADMIN_EMAIL) return J({ok:false,error:"invalid_target"},400);
+      const userId=clip(b.user_id,64);
+      if(!UUID_RE.test(userId)) return J({ok:false,error:"invalid_target"},400);
+      const target=await resolveTargetById(userId);
+      if(!target) return J({ok:false,error:"user_not_found"},404);
+      const email=String(target.email).toLowerCase();
+      if(email===ADMIN_EMAIL) return J({ok:false,error:"invalid_target"},400);
       const adm=await db(`ed_support_admins?email=eq.${encodeURIComponent(email)}&select=email`).catch(()=>[]);
       if(Array.isArray(adm)&&adm.length) return J({ok:false,error:"cannot_moderate_admin"},400);
-      const target=await resolveTarget(email);
-      if(!target) return J({ok:false,error:"user_not_found"},404);
       if(action==="admin_warn"){
         const days=Number(b.days);
         if(days!==3&&days!==7) return J({ok:false,error:"invalid_days"},400);
         await authAdmin(`users/${target.user_id}`,{method:"PUT",
           body:JSON.stringify({ban_duration:days===3?"72h":"168h"})});
+        await authAdmin(`users/${target.user_id}/logout`,{method:"POST",
+          body:JSON.stringify({scope:"global"})}).catch(()=>{});
         const r=await db("rpc/ed_admin_record_ban",{method:"POST",body:JSON.stringify(
           {p_user:target.user_id,p_email:email,p_days:days,p_admin:u.email})});
         return J({ok:true,...r});
