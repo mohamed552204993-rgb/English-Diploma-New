@@ -92,12 +92,12 @@ Deno.serve(async(req)=>{
       const [tickets,errors,queue,users,subs,refs]=await Promise.all([
         db("ed_support_tickets?select=status"),db("ed_error_events?select=status,occurrences"),
         db("ed_email_queue?select=status"),
-        fetch(`${SUPABASE_URL}/rest/v1/rpc/ed_admin_users_count`,{method:"POST",headers:{apikey:SERVICE,Authorization:`Bearer ${SERVICE}`,"Content-Type":"application/json"},body:"{}"}).then(r=>r.ok?r.json():null).catch(()=>null),
+        db("rpc/ed_admin_users_count",{method:"POST",body:"{}"}).catch(()=>null),
         db("subscriptions?select=plan,status,current_period_end").catch(()=>[]),
         db("referrals?select=status").catch(()=>[])]);
       const now=Date.now();
       return J({ok:true,stats:{
-        users:(typeof users==="number"?users:(users?.total??null)),
+        users:(typeof users==="number"?users:null),
         pro_active:(subs||[]).filter((s:any)=>s.plan==="pro"&&s.current_period_end&&new Date(s.current_period_end).getTime()>now).length,
         tickets_new:tickets.filter((t:any)=>t.status==="new").length,tickets_total:tickets.length,
         errors_new:errors.filter((e:any)=>e.status==="new").length,errors_total:errors.length,
@@ -105,6 +105,27 @@ Deno.serve(async(req)=>{
         referrals_rejected:(refs||[]).filter((r:any)=>r.status==="rejected").length,
         email_pending:queue.filter((q:any)=>q.status==="pending").length,
         email_sent:queue.filter((q:any)=>q.status==="sent").length}});
+    }
+    if(action==="admin_students"){
+      const rows=await db("rpc/ed_admin_students",{method:"POST",
+        body:JSON.stringify({p_pro_only:!!b.pro_only})});
+      return J({ok:true,students:Array.isArray(rows)?rows:[]});
+    }
+    if(action==="admin_list"){
+      const kind=clip(b.kind,30);
+      if(kind==="students"||kind==="pro"){
+        const rows=await db("rpc/ed_admin_students",{method:"POST",body:JSON.stringify({p_pro_only:kind==="pro"})});
+        return J({ok:true,items:Array.isArray(rows)?rows:[]});
+      }
+      if(kind==="tickets_new") return J({ok:true,items:await db("ed_support_tickets?status=eq.new&select=ref,title,user_name,user_email,status,created_at&order=created_at.desc&limit=100")});
+      if(kind==="errors_new") return J({ok:true,items:await db("ed_error_events?status=eq.new&select=kind,message,occurrences,last_seen&order=last_seen.desc&limit=100")});
+      if(kind==="ref_ok"||kind==="ref_rej"){
+        const rows=await db("rpc/ed_admin_referrals",{method:"POST",body:JSON.stringify({p_status:kind==="ref_ok"?"rewarded":"rejected"})});
+        return J({ok:true,items:Array.isArray(rows)?rows:[]});
+      }
+      if(kind==="email_pending"||kind==="email_sent")
+        return J({ok:true,items:await db(`ed_email_queue?status=eq.${kind==="email_pending"?"pending":"sent"}&select=subject,kind,ref,status,created_at,sent_at,last_error&order=created_at.desc&limit=100`)});
+      return J({ok:false,error:"invalid"},400);
     }
     if(action==="admin_tickets")
       return J({ok:true,tickets:await db("ed_support_tickets?select=*&order=created_at.desc&limit=50")});
