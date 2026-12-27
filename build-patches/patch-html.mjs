@@ -9282,5 +9282,387 @@ window.__edPhaseD={t:t,tr:tr,walk:walk,dictSize:Object.keys(D).length};
 })();
 
 
+
+/* ===== Phase 2 fix order (items 14 + 15 + 7 partials only; 2026-12-27) =====
+   Strict scope, on top of Phase A-E and item 10 (167 extended pieces):
+   14) Remaining emoji icons outside the bottom navigation become SVG
+       (extending the existing Lucide converter), the font-size setting
+       scales every legacy px text size, touch targets are at least
+       44px, the toast is an aria-live status, reduced motion is
+       honoured; contrast tokens, skip link and aria-current verified.
+   15) CSP tightened to the real origins, Pro re-verified with the
+       server before a gated feature opens when the last server check
+       is stale, no window.openAdmin, local fonts/QR re-verified,
+       service-worker shell bumped, dead NativeFile plugin wired in
+       the workflow (separate file).
+   7) Heavy pure-data blocks (skills curriculum, extended pieces,
+       core vocabulary, extra dictionary, exact-sync timings) ship as
+       inert JSON and are parsed lazily on first use instead of at
+       startup; core vocabulary merges on first interaction/idle.
+       The emoji converter walks only added nodes, not the whole
+       body on every mutation. Timers/cache LRU from Phase D stay.
+   Social, admin, errbook, energy, subscription and content logic
+   are untouched. */
+(function(){
+  function repF(oldStr,newStr,label){
+    if(html.includes(oldStr)){html=html.replace(oldStr,newStr);return;}
+    if(newStr&&html.includes(newStr.slice(0,70)))return;
+    throw new Error('Phase 2 anchor not found: '+label);
+  }
+
+  /* ---- 14a) SVG icons for the remaining UI emoji. New Lucide-style
+     paths join the existing ICONS table; the converter map gains the
+     UI emoji that were still rendering as emoji outside the nav.
+     Learning-content pictures (animals, food, flags) and the star
+     rating glyphs stay as authored. ---- */
+  repF('var ICONS={"plug":',
+    'var ICONS={' +
+    '"gift":"<rect x=\'3\' y=\'8\' width=\'18\' height=\'4\'/><path d=\'M12 8v13\'/><path d=\'M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7\'/><path d=\'M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5\'/>",' +
+    '"mail":"<rect x=\'2\' y=\'4\' width=\'20\' height=\'16\' rx=\'2\'/><path d=\'m22 7-10 6L2 7\'/>",' +
+    '"heart":"<path d=\'M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z\'/>",' +
+    '"flag":"<path d=\'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z\'/><line x1=\'4\' x2=\'4\' y1=\'22\' y2=\'15\'/>",' +
+    '"ban":"<circle cx=\'12\' cy=\'12\' r=\'10\'/><path d=\'m4.9 4.9 14.2 14.2\'/>",' +
+    '"pause":"<rect x=\'6\' y=\'4\' width=\'4\' height=\'16\' rx=\'1\'/><rect x=\'14\' y=\'4\' width=\'4\' height=\'16\' rx=\'1\'/>",' +
+    '"skip-forward":"<polygon points=\'5 4 15 12 5 20 5 4\'/><line x1=\'19\' x2=\'19\' y1=\'5\' y2=\'19\'/>",' +
+    '"circle-dot":"<circle cx=\'12\' cy=\'12\' r=\'10\'/><circle cx=\'12\' cy=\'12\' r=\'1\'/>",' +
+    '"thumbs-up":"<path d=\'M7 10v12\'/><path d=\'M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z\'/>",' +
+    '"ticket":"<path d=\'M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z\'/><path d=\'M13 5v2\'/><path d=\'M13 17v2\'/><path d=\'M13 11v2\'/>",' +
+    '"wrench":"<path d=\'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z\'/>",' +
+    '"package":"<path d=\'M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z\'/><path d=\'m3.3 7 8.7 5 8.7-5\'/><path d=\'M12 22V12\'/>",' +
+    '"life-buoy":"<circle cx=\'12\' cy=\'12\' r=\'10\'/><path d=\'m4.93 4.93 4.24 4.24\'/><path d=\'m14.83 9.17 4.24-4.24\'/><path d=\'m14.83 14.83 4.24 4.24\'/><path d=\'m9.17 14.83-4.24 4.24\'/><circle cx=\'12\' cy=\'12\' r=\'4\'/>",' +
+    '"plane":"<path d=\'M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.9.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z\'/>",' +
+    '"minus":"<path d=\'M5 12h14\'/>",' +
+    '"plug":',
+    'extra svg icons');
+  repF("'📣':'bell','🐢':''};",
+    "'📣':'bell','⭐':'star','💎':'gem','🎁':'gift','⛔':'ban','📩':'mail'," +
+    "'🔍':'search','🔎':'search','👥':'users','🤝':'users','🤖':'bot','🔔':'bell'," +
+    "'🔄':'rotate-ccw','💪':'award','📅':'calendar-days','💬':'message-circle'," +
+    "'📕':'book-marked','❤':'heart','🤍':'heart','🚩':'flag','👍':'thumbs-up'," +
+    "'⬅':'chevron-left','✈':'plane','🛟':'life-buoy','🛠':'wrench','🥇':'medal'," +
+    "'🥈':'medal','🥉':'medal','🛡':'shield-check','👑':'crown','🆕':'sparkles'," +
+    "'🎟':'ticket','🙈':'eye','➕':'plus','➖':'minus','📤':'upload','📜':'file-text'," +
+    "'👁':'eye','⏳':'timer','⏱':'timer','⏭':'skip-forward','⏸':'pause'," +
+    "'⏺':'circle-dot','▶':'play','☀':'sun','🌙':'moon','✨':'sparkles','🪨':'layers'," +
+    "'🔩':'settings','💠':'gem','🔑':'lock','📦':'package','🧾':'file-text'," +
+    "'👏':'sparkles','✔':'check','✘':'x','✓':'check','✗':'x','✕':'x','🐢':''};",
+    'emoji to svg map');
+
+  /* ---- 14b + 7) Converter walks only added/changed nodes (was: whole
+     body on every mutation), and never touches the bottom nav. ---- */
+  repF("  var p=node.parentNode;if(!p||SKIP[p.nodeName]||(p.closest&&p.closest('[data-noicon]')))return;",
+       "  var p=node.parentNode;if(!p||SKIP[p.nodeName]||(p.closest&&p.closest('[data-noicon],#dsNav,[contenteditable=\"true\"]')))return;",
+       'converter skip nav');
+  repF([
+    "function walk(root){",
+    "  if(!root)return;",
+    "  var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null),list=[],n;",
+    "  while((n=w.nextNode())){if(n.nodeValue&&n.nodeValue.length>0)list.push(n);}",
+    "  list.forEach(conv);",
+    "}",
+    "var tm=0;",
+    "function sched(){if(tm)return;tm=setTimeout(function(){tm=0;try{walk(document.body);}catch(e){}},40);}",
+    "function start(){",
+    "  new MutationObserver(function(ms){",
+    "    for(var i=0;i<ms.length;i++){var m=ms[i];if(m.type==='characterData'||m.addedNodes.length){sched();return;}}",
+    "  }).observe(document.body,{childList:true,subtree:true,characterData:true});",
+    "  sched();",
+    "}"
+  ].join("\n"),
+  [
+    "function walk(root){",
+    "  if(!root)return;",
+    "  if(root.nodeType===3){conv(root);return;}",
+    "  if(root.nodeType!==1)return;",
+    "  if(root.closest&&root.closest('#dsNav,[data-noicon]'))return;",
+    "  var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null),list=[],n;",
+    "  while((n=w.nextNode())){if(n.nodeValue&&n.nodeValue.length>0)list.push(n);}",
+    "  list.forEach(conv);",
+    "}",
+    "var tm=0,pending=new Set();",
+    "function sched(root){if(root)pending.add(root);if(tm)return;tm=setTimeout(function(){",
+    "  tm=0;var roots=Array.from(pending);pending.clear();",
+    "  roots.forEach(function(r){try{walk(r);}catch(e){}});",
+    "},40);}",
+    "function start(){",
+    "  new MutationObserver(function(ms){",
+    "    for(var i=0;i<ms.length;i++){var m=ms[i];",
+    "      if(m.type==='characterData')sched(m.target);",
+    "      else for(var j=0;j<m.addedNodes.length;j++)sched(m.addedNodes[j]);}",
+    "  }).observe(document.body,{childList:true,subtree:true,characterData:true});",
+    "  sched(document.body);",
+    "}"
+  ].join("\n"),
+  'converter scoped walk');
+
+  /* ---- 14c) Font-size setting applies to every legacy px text:
+     font-size:Npx and font:weight Npx become calc(Npx * scale).
+     rem/em sizes already scale via the root font-size (Phase E).
+     Canvas ctx.font strings use font= and are not touched. ---- */
+  var fontPxCount=0;
+  html=html.replace(/font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)px/g,function(m,n){
+    fontPxCount++;return 'font-size:calc('+n+'px*var(--ed-font-scale,1))';
+  });
+  html=html.replace(/font\s*:\s*((?:[0-9]{3}\s+)?)([0-9]+(?:\.[0-9]+)?)px(?=[\/\s;}'"])/g,function(m,w,n){
+    fontPxCount++;return 'font:'+w+'calc('+n+'px*var(--ed-font-scale,1))';
+  });
+  if(fontPxCount<250)throw new Error('Phase 2: font-size px transform matched only '+fontPxCount);
+
+  /* ---- 15a) CSP tightened to the origins the app really uses:
+     Supabase (REST/functions/storage/voice), Google avatar images.
+     No frames, no external form posts, no external scripts/fonts. ---- */
+  repF("default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: wss:; worker-src 'self' blob:; frame-src https:; object-src 'none'; base-uri 'self'; form-action 'self' https:",
+       "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://seerwlfzfbiunhghynch.supabase.co https://*.googleusercontent.com; media-src 'self' data: blob: https://seerwlfzfbiunhghynch.supabase.co; font-src 'self' data:; connect-src 'self' https://seerwlfzfbiunhghynch.supabase.co wss://seerwlfzfbiunhghynch.supabase.co; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+       'csp tighten');
+
+  /* ---- 15b) Pro: a gated feature opens from cache only when the
+     server confirmed Pro within the last 5 minutes; otherwise it
+     re-verifies with the server first (2.5s race so a slow/offline
+     network still falls back to the unexpired cached verdict). ---- */
+  repF('var known=false,pro=false;',
+       'var known=false,pro=false,lastServerCheck=0;',
+       'pro last check var');
+  repF('function save(p,exp){pro=!!p;known=true;',
+       'function save(p,exp){pro=!!p;known=true;lastServerCheck=Date.now();',
+       'pro last check save');
+  repF(' if(known&&pro)return;',
+       ' if(known&&pro&&Date.now()-lastServerCheck<5*60*1000)return;',
+       'pro stale gate');
+  repF(' refresh().then(function(p){if(p&&b)b.click();else if(!p)upgrade();});',
+       ' Promise.race([refresh(),new Promise(function(r){setTimeout(function(){r(pro);},2500);})]).then(function(p){if(p&&b)b.click();else if(!p)upgrade();});',
+       'pro reverify race');
+
+  /* ---- 15c) Re-verify Phase E security items; fail the build if
+     any regressed. ---- */
+  if(html.includes('openAdmin:openAdmin')||html.includes('window.openAdmin'))
+    throw new Error('Phase 2: openAdmin exposed on window');
+  if(html.includes('fonts.googleapis.com')||html.includes('fonts.gstatic.com'))
+    throw new Error('Phase 2: external Google Fonts present');
+  if(html.includes('cdn.jsdelivr.net'))
+    throw new Error('Phase 2: external QR library load present');
+  if(!html.includes('window.__edSupport={openSupport:openSupport};'))
+    throw new Error('Phase 2: support export changed');
+  /* package cleanliness: no voice-manifest, no cordova placeholders */
+  try{fs.rmSync('www/voice-manifest.json',{force:true});}catch(e){}
+  try{
+    ['www/cordova.js','www/cordova_plugins.js'].forEach(function(f){
+      try{var st=fs.statSync(f);if(st.size===0)fs.rmSync(f,{force:true});}catch(e){}
+    });
+  }catch(e){}
+  /* service worker shell bump so web clients pick up this build */
+  try{
+    var sw=fs.readFileSync('www/sw.js','utf8');
+    sw=sw.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v12');
+    fs.writeFileSync('www/sw.js',sw);
+  }catch(e){}
+
+  /* ---- 7) Lazy heavy data. Pure JSON blocks move into inert
+     application/json script tags and parse on first access through
+     a Proxy, so startup no longer compiles ~2.3MB of data literals.
+     Everything stays in the single offline file (APK + web). ---- */
+  var lazyHelper=[
+    '<script id="english-diploma-lazy">',
+    '(function(){',
+    ' if(window.__edLazyArray)return;',
+    ' var stats={parsed:{},report:function(){',
+    '   var pending=0,ids=[];',
+    '   document.querySelectorAll("script[data-ed-lazy]").forEach(function(el){pending+=el.textContent.length;ids.push(el.id);});',
+    '   var parsedBytes=0;for(var k in stats.parsed)parsedBytes+=stats.parsed[k].bytes;',
+    '   return {deferredBytes:pending+parsedBytes,pendingBytes:pending,pending:ids,parsed:stats.parsed};}};',
+    ' window.__edLazyStats=stats;',
+    ' function make(id,isArr){',
+    '  var parsed=null;',
+    '  function load(){',
+    '   if(parsed)return parsed;',
+    '   var el=document.getElementById(id);',
+    '   var t0=(window.performance&&performance.now)?performance.now():Date.now();',
+    '   parsed=JSON.parse(el.textContent);',
+    '   var t1=(window.performance&&performance.now)?performance.now():Date.now();',
+    '   stats.parsed[id]={bytes:el.textContent.length,ms:Math.round((t1-t0)*10)/10};',
+    '   if(el.remove)el.remove();',
+    '   return parsed;',
+    '  }',
+    '  if(!window.Proxy)return load();',
+    '  return new Proxy(isArr?[]:{},{',
+    '   get:function(t,p){var a=load();var v=a[p];return typeof v==="function"?v.bind(a):v;},',
+    '   set:function(t,p,v){load()[p]=v;return true;},',
+    '   has:function(t,p){return p in load();},',
+    '   ownKeys:function(){return Reflect.ownKeys(load());},',
+    '   getOwnPropertyDescriptor:function(t,p){var a=load();',
+    '    if(isArr&&p==="length")return{value:a.length,writable:true,enumerable:false,configurable:false};',
+    '    var d=Object.getOwnPropertyDescriptor(a,p);',
+    '    return d?{value:d.value,writable:true,enumerable:d.enumerable,configurable:true}:undefined;},',
+    '   deleteProperty:function(t,p){return delete load()[p];}',
+    '  });',
+    ' }',
+    ' window.__edLazyArray=function(id){return make(id,true);};',
+    ' window.__edLazyObject=function(id){return make(id,false);};',
+    '})();',
+    '<\/script>'
+  ].join('\n');
+  if(!html.includes('id="english-diploma-lazy"')){
+    html=html.replace('<head>','<head>\n'+lazyHelper);
+  }
+  function jsonTag(id,json){
+    return '<script type="application/json" id="'+id+'" data-ed-lazy="1">'+
+      json.replace(/<\//g,'<\\/')+'<\/script>\n';
+  }
+  function lazyBlock(scriptId,dataId,startAnchor,endAnchor,replacement,label){
+    var sIdx=html.indexOf('id="'+scriptId+'"');
+    if(sIdx<0)throw new Error('Phase 2 lazy: script not found '+label);
+    var i=html.indexOf(startAnchor,sIdx);
+    if(i<0)throw new Error('Phase 2 lazy: start not found '+label);
+    var j=html.indexOf(endAnchor,i+startAnchor.length);
+    if(j<0)throw new Error('Phase 2 lazy: end not found '+label);
+    var json=html.slice(i+startAnchor.length,j);
+    var parsed=JSON.parse(json); /* build-time validity proof */
+    var tag=jsonTag(dataId,json);
+    html=html.slice(0,i)+replacement+html.slice(j+endAnchor.length);
+    var tagAt=html.lastIndexOf('<script',html.indexOf('id="'+scriptId+'"'));
+    html=html.slice(0,tagAt)+tag+html.slice(tagAt);
+    return parsed;
+  }
+  /* skills curriculum data (756 lessons) */
+  lazyBlock('english-diploma-curriculum','ed-curr-data',
+    'var CURR_DATA=',';\nvar SECS=',
+    'var CURR_DATA=window.__edLazyArray("ed-curr-data");\nvar SECS=',
+    'curriculum');
+  /* extended pieces (167) */
+  var extParsed=lazyBlock('english-diploma-extended','ed-extended-data',
+    'var DATA=',';\n\nfunction esc',
+    'var DATA=window.__edLazyArray("ed-extended-data");\n\nfunction esc',
+    'extended');
+  repF('window.__edPhaseC={extended:DATA.length,',
+       'window.__edPhaseC={extended:'+extParsed.length+',',
+       'extended count without parse');
+  /* exact-sync timings */
+  lazyBlock('english-diploma-sync-all','ed-sync-data',
+    'var ED_SYNC_ALL=',';\n',
+    'var ED_SYNC_ALL=window.__edLazyObject("ed-sync-data");\n',
+    'sync timings');
+  /* extra dictionary */
+  (function(){
+    var sIdx=html.indexOf('id="english-diploma-extra-dict"');
+    if(sIdx<0)throw new Error('Phase 2 lazy: extra-dict script not found');
+    var i=html.indexOf('window.__edDictExtra=',sIdx);
+    var j=html.indexOf(';</script>',i);
+    if(i<0||j<0)throw new Error('Phase 2 lazy: extra-dict anchors not found');
+    var json=html.slice(i+'window.__edDictExtra='.length,j);
+    JSON.parse(json);
+    var tagAt=html.lastIndexOf('<script',sIdx);
+    var endAt=j+';</script>'.length;
+    html=html.slice(0,tagAt)+jsonTag('ed-extra-dict-data',json)+
+      '<script id="english-diploma-extra-dict">window.__edDictExtra=window.__edLazyObject("ed-extra-dict-data");<\/script>'+
+      html.slice(endAt);
+  })();
+  /* core vocabulary: lazy data + deferred merge into LESSONS.
+     Merging on first interaction (capture, before the tap is handled)
+     or idle keeps lesson/SRS/search behaviour identical. */
+  (function(){
+    var sIdx=html.indexOf('id="english-diploma-core-vocab"');
+    if(sIdx<0)throw new Error('Phase 2 lazy: core-vocab script not found');
+    var i=html.indexOf('var DATA=',sIdx);
+    var j=html.indexOf('};try{',i);
+    if(i<0||j<0)throw new Error('Phase 2 lazy: core-vocab anchors not found');
+    var json=html.slice(i+'var DATA='.length,j+1);
+    JSON.parse(json);
+    var mergeEnd=html.indexOf('window.__edExtraVocab=DATA;',j);
+    if(mergeEnd<0)throw new Error('Phase 2 lazy: core-vocab merge end not found');
+    var mergeCode=html.slice(j+2,mergeEnd); /* try{...}catch(e){} */
+    var replacement=
+      'var DATA=window.__edLazyObject("ed-core-vocab-data");'+
+      'var __vocabMerged=false;'+
+      'function __mergeCoreVocab(){if(__vocabMerged)return;__vocabMerged=true;'+mergeCode+
+      'try{if(window.__edSRS&&window.__edSRS.seed)window.__edSRS.seed();}catch(e){}}'+
+      'window.__edEnsureCoreVocab=__mergeCoreVocab;'+
+      'document.addEventListener("pointerdown",__mergeCoreVocab,true);'+
+      'document.addEventListener("click",__mergeCoreVocab,true);'+
+      'document.addEventListener("keydown",__mergeCoreVocab,true);'+
+      'if(window.requestIdleCallback)requestIdleCallback(__mergeCoreVocab,{timeout:4000});'+
+      'else setTimeout(__mergeCoreVocab,3000);';
+    html=html.slice(0,i)+replacement+html.slice(mergeEnd);
+    var tagAt=html.lastIndexOf('<script',html.indexOf('id="english-diploma-core-vocab"'));
+    html=html.slice(0,tagAt)+jsonTag('ed-core-vocab-data',json)+html.slice(tagAt);
+  })();
+  /* Phase D English titles must not force the lazy parse at startup
+     for Arabic students; extract them only in English mode. */
+  repF([
+    'try{',
+    ' var curr=(window.__edCurriculum&&window.__edCurriculum.data)||[];',
+    ' curr.forEach(function(L){if(L&&L.title&&L.en)D[L.title]=L.en;});',
+    '}catch(e){}',
+    'try{',
+    ' var ext=(window.__edExtended&&window.__edExtended.data)||[];',
+    ' ext.forEach(function(p){if(p&&p.titleAr&&p.titleEn)D[p.titleAr]=p.titleEn;});',
+    '}catch(e){}'
+  ].join('\n'),
+  [
+    ' var dataTitlesDone=false;',
+    ' function addDataTitles(){',
+    '  if(dataTitlesDone)return;dataTitlesDone=true;',
+    '  try{',
+    '   var curr=(window.__edCurriculum&&window.__edCurriculum.data)||[];',
+    '   curr.forEach(function(L){if(L&&L.title&&L.en)D[L.title]=L.en;});',
+    '  }catch(e){}',
+    '  try{',
+    '   var ext=(window.__edExtended&&window.__edExtended.data)||[];',
+    '   ext.forEach(function(p){if(p&&p.titleAr&&p.titleEn)D[p.titleAr]=p.titleEn;});',
+    '  }catch(e){}',
+    '  try{if(window.__i18n&&window.__i18n.D){for(var k2 in D)window.__i18n.D[k2]=D[k2];}}catch(e){}',
+    ' }',
+    ' if(isEn())addDataTitles();'
+  ].join('\n'),
+  'phase d lazy titles');
+  repF([
+    "document.addEventListener('langchange',function(){",
+    ' applyDir();',
+    ' if(isEn())walk(document.body);else restore();',
+    '});'
+  ].join('\n'),
+  [
+    " document.addEventListener('langchange',function(){",
+    '  applyDir();',
+    '  if(isEn()){addDataTitles();walk(document.body);}else restore();',
+    ' });'
+  ].join('\n'),
+  'phase d langchange titles');
+
+  /* ---- 14d) Touch targets, toast aria-live, skip-link guarantee,
+     reduced motion. Contrast tokens already pass WCAG AA (checked
+     in tests); aria-current is set by the nav renderer. ---- */
+  var phase2Block=[
+    '<style id="english-diploma-phase-2">',
+    'button,[role="button"]{min-height:44px!important}',
+    'input,select,textarea{min-height:44px}',
+    '.lnk{min-height:44px;display:inline-flex;align-items:center}',
+    '.toast{pointer-events:none;max-width:min(92vw,480px);text-align:center;z-index:100005}',
+    '@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}',
+    '</style>',
+    '<script id="english-diploma-phase-2-js">',
+    '(function(){',
+    ' if(window.__edPhase2)return;window.__edPhase2=true;',
+    ' function ensureA11y(){',
+    '  var toast=document.getElementById("toast");',
+    '  if(toast){toast.setAttribute("role","status");toast.setAttribute("aria-live","polite");toast.setAttribute("aria-atomic","true");}',
+    '  if(!document.getElementById("dsSkip")&&document.body){',
+    '   var skip=document.createElement("a");',
+    '   skip.href="#dsMain";skip.id="dsSkip";skip.className="sr-only";',
+    '   skip.textContent=document.documentElement.lang==="en"?"Skip to content":"تخطَّ إلى المحتوى";',
+    '   document.body.insertBefore(skip,document.body.firstChild);',
+    '  }',
+    ' }',
+    ' if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",ensureA11y);',
+    ' else ensureA11y();',
+    ' setTimeout(ensureA11y,1200);',
+    '})();',
+    '<\/script>'
+  ].join('\n');
+  if(!html.includes('english-diploma-phase-2')){
+    if(!html.includes('</body>'))throw new Error('Phase 2: </body> not found');
+    html=html.replace('</body>',phase2Block+'\n</body>');
+  }
+  console.log('Phase 2: font-size px scaled x'+fontPxCount+', lazy data blocks installed.');
+})();
+
 fs.writeFileSync(file, html, 'utf8');
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
