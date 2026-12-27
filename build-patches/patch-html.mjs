@@ -771,7 +771,7 @@ function certDownload(blob,filename){
   if(!nf&&fsP&&fsP.writeFile){
     return certB64(blob).then(function(data){return fsP.writeFile({path:filename,data:data,directory:'DOCUMENTS',recursive:true});})
       .then(function(){try{toast(T('تم حفظ الشهادة في المستندات: ','Certificate saved to Documents: ')+filename);}catch(_){}return true;})
-      .catch(function(e){try{toast(T('تعذّر حفظ الشهادة: ','Could not save certificate: ')+((e&&e.message)||e));}catch(_){}return false;});
+      .catch(function(e){var shP2=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Share;if(shP2&&shP2.share)return certB64(blob).then(function(data){return fsP.writeFile({path:filename,data:data,directory:'CACHE',recursive:true});}).then(function(r){return shP2.share({title:'Diploma English Certificate',files:[r.uri],dialogTitle:filename});}).then(function(){return true;}).catch(function(e2){if(e2&&/cancel/i.test(String(e2.message||e2)))return false;try{toast(T('تعذّر حفظ الشهادة: ','Could not save certificate: ')+((e2&&e2.message)||e2));}catch(_){}return false;});try{toast(T('تعذّر حفظ الشهادة: ','Could not save certificate: ')+((e&&e.message)||e));}catch(_){}return false;});
   }
   if(nf&&nf.save){
     return certB64(blob).then(function(data){return nf.save({filename:filename,mime:mime,data:data});})
@@ -794,12 +794,12 @@ function certShareFile(blob,filename){
     return certB64(blob).then(function(data){return fsP2.writeFile({path:filename,data:data,directory:'CACHE',recursive:true});})
       .then(function(r){return shP.share({title:'English Diploma Certificate',text:T('شهادتي من English Diploma','My English Diploma certificate'),files:[r.uri],dialogTitle:filename});})
       .then(function(){return true;})
-      .catch(function(e){try{toast(T('تعذّرت المشاركة: ','Sharing failed: ')+((e&&e.message)||e));}catch(_){}return false;});
+      .catch(function(e){if(e&&/cancel|abort/i.test(String(e.message||e.name||e)))return false;try{toast(T('تعذّرت المشاركة: ','Sharing failed: ')+((e&&e.message)||e));}catch(_){}return false;});
   }
   if(nf&&nf.share){
     return certB64(blob).then(function(data){return nf.share({filename:filename,mime:mime,data:data,text:T('شهادتي من English Diploma','My English Diploma certificate')});})
       .then(function(){return true;})
-      .catch(function(e){try{toast(T('تعذّرت المشاركة: ','Sharing failed: ')+((e&&e.message)||e));}catch(_){}return false;});
+      .catch(function(e){if(e&&/cancel|abort/i.test(String(e.message||e.name||e)))return false;try{toast(T('تعذّرت المشاركة: ','Sharing failed: ')+((e&&e.message)||e));}catch(_){}return false;});
   }
   var f;try{f=new File([blob],filename,{type:mime});}catch(_){}
   if(f&&navigator.canShare&&navigator.canShare({files:[f]})){
@@ -6682,6 +6682,62 @@ try{
   if(!html.includes('id="english-diploma-audit11"')){
     html=html.replace('</body>',block+'\n</body>');
   }
+})();
+
+/* Untested-items fix: offline audio cache + server-scored daily champion. */
+(function(){
+  const block=`<script id="english-diploma-untested-fix">
+(function(){
+'use strict';
+/* Offline audio: Cache Storage directly (works in Android WebView where
+   no service worker runs). First online play is stored; later plays,
+   including offline, come from the cache. Embedded clips remain the
+   fallback for never-fetched sentences. */
+try{
+ if(window.caches&&window.fetch&&!window.__edTtsCacheWrapped){
+  window.__edTtsCacheWrapped=true;
+  var origFetch=window.fetch.bind(window);
+  window.fetch=function(input,init){
+   var url=typeof input==='string'?input:(input&&input.url)||'';
+   if(url.indexOf('/functions/v1/tts')<0)return origFetch(input,init);
+   return caches.open('english-diploma-audio-v1').then(function(c){
+    return c.match(url).then(function(hit){
+     if(hit)return hit;
+     return origFetch(input,init).then(function(res){
+      if(res&&res.ok){try{c.put(url,res.clone());}catch(e){}}
+      return res;
+     });
+    });
+   }).catch(function(){return origFetch(input,init);});
+  };
+ }
+}catch(e){}
+/* Daily champion: scores are no longer client-reported. The old code
+   POSTed its own score to daily_champion_scores; intercept that write
+   and claim through the server RPC, which re-scores today's answers
+   against its own answer key and awards once per day. */
+try{
+ if(typeof sbReq==='function'&&!window.__edChampionWrapped){
+  window.__edChampionWrapped=true;
+  var origSbReq=sbReq;
+  sbReq=function(path,opts){
+   if(opts&&opts.method==='POST'&&String(path).indexOf('/rest/v1/daily_champion_scores')===0){
+    var t=(typeof S!=='undefined'&&S.champion&&S.champion.today)||{};
+    var a=t.answers||{};
+    return origSbReq('/rest/v1/rpc/ed_daily_champion_claim',{method:'POST',body:JSON.stringify({
+     p_level:t.level||'A1',
+     p_alias:(S.champion&&S.champion.alias)||null,
+     p_answers:[a[0],a[1],a[2],a[3]],
+     p_writing:t.writing||''
+    })});
+   }
+   return origSbReq(path,opts);
+  };
+ }
+}catch(e){}
+})();
+</script>`;
+  if(!html.includes('id="english-diploma-untested-fix"'))html=html.replace('</body>',block+'\n</body>');
 })();
 
 fs.writeFileSync(file, html, 'utf8');
