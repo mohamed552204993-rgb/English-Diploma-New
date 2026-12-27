@@ -7723,5 +7723,256 @@ window.__edSocialUI={open:openSocial,openProfile:openProfile};
 })();
 
 
+
+/* ===== Phase A fix order (items 1,2,4,5,8 only; 2026-12-27) =====
+   Strict scope: onboarding overlay, dark-card contrast, onboarding
+   level/minutes applied, header titles + home actions, skills-test XP
+   on first pass only + wrong-review button on home. Energy,
+   subscriptions and payment are untouched. */
+(function(){
+  function repA(oldStr,newStr,label){
+    if(html.includes(oldStr)){html=html.replace(oldStr,newStr);return;}
+    if(html.includes(newStr.slice(0,70)))return;
+    throw new Error('Phase A anchor not found: '+label);
+  }
+  /* 4) Effective level = higher of real progress level and the level
+     chosen in onboarding (progress itself is never erased). Applied
+     in the redesign home/map and in the study plan. */
+  repA("function curLevel(){try{var n=nextLesson();return n?n.level:'A1';}catch(e){return 'A1';}}",
+    "function curLevel(){try{var n=nextLesson();var prog=n?n.level:'A1';"+
+    "var p=(typeof S!=='undefined'&&S.profile&&S.profile.level)||null;"+
+    "var LV=['A1','A2','B1','B2','C1','C2'];"+
+    "if(p&&LV.indexOf(p)>LV.indexOf(prog))return p;return prog;}catch(e){return 'A1';}}",
+    'redesign curLevel');
+  repA("function currentLevel(){\n for(var i=0;i<LEVELS.length;i++){var st=levelStats(LEVELS[i]);if(st.total&&st.done<st.total)return LEVELS[i];}\n return 'C2';\n}",
+    "function currentLevel(){\n var prog='C2';\n for(var i=0;i<LEVELS.length;i++){var st=levelStats(LEVELS[i]);if(st.total&&st.done<st.total){prog=LEVELS[i];break;}}\n"+
+    " var p=(typeof S!=='undefined'&&S.profile&&S.profile.level)||null;\n"+
+    " if(p&&LEVELS.indexOf(p)>LEVELS.indexOf(prog))return p;\n return prog;\n}",
+    'study plan currentLevel');
+  /* 4) Plan daily-goal choices include the onboarding minutes (e.g. 20). */
+  repA("[30,45,50,60,90].map(function(m){",
+    "[((typeof S!=='undefined'&&S.profile&&S.profile.minutes)||20),20,30,45,50,60,90]"+
+    ".filter(function(v,i,a){return a.indexOf(v)===i;})"+
+    ".sort(function(a,b){return a-b;}).map(function(m){",
+    'plan daily options');
+  /* 5) Header subtitle follows sub-screens (crumb + h1), e.g. tests
+     shows الاختبارات and settings shows الإعدادات, not the tab name. */
+  repA("  var label=tabLabels()[id];\n  if(label&&ttl.textContent!==label)ttl.textContent=label;",
+    "  var label=tabLabels()[id];\n"+
+    "  try{var cr=document.querySelector('#page .crumb'),h1=document.querySelector('#page h1');\n"+
+    "   if(cr&&h1&&h1.textContent.trim())label=h1.textContent.trim();}catch(e){}\n"+
+    "  if(label&&ttl.textContent!==label)ttl.textContent=label;",
+    'header subtitle');
+  /* 8) Skills tests (24): XP only on the first pass, never on a failed
+     attempt (a failed attempt used to consume the idempotent XP ref).
+     addXP records locally and, via its wrapper, on the server. */
+  repA(" record(skillUI.level,skillUI.skill,{score,max,passed,answers});\n try{if(window.__edRecordXp)window.__edRecordXp(10,'skill_quiz','skill:'+skillUI.level+':'+skillUI.skill);}catch(e){}",
+    " var __priorSkill=(S.skillExams||{})[skillUI.level+'_'+skillUI.skill];\n"+
+    " record(skillUI.level,skillUI.skill,{score,max,passed,answers});\n"+
+    " if(passed&&!(__priorSkill&&__priorSkill.passed)){try{addXP(10);save();}catch(e){}try{toast('+10 XP 🎉');}catch(e){}}",
+    'skills quiz XP');
+  repA(" record(skillUI.level,skillUI.skill,{score,max,passed,rubric,...(response!==undefined?{response,words}:{})});",
+    " var __priorSkill2=(S.skillExams||{})[skillUI.level+'_'+skillUI.skill];\n"+
+    " record(skillUI.level,skillUI.skill,{score,max,passed,rubric,...(response!==undefined?{response,words}:{})});\n"+
+    " if(passed&&!(__priorSkill2&&__priorSkill2.passed)){try{addXP(10);save();}catch(e){}try{toast('+10 XP 🎉');}catch(e){}}",
+    'skills rubric XP');
+
+  const blockA = String.raw`<style id="english-diploma-phase-a-css">
+/* 1) Onboarding + guest gate above the fixed bottom nav (z 100050) */
+.ob{z-index:100060!important}
+.ob-foot{padding-bottom:calc(var(--s4) + env(safe-area-inset-bottom,0px))!important}
+#gate{z-index:100060!important}
+#gate .gt-sheet{max-height:calc(100dvh - env(safe-area-inset-top,0px) - 12px);overflow-y:auto;box-sizing:border-box}
+/* 5) Header: fit the full title at 360/390/412, ar + en, 44px buttons kept */
+@media(max-width:430px){
+ #dsTop{gap:4px!important;padding-inline:10px!important;height:auto!important;min-height:calc(var(--top-h) + var(--safe-t))}
+ #dsTop .brand img{width:32px;height:32px}
+ #dsTop .ttl{font-size:.92rem!important;line-height:1.25;white-space:normal!important;overflow:visible!important;text-overflow:clip!important}
+ #dsTop .ibtn{width:44px;height:44px;flex:none}
+}
+/* 5) Home actions (notifications / language / theme) beside the greeting */
+.edr-greet{position:relative;padding-inline-end:150px}
+#edPhaseAActions{position:absolute;inset-inline-end:0;top:0;display:flex;gap:6px}
+#edPhaseAActions button{width:44px;height:44px;border-radius:14px;border:1px solid var(--line,#ddd);background:var(--paper,#fff);color:var(--ink,#123);display:grid;place-items:center;cursor:pointer;font:600 .8125rem/1 inherit;padding:0}
+#edPhaseAActions button svg{width:21px;height:21px}
+@media(max-width:380px){#dsTop .ttl{font-size:.88rem!important}}
+@media(max-width:359px){.edr-greet{padding-inline-end:0}#edPhaseAActions{position:static;margin-top:8px}}
+/* 4+8) Recommendation + wrong-review on home, theme-aware */
+#edPhaseAReco{display:block;width:100%;box-sizing:border-box;text-align:start;cursor:pointer;margin:0 0 10px;padding:12px 14px;border-radius:16px;border:2px solid var(--line-strong,#c9dcf5);background:var(--paper-2,#eef4ff);color:var(--ink,#14202b);font:inherit;line-height:1.7}
+#edPhaseAReco b{display:block;font-size:15px}
+#edPhaseAReco span{color:var(--muted,#33505f);font-size:13px}
+#edPhaseAWrong{display:block;width:100%;box-sizing:border-box;text-align:start;cursor:pointer;margin:0 0 10px;padding:12px 14px;border-radius:16px;border:2px solid #fca5a5;background:#fef2f2;color:#7f1d1d;font:inherit;font-weight:800;line-height:1.7}
+#edPhaseAWrong span{display:block;font-weight:600;font-size:13px;color:#991b1b}
+/* 2) Dark mode: every named card follows the theme, contrast >= 4.5:1 */
+:root[data-theme="dark"] .edr-card{background:linear-gradient(135deg,#0d2b27,#123a34)!important;color:var(--ink)!important}
+:root[data-theme="dark"] .edr-card>small,:root[data-theme="dark"] .edr-prow{color:#cbd5e1!important}
+:root[data-theme="dark"] .edr-lvname{color:#5eead4!important}
+:root[data-theme="dark"] .edr-greet small,:root[data-theme="dark"] .edr-label small,:root[data-theme="dark"] .edr-maphead small{color:var(--muted)!important}
+:root[data-theme="dark"] .edr-stars{color:#94a3b8}
+:root[data-theme="dark"] .edr-stars .on{color:#fbbf24}
+:root[data-theme="dark"] .edr-node{background:var(--paper-2)!important;color:#5eead4!important;border-color:#2dd4bf!important}
+:root[data-theme="dark"] .edr-node.done,:root[data-theme="dark"] .edr-node.current{background:linear-gradient(145deg,#047857,#0f766e)!important;color:#fff!important;border-color:#5eead4!important}
+:root[data-theme="dark"] .edr-node.locked{background:#1e293b!important;color:#cbd5e1!important;border-color:#475569!important}
+:root[data-theme="dark"] .edr-badge{background:#fff;color:#047857}
+:root[data-theme="dark"] .edr-back{background:var(--paper-2)!important;color:#5eead4!important;border-color:var(--line-strong)!important}
+:root[data-theme="dark"] .edr-exam{background:linear-gradient(90deg,#047857,#0f766e)!important;color:#fff!important}
+:root[data-theme="dark"] #dsNav .nb[aria-current="page"]{color:#2dd4bf!important}
+:root[data-theme="dark"] #edSrsHome,:root[data-theme="dark"] #edPlanHome{background:var(--paper-2)!important;color:var(--ink)!important;border-color:var(--line-strong)!important}
+:root[data-theme="dark"] #edSrsHome span,:root[data-theme="dark"] #edPlanHome span{color:var(--muted)!important}
+:root[data-theme="dark"] #edSrsHome span:first-child,:root[data-theme="dark"] #edPlanHome span:first-child{color:var(--ink)!important}
+:root[data-theme="dark"] [data-ed-errbook-card],:root[data-theme="dark"] [data-ed-mock-card],
+:root[data-theme="dark"] [data-ed-voice-card],:root[data-theme="dark"] [data-ed-social-card]{background:var(--paper-2)!important;color:var(--ink)!important}
+:root[data-theme="dark"] [data-ed-errbook-card] span,:root[data-theme="dark"] [data-ed-mock-card] span{color:#fbbf24!important}
+:root[data-theme="dark"] [data-ed-errbook-card] div,:root[data-theme="dark"] [data-ed-mock-card] div,
+:root[data-theme="dark"] [data-ed-voice-card] div,:root[data-theme="dark"] [data-ed-social-card] div{color:var(--ink)!important;opacity:1!important}
+:root[data-theme="dark"] #edPhaseAWrong{background:#3d1c1a!important;border-color:#b91c1c!important;color:#fecaca!important}
+:root[data-theme="dark"] #edPhaseAWrong span{color:#fca5a5!important}
+:root[data-theme="dark"] #edPlanCard{background:var(--paper)!important;color:var(--ink)!important}
+:root[data-theme="dark"] #edPlanCard p{color:var(--muted)!important}
+:root[data-theme="dark"] #edPlanCard>div:nth-child(3){background:var(--paper-2)!important;border-color:var(--line-strong)!important;color:var(--ink)!important}
+:root[data-theme="dark"] #edPlanCard>div:nth-child(3) div{color:var(--ink)!important}
+:root[data-theme="dark"] #edPlanClose{background:var(--paper-2)!important;color:var(--ink)!important}
+:root[data-theme="dark"] .fnd-banner{background:linear-gradient(135deg,#3a2a12,#3d1f16)!important;color:var(--ink)!important}
+:root[data-theme="dark"] .fnd-banner small{color:#e7c9a9!important}
+:root[data-theme="dark"] #gate .gt-sheet h3{color:var(--ink)!important}
+:root[data-theme="dark"] #gate .gt-sheet li{color:var(--muted)!important}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .edr-card{background:linear-gradient(135deg,#0d2b27,#123a34)!important;color:#f1f5f9!important}}
+</style>
+<script id="english-diploma-phase-a">
+(function(){
+'use strict';
+if(window.__edPhaseA)return;window.__edPhaseA=true;
+var LV=['A1','A2','B1','B2','C1','C2'];
+var GOALS={academic:['دراسة أكاديمية','Academic study'],business:['لغة الأعمال','Business English'],
+ travel:['السفر','Travel'],daily:['محادثات يومية','Daily conversations'],
+ career:['تطوير مهني','Career development'],exam:['التحضير لاختبار','Exam preparation'],
+ fluency:['طلاقة عامة','General fluency']};
+var SKILLS={speaking:['المحادثة','Speaking'],listening:['الاستماع','Listening'],
+ reading:['القراءة','Reading'],writing:['الكتابة','Writing'],
+ grammar:['القواعد','Grammar'],vocab:['المفردات','Vocabulary']};
+function en(){return document.documentElement.lang==='en';}
+function t(a,e){return en()?e:a;}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
+ return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function profile(){try{return (typeof S!=='undefined'&&S.profile)||null;}catch(e){return null;}}
+/* 4) Onboarding minutes -> study-plan daily goal, until the student
+   changes it manually in the plan (then their choice wins). */
+function syncMinutes(){
+ try{
+  var p=profile();if(!p||!p.minutes)return;
+  if(!S.plan||typeof S.plan!=='object')S.plan={};
+  if(S.plan.dailyManual)return;
+  if(S.plan.daily!==+p.minutes){
+   S.plan.daily=+p.minutes;S.plan.fromProfile=+p.minutes;
+   if(typeof save==='function')save();
+  }
+ }catch(e){}
+}
+document.addEventListener('click',function(e){
+ var b=e.target.closest?e.target.closest('[data-daily]'):null;
+ if(b){try{if(!S.plan)S.plan={};S.plan.dailyManual=true;}catch(x){}}
+},true);
+/* 5) Notifications / language / theme reachable from home: buttons
+   beside the greeting forward to the existing header buttons. */
+function injectActions(){
+ var home=document.querySelector('[data-edr-home]');if(!home)return;
+ var greet=home.querySelector('.edr-greet');if(!greet)return;
+ if(greet.querySelector('#edPhaseAActions'))return;
+ var wrap=document.createElement('div');wrap.id='edPhaseAActions';
+ [['notif','الإشعارات','Notifications'],['lang','اللغة','Language'],['theme','المظهر','Theme']]
+ .forEach(function(it){
+  var src=document.querySelector('#dsTop [data-top="'+it[0]+'"]');
+  var b=document.createElement('button');b.type='button';
+  b.setAttribute('data-phase-a-top',it[0]);
+  b.setAttribute('aria-label',t(it[1],it[2]));b.title=t(it[1],it[2]);
+  b.innerHTML=src?src.innerHTML:it[0];
+  b.onclick=function(){
+   var s=document.querySelector('#dsTop [data-top="'+it[0]+'"]');
+   if(s)s.click();
+  };
+  wrap.appendChild(b);
+ });
+ greet.appendChild(wrap);
+}
+/* 4) Recommendation ordered by the onboarding answers: level first,
+   then chosen skills in order, goals and daily minutes. */
+function injectReco(){
+ var home=document.querySelector('[data-edr-home]');if(!home)return;
+ var p=profile();
+ var old=home.querySelector('#edPhaseAReco');
+ if(!p||(!p.level&&!(p.skills||[]).length&&!(p.goals||[]).length)){
+  if(old)old.remove();return;
+ }
+ var skills=(p.skills||[]).filter(function(k){return SKILLS[k];});
+ var goals=(p.goals||[]).filter(function(k){return GOALS[k];});
+ var lv=LV.indexOf(p.level)>=0?p.level:null;
+ var sig=[lv,skills.join(','),goals.join(','),p.minutes,en()?'en':'ar'].join('|');
+ if(old&&old.getAttribute('data-sig')===sig)return;
+ var el=old||document.createElement('button');
+ el.type='button';el.id='edPhaseAReco';el.setAttribute('data-sig',sig);
+ var parts=[];
+ if(lv)parts.push(t('ابدأ من مستوى ','Start at level ')+lv);
+ if(skills.length)parts.push(t('مهاراتك بالترتيب: ','Your skills in order: ')+
+  skills.map(function(k){return t(SKILLS[k][0],SKILLS[k][1]);}).join(' ← '));
+ if(goals.length)parts.push(t('هدفك: ','Your goal: ')+
+  goals.map(function(k){return t(GOALS[k][0],GOALS[k][1]);}).join('، '));
+ if(p.minutes)parts.push(p.minutes+t(' دقيقة يومياً',' minutes a day'));
+ el.innerHTML='<b>🎯 '+t('مقترح لك حسب إعدادك','Recommended for you')+'</b><span>'+
+  esc(parts.join(' · '))+'</span>';
+ el.onclick=function(){
+  if(lv&&window.__edRedesign&&window.__edRedesign.showMap)
+   window.__edRedesign.showMap(lv);
+ };
+ if(!old){
+  var card=home.querySelector('.edr-card');
+  if(card&&card.parentNode)card.parentNode.insertBefore(el,card.nextSibling);
+  else home.appendChild(el);
+ }
+}
+/* 8) Wrong-review button back on home when S.wrong is non-empty.
+   It opens the existing دفتر أخطائي (no duplicate system); if the
+   notebook is empty it falls back to the original wrong review. */
+function injectWrong(){
+ var home=document.querySelector('[data-edr-home]');if(!home)return;
+ var wrongN=0,ebN=0;
+ try{wrongN=Object.keys(S.wrong||{}).length;}catch(e){}
+ try{ebN=window.__edErrBook?window.__edErrBook.count():0;}catch(e){}
+ var old=home.querySelector('#edPhaseAWrong');
+ if(!wrongN&&!ebN){if(old)old.remove();return;}
+ var n=wrongN||ebN;
+ var sig=n+'/'+ebN+'/'+(en()?'en':'ar');
+ if(old&&old.getAttribute('data-sig')===sig)return;
+ var el=old||document.createElement('button');
+ el.type='button';el.id='edPhaseAWrong';el.setAttribute('data-sig',sig);
+ el.innerHTML='📕 '+t('مراجعة أخطائي','Review my mistakes')+' ('+n+')'+
+  '<span>'+t('دفتر أخطائي: تدرّب على أسئلتك الخاطئة حتى تتقنها',
+             'My Error Notebook: practise your wrong answers until you master them')+'</span>';
+ el.onclick=function(){
+  var eb=0;try{eb=window.__edErrBook?window.__edErrBook.count():0;}catch(e){}
+  if(eb>0){
+   if(window.__edIsPro===true&&window.__edErrBook)window.__edErrBook.open();
+   else if(window.__edProGate&&window.__edProGate.upgrade)window.__edProGate.upgrade();
+   else if(window.__edErrBook)window.__edErrBook.open();
+  }else if(typeof startReview==='function')startReview();
+ };
+ if(!old){
+  var reco=home.querySelector('#edPhaseAReco');
+  var card=home.querySelector('.edr-card');
+  var anchor=reco||card;
+  if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(el,anchor.nextSibling);
+  else home.appendChild(el);
+ }
+}
+function tick(){syncMinutes();injectActions();injectReco();injectWrong();}
+tick();setInterval(tick,900);
+window.__edPhaseA={syncMinutes:syncMinutes};
+})();
+</` + 'script>';
+  if(!html.includes('id="english-diploma-phase-a"')){
+    html=html.replace('</body>',blockA+'\n</body>');
+  }
+})();
+
+
 fs.writeFileSync(file, html, 'utf8');
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
