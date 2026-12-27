@@ -13203,8 +13203,8 @@ function info(){
   var o={sw:'serviceWorker' in navigator&&location.protocol.indexOf('http')===0,active:false,files:null,ver:'',usage:null,quota:null,online:navigator.onLine};
   var jobs=[];
   if(o.sw)jobs.push(navigator.serviceWorker.getRegistration().then(function(r){o.active=!!(r&&r.active);o.reg=r;}).catch(function(){}));
-  if(window.caches)jobs.push(caches.keys().then(function(ks){var k=ks.filter(function(n){return n.indexOf('english-diploma-shell-v')===0;}).sort().pop();
-    if(!k)return;o.ver=k.replace('english-diploma-shell-','');return caches.open(k).then(function(c){return c.keys();}).then(function(r){o.files=r.length;});}).catch(function(){}));
+  if(window.caches)jobs.push(caches.keys().then(function(ks){var k=ks.filter(function(n){return n.indexOf('english-diploma-v')===0;}).sort().pop();
+    if(!k)return;o.ver=k.replace('english-diploma-','');return caches.open(k).then(function(c){return c.keys();}).then(function(r){o.files=r.length;});}).catch(function(){}));
   if(navigator.storage&&navigator.storage.estimate)jobs.push(navigator.storage.estimate().then(function(e){o.usage=e.usage;o.quota=e.quota;}).catch(function(){}));
   return Promise.all(jobs).then(function(){return o;});
 }
@@ -15290,7 +15290,7 @@ async function openSheet(){
   '<div class="sub">'+t('طاقتك ','Your energy ')+'<b>'+(isPro()?'∞':state.energy+'/100')+'</b> · 💎 <b>'+state.gems+'</b>'+
   (state.next?' · '+fmtNext(state.next):'')+
   '<br>'+t('كل سؤال يخصم نقطة طاقة، وتتجدد 10 نقاط كل ساعة. 5 إجابات صحيحة متتالية = تكسب 1–5 جواهر عشوائياً.',
-           'Each question costs 1 energy; +10 every hour. 5 correct in a row = +1–5 gems at random.')+'</div>'+
+           'Each question costs 1 energy; +10 every hour. 5 correct in a row = +1–5 gems at random.')+'</div><div id="edAdmStudents"></div>'+
   '<h3>🛒 '+t('متجر الطاقة','Energy shop')+'</h3><div class="packs">'+packs+'</div>'+
   '<h3>🎁 '+t('صناديق المكافآت','Reward chests')+' ('+state.chests.length+')</h3>'+
   '<div class="chests">'+chests+'</div>'+
@@ -15544,11 +15544,18 @@ async function openAdmin(){
  if(!r||!r.ok||!r.j||!r.j.ok){body.textContent='تعذّر تحميل اللوحة (تأكد أنك داخل بحساب الإدارة).';return}
  var s=r.j.stats;
  function box(t,v){return '<div style="border:1.5px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;text-align:center"><b style="font-size:20px">'+esc(v==null?'—':v)+'</b><br><small>'+t+'</small></div>'}
+ function cbox(t,v,k){return '<button type="button" data-adm-list="'+k+'" style="border:1.5px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;text-align:center;background:transparent;color:inherit;cursor:pointer;font:inherit"><b style="font-size:20px">'+esc(v==null?'—':v)+'</b><br><small>'+t+' ▼</small></button>'}
  body.innerHTML='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px">'+
-  box('الطلاب',s.users)+box('احترافي نشط',s.pro_active)+box('بلاغات جديدة',s.tickets_new)+
-  box('أخطاء جديدة',s.errors_new)+box('دعوات ناجحة',s.referrals_ok)+box('دعوات مرفوضة',s.referrals_rejected)+
-  box('إيميلات بالانتظار',s.email_pending)+box('إيميلات أُرسلت',s.email_sent)+'</div>'+
+  cbox('الطلاب',s.users,'students')+cbox('احترافي نشط',s.pro_active,'pro')+cbox('بلاغات جديدة',s.tickets_new,'tickets_new')+
+  cbox('أخطاء جديدة',s.errors_new,'errors_new')+cbox('دعوات ناجحة',s.referrals_ok,'ref_ok')+cbox('دعوات مرفوضة',s.referrals_rejected,'ref_rej')+
+  cbox('إيميلات بالانتظار',s.email_pending,'email_pending')+cbox('إيميلات أُرسلت',s.email_sent,'email_sent')+'</div><div id="edAdmStudents"></div>'+
   '<h3>البلاغات</h3><div id="edAdmTickets">…</div><h3>الأخطاء المتكررة</h3><div id="edAdmErrors">…</div>';
+ body.querySelectorAll('[data-adm-list]').forEach(function(btn){btn.onclick=async function(){var kind=btn.getAttribute('data-adm-list');var pro=kind==='pro';var host=body.querySelector('#edAdmStudents');host.innerHTML='<p>جارٍ التحميل…</p>';var rr=await call({action:'admin_list',kind:kind});if(!rr||!rr.j||!rr.j.ok){host.innerHTML='<p>تعذّر تحميل القائمة.</p>';return}var list=rr.j.items||rr.j.students||[];host.innerHTML='<h3>'+({students:'كل الطلاب',pro:'المشتركون الاحترافيون',tickets_new:'بلاغات جديدة',errors_new:'أخطاء جديدة',ref_ok:'دعوات ناجحة',ref_rej:'دعوات مرفوضة',email_pending:'إيميلات بالانتظار',email_sent:'إيميلات أُرسلت'}[kind]||kind)+' ('+list.length+')</h3>'+(list.length?list.map(function(x){
+if(kind==='tickets_new')return '<div style="border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;margin:8px 0"><b>'+esc(x.title||'-')+'</b><br><small dir="ltr">'+esc(x.ref||'')+'</small> · '+esc(x.user_name||'')+' <small dir="ltr">'+esc(x.user_email||'')+'</small><br><small>'+esc(String(x.created_at||'').slice(0,10))+'</small></div>';
+if(kind==='errors_new')return '<div style="border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;margin:8px 0"><b>'+esc(x.kind||'-')+'</b> ×'+esc(x.occurrences)+'<br><small>'+esc(x.message||'')+'</small><br><small>'+esc(String(x.last_seen||'').slice(0,10))+'</small></div>';
+if(kind==='ref_ok'||kind==='ref_rej')return '<div style="border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;margin:8px 0"><b>'+esc(x.inviter_name||'-')+'</b> ← '+esc(x.invitee_name||'-')+'<br><small dir="ltr">'+esc(x.invitee_email||'')+'</small><br><small>'+esc(String(x.created_at||'').slice(0,10))+(x.reject_reason?' · '+esc(x.reject_reason):'')+'</small></div>';
+if(kind==='email_pending'||kind==='email_sent')return '<div style="border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;margin:8px 0"><b>'+esc(x.subject||'-')+'</b><br><small>'+esc(x.kind||'')+' · '+esc(String(x.created_at||'').slice(0,10))+(x.sent_at?' · أُرسل '+esc(String(x.sent_at).slice(0,10)):'')+(x.last_error?'<br>'+esc(x.last_error):'')+'</small></div>';
+return '<div style="border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:10px;margin:8px 0"><b>'+esc(x.name||'-')+'</b> '+(x.plan==='pro'?'⭐ احترافي':'مجاني')+'<br><small dir="ltr">'+esc(x.email||'')+'</small><br><small>انضم: '+esc(String(x.joined_at||'').slice(0,10))+(x.plan==='pro'?'<br>باقي '+esc(x.days_left)+' يوم · ينتهي '+esc(String(x.pro_until||'').slice(0,10)):'')+'</small></div>'}).join(''):'<p>لا يوجد طلاب.</p>');host.scrollIntoView({behavior:'smooth'});};});
  var rt=await call({action:'admin_tickets'});
  var th=body.querySelector('#edAdmTickets');
  if(rt&&rt.j&&rt.j.tickets){
@@ -20698,78 +20705,6 @@ try{
   };
  }
 }catch(e){}
-})();
-</script>
-<script id="english-diploma-audio-download">
-(function(){
-'use strict';
-var VOICES=['child-female','child-male','female','male','youth-male'];
-var TOTAL=30252,SIZE_MB=363,running=false,paused=false;
-function state(){try{return JSON.parse(localStorage.getItem('ed-audio-dl')||'{}');}catch(e){return{};}}
-function saveState(s){try{localStorage.setItem('ed-audio-dl',JSON.stringify(s));}catch(e){}}
-function isHome(){var b=document.body;return b&&b.getAttribute('data-tab')==='home'&&document.getElementById('edHomeMiniRow');}
-function box(){
- if(state().complete)return null;
- var old=document.getElementById('edAudioDl');if(old)return old;
- if(!isHome())return null;
- var d=document.createElement('div');d.id='edAudioDl';
- d.setAttribute('style','display:flex;align-items:center;gap:8px;margin:8px 0;padding:8px 10px;border:1px solid rgba(128,128,128,.3);border-radius:12px;font-size:13px');
- var s=state();
- d.innerHTML='<span>⬇️ تنزيل الصوتيات</span><small style="opacity:.75">'+SIZE_MB+'MB · دون إنترنت</small>'+
-  '<span id="edAudioDlProg" style="margin-inline-start:auto">'+(s.done?Math.round(s.done/TOTAL*100)+'%':'')+'</span>'+
-  '<button type="button" id="edAudioDlBtn" class="dsbtn">'+(s.done?'استئناف':'تنزيل')+'</button>'+
-  (s.done?'<button type="button" id="edAudioDlDel" class="dsbtn" aria-label="حذف">🗑</button>':'');
- var row=document.getElementById('edHomeMiniRow');
- row.parentNode.insertBefore(d,row.nextSibling);
- d.querySelector('#edAudioDlBtn').onclick=function(){running?pause():start();};
- var del=d.querySelector('#edAudioDlDel');if(del)del.onclick=delAll;
- return d;
-}
-function prog(done,bytes){
- var el=document.getElementById('edAudioDlProg');
- if(el)el.textContent=Math.round(done/TOTAL*100)+'% · '+done.toLocaleString()+'/'+TOTAL.toLocaleString()+(bytes?' · '+Math.round(bytes/1048576)+'MB':'');
- var s=state();s.done=done;saveState(s);
-}
-function pause(){paused=true;running=false;var b=document.getElementById('edAudioDlBtn');if(b)b.textContent='استئناف';}
-function delAll(){
- if(!confirm('حذف الصوتيات المنزلة؟'))return;
- pause();saveState({});
- if(window.caches)caches.delete('english-diploma-audio-v1').then(function(){var d=document.getElementById('edAudioDl');if(d)d.remove();box();});
-}
-function finish(){
- saveState({done:TOTAL,complete:1});running=false;
- var d=document.getElementById('edAudioDl');if(d)d.remove();
- try{toast('✅ اكتمل تنزيل الصوتيات، تعمل الآن دون إنترنت');}catch(e){}
-}
-function start(){
- if(running)return;running=true;paused=false;
- var b=document.getElementById('edAudioDlBtn');if(b)b.textContent='إيقاف مؤقت';
- fetch('voice-manifest.json').then(function(r){if(!r.ok)throw new Error('manifest');return r.json();}).then(function(list){
-  var i=0,done=0,bytes=0,active=0;
-  return caches.open('english-diploma-audio-v1').then(function(cache){
-   return new Promise(function(resolve){
-    function next(){
-     if(paused){resolve();return;}
-     if(i>=list.length){if(active===0)resolve();return;}
-     var item=list[i++];active++;
-     var url=(typeof edTtsUrl==='function')?edTtsUrl(item[0],'en-US',.9,VOICES[item[1]]):null;
-     if(!url){active--;done++;next();return;}
-     var key=url.replace(/([?&])rate=[^&]*&/,'$1');
-     cache.match(key).then(function(hit){
-      if(hit){done++;if(done%50===0)prog(done,bytes);active--;next();return;}
-      return fetch(url).then(function(res){
-       if(!res.ok)throw new Error('tts');
-       return res.clone().blob().then(function(bl){bytes+=bl.size;});
-      }).then(function(){done++;if(done%20===0)prog(done,bytes);active--;next();});
-     }).catch(function(){active--;next();});
-    }
-    for(var k=0;k<4;k++)next();
-    var iv=setInterval(function(){if(paused||(i>=list.length&&active===0)){clearInterval(iv);prog(done,bytes);if(!paused&&done>=TOTAL*0.99)finish();else if(!paused){running=false;var bb=document.getElementById('edAudioDlBtn');if(bb)bb.textContent='استئناف';}resolve();}},800);
-   });
-  });
- }).catch(function(){running=false;try{toast('تعذر بدء التنزيل، تحقق من الإنترنت');}catch(e){}});
-}
-setInterval(function(){if(!state().complete)box();},1200);
 })();
 </script>
 </body></html>
