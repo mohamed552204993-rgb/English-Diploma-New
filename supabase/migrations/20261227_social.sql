@@ -250,14 +250,29 @@ begin
   if uid is null then raise exception 'login_required'; end if;
   if char_length(q)<2 then return '[]'::jsonb; end if;
   perform public.ed_ensure_profile(uid);
-  return coalesce((select jsonb_agg(public.ed_social_card(u.id,uid)
-                                     order by public.ed_current_display_name(u.id))
+  -- Return the same card shape the UI renders for friends/search
+  -- (userRow): card + level + last_active_at (hidden when the student
+  -- hid their stats), matching ed_friends_list exactly.
+  return coalesce((select jsonb_agg(
+      public.ed_social_card(u.id,uid)||jsonb_build_object(
+        'level',case when l.lessons>=140 then 'C2' when l.lessons>=113 then 'C1'
+                     when l.lessons>=86 then 'B2' when l.lessons>=58 then 'B1'
+                     when l.lessons>=28 then 'A2' else 'A1' end,
+        'last_active_at',case when coalesce(p.hide_stats,false) then null
+                              else l.updated_at end)
+      order by public.ed_current_display_name(u.id))
     from auth.users u
+    left join public.ed_profiles p on p.user_id=u.id
+    left join lateral (
+      select case when jsonb_typeof(data->'done')='object'
+                  then (select count(*) from jsonb_object_keys(data->'done'))
+                  else 0 end as lessons, updated_at
+        from public.progress where user_id=u.id) l on true
    where u.id<>uid
      and not public.ed_blocked_either(u.id,uid)
      and (public.ed_current_display_name(u.id) ilike '%'||q||'%'
-       or exists(select 1 from public.ed_profiles p
-                  where p.user_id=u.id and p.username ilike '%'||q||'%'))
+       or exists(select 1 from public.ed_profiles p2
+                  where p2.user_id=u.id and p2.username ilike '%'||q||'%'))
    limit 30),'[]'::jsonb);
 end $$;
 
