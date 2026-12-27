@@ -243,6 +243,8 @@ begin
 end $$;
 
 -- ---------- search / profile / settings ----------
+drop function if exists public.ed_search_users(text);
+drop function if exists public.ed_social_search(text);
 create or replace function public.ed_social_search(p_q text)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare uid uuid:=auth.uid(); q text:=trim(coalesce(p_q,''));
@@ -276,6 +278,7 @@ begin
    limit 30),'[]'::jsonb);
 end $$;
 
+drop function if exists public.ed_social_profile(uuid);
 create or replace function public.ed_social_profile(p_user uuid default null)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare uid uuid:=auth.uid(); target uuid; card jsonb; prof public.ed_profiles;
@@ -359,6 +362,7 @@ begin
       'hide_stats',prof.hide_stats) else null end);
 end $$;
 
+drop function if exists public.ed_social_update_profile(text,text,text,text,text,boolean);
 create or replace function public.ed_social_update_profile(
   p_username text default null,p_bio text default null,
   p_friend_requests_from text default null,
@@ -397,6 +401,7 @@ begin
 end $$;
 
 -- ---------- friend requests / friendships / block / report ----------
+drop function if exists public.ed_friend_request_send(uuid);
 create or replace function public.ed_friend_request_send(p_user uuid)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare uid uuid:=auth.uid(); rid uuid;
@@ -428,6 +433,7 @@ begin
   return jsonb_build_object('ok',true,'id',rid);
 end $$;
 
+drop function if exists public.ed_friend_request_respond(uuid,boolean);
 create or replace function public.ed_friend_request_respond(
   p_request uuid,p_accept boolean)
 returns jsonb language plpgsql security definer set search_path=public as $$
@@ -455,6 +461,7 @@ begin
   return jsonb_build_object('ok',true,'accepted',p_accept);
 end $$;
 
+drop function if exists public.ed_friend_request_cancel(uuid);
 create or replace function public.ed_friend_request_cancel(p_request uuid)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare uid uuid:=auth.uid();
@@ -467,6 +474,7 @@ begin
   return jsonb_build_object('ok',true);
 end $$;
 
+drop function if exists public.ed_friend_requests_list();
 create or replace function public.ed_friend_requests_list()
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare uid uuid:=auth.uid();
@@ -487,6 +495,7 @@ begin
      where r.requester_id=uid and r.status='pending'),'[]'::jsonb));
 end $$;
 
+drop function if exists public.ed_friends_list();
 create or replace function public.ed_friends_list()
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare uid uuid:=auth.uid();
@@ -514,6 +523,7 @@ begin
     '[]'::jsonb);
 end $$;
 
+drop function if exists public.ed_friend_remove(uuid);
 create or replace function public.ed_friend_remove(p_user uuid)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare uid uuid:=auth.uid();
@@ -525,6 +535,7 @@ begin
   return jsonb_build_object('ok',true);
 end $$;
 
+drop function if exists public.ed_user_block(uuid,boolean);
 create or replace function public.ed_user_block(p_user uuid,p_block boolean)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare uid uuid:=auth.uid();
@@ -548,6 +559,7 @@ begin
   return jsonb_build_object('ok',true,'blocked',p_block);
 end $$;
 
+drop function if exists public.ed_user_report(uuid,text);
 create or replace function public.ed_user_report(p_user uuid,p_reason text)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare uid uuid:=auth.uid();
@@ -563,6 +575,7 @@ end $$;
 
 -- ---------- community audience enforcement ----------
 drop function if exists public.ed_voice_publish(text,text,text,text,text,text,text,int,text);
+drop function if exists public.ed_voice_publish(text,text,text,text,text,text,text,int,text,text);
 create or replace function public.ed_voice_publish(
   p_audio_path text,p_level text,p_lesson_id text,p_lesson_title text,
   p_kind text,p_prompt text,p_transcript text,p_duration_sec int,
@@ -609,6 +622,7 @@ begin
   return jsonb_build_object('ok',true,'id',new_id,'audience',aud);
 end $$;
 
+drop function if exists public.ed_voice_set_audience(uuid,text);
 create or replace function public.ed_voice_set_audience(
   p_post uuid,p_audience text)
 returns jsonb language plpgsql security definer set search_path=public as $$
@@ -623,6 +637,7 @@ begin
   return jsonb_build_object('ok',true,'audience',p_audience);
 end $$;
 
+drop function if exists public.ed_voice_feed(text,int);
 create or replace function public.ed_voice_feed(
   p_level text default null,p_limit int default 30)
 returns jsonb language plpgsql stable security definer set search_path=public as $$
@@ -647,6 +662,7 @@ begin
        limit least(greatest(coalesce(p_limit,30),1),50)) t),'[]'::jsonb));
 end $$;
 
+drop function if exists public.ed_voice_post(uuid);
 create or replace function public.ed_voice_post(p_post uuid)
 returns jsonb language plpgsql stable security definer set search_path=public as $$
 declare uid uuid:=auth.uid(); row jsonb;
@@ -668,6 +684,7 @@ begin
   return row;
 end $$;
 
+drop function if exists public.ed_voice_replies_list(uuid);
 create or replace function public.ed_voice_replies_list(p_post uuid)
 returns jsonb language plpgsql stable security definer set search_path=public as $$
 declare uid uuid:=auth.uid();
@@ -684,6 +701,7 @@ begin
      order by r.created_at asc limit 200) t),'[]'::jsonb);
 end $$;
 
+drop function if exists public.ed_voice_reply(uuid,text,text,text);
 create or replace function public.ed_voice_reply(
   p_post uuid,p_kind text,p_body text,p_audio_path text)
 returns jsonb language plpgsql security definer set search_path=public as $$
@@ -717,6 +735,7 @@ begin
   return jsonb_build_object('ok',true,'id',new_id);
 end $$;
 
+drop function if exists public.ed_voice_toggle_like(uuid);
 create or replace function public.ed_voice_toggle_like(p_post uuid)
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare uid uuid:=auth.uid(); owner uuid; liked boolean; cnt int;
@@ -749,6 +768,7 @@ begin
 end $$;
 
 -- notifications: include social types (post may be null)
+drop function if exists public.ed_voice_notifications_list(int);
 create or replace function public.ed_voice_notifications_list(p_limit int default 30)
 returns jsonb language plpgsql stable security definer set search_path=public as $$
 declare uid uuid:=auth.uid();
@@ -855,4 +875,26 @@ grant execute on function public.ed_user_block(uuid,boolean) to authenticated;
 grant execute on function public.ed_user_report(uuid,text) to authenticated;
 grant execute on function public.ed_voice_publish(text,text,text,text,text,text,text,int,text,text) to authenticated;
 grant execute on function public.ed_voice_set_audience(uuid,text) to authenticated;
+-- Legacy alias: older deployed builds call ed_search_users(p_q);
+-- canonical name is ed_social_search(p_q) above. Same body, same grant.
+create or replace function public.ed_search_users(p_q text)
+returns jsonb language sql security definer set search_path=public as $$
+  select public.ed_social_search(p_q);
+$$;
+revoke all on function public.ed_search_users(text) from public,anon;
+grant execute on function public.ed_search_users(text) to authenticated;
+-- Grants for the community RPCs redefined above (drop+recreate loses
+-- the grants the earlier community migration gave them).
+revoke all on function public.ed_voice_feed(text,int) from public,anon;
+revoke all on function public.ed_voice_post(uuid) from public,anon;
+revoke all on function public.ed_voice_replies_list(uuid) from public,anon;
+revoke all on function public.ed_voice_reply(uuid,text,text,text) from public,anon;
+revoke all on function public.ed_voice_toggle_like(uuid) from public,anon;
+revoke all on function public.ed_voice_notifications_list(int) from public,anon;
+grant execute on function public.ed_voice_feed(text,int) to authenticated;
+grant execute on function public.ed_voice_post(uuid) to authenticated;
+grant execute on function public.ed_voice_replies_list(uuid) to authenticated;
+grant execute on function public.ed_voice_reply(uuid,text,text,text) to authenticated;
+grant execute on function public.ed_voice_toggle_like(uuid) to authenticated;
+grant execute on function public.ed_voice_notifications_list(int) to authenticated;
 notify pgrst,'reload schema';
