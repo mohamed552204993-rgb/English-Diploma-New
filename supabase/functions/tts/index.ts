@@ -27,6 +27,15 @@
 // via the AI_API_KEY secret shared with ai-tutor, cached the same
 // way. A Gemini failure also returns 502.
 //
+// Abuse protection (2026-12-28): stored audio stays free for
+// everyone (guests learn with the full stored curriculum, no auth).
+// Only NOVEL text generation (cache miss = paid Polly/Gemini call)
+// is rate-limited: guests 30/hour/IP, signed-in 120/hour/user,
+// plus a global 1000 generations/day wallet cap. Tradeoff: an
+// attacker rotating IPs/accounts can still burn the global cap,
+// after which novel phrases wait until tomorrow while all stored
+// lesson audio keeps working.
+//
 // Cache hits carry X-TTS-Engine: stored; fresh generations carry
 // polly-generative / polly / gemini. Responses keep the one-year
 // immutable Cache-Control plus a deterministic v7 ETag, so each
@@ -451,6 +460,69 @@ async function pollyTts(
   }
 }
 
+
+// --- generation rate limiting (cache misses only) ----------------
+const genBuckets = new Map<string, { start: number; n: number }>();
+function localGenAllowed(key: string, limit: number, windowMs: number): boolean {
+  const now = Date.now();
+  const b = genBuckets.get(key);
+  if (!b || now - b.start >= windowMs) {
+    genBuckets.set(key, { start: now, n: 1 });
+    if (genBuckets.size > 5000) genBuckets.clear();
+    return true;
+  }
+  b.n++;
+  return b.n <= limit;
+}
+async function dbRateHit(
+  cfg: StorageCfg, bucket: string, key: string, limit: number, windowSeconds: number,
+): Promise<boolean | null> {
+  try {
+    const r = await fetch(`${cfg.url}/rest/v1/rpc/ed_rate_hit`, {
+      method: "POST",
+      headers: { ...storageHeaders(cfg), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        p_bucket: bucket, p_key: key, p_limit: limit, p_window_seconds: windowSeconds,
+      }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!r.ok) return null; // migration not deployed yet: local bucket still applies
+    return (await r.json()) === true;
+  } catch {
+    return null;
+  }
+}
+async function generationAllowed(req: Request, cfg: StorageCfg | null): Promise<boolean> {
+  const ip = (req.headers.get("cf-connecting-ip") ||
+    (req.headers.get("x-forwarded-for") || "").split(",")[0] || "unknown").trim();
+  const auth = req.headers.get("authorization") || "";
+  let userKey: string | null = null;
+  if (cfg && auth.startsWith("Bearer ") && auth.length > 40) {
+    try {
+      const anon = (Deno.env.get("SUPABASE_ANON_KEY") || "").trim();
+      const r = await fetch(`${cfg.url}/auth/v1/user`, {
+        headers: { apikey: anon || cfg.key, Authorization: auth },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (r.ok) {
+        const u = await r.json().catch(() => null);
+        if (u?.id) userKey = "u:" + u.id;
+      }
+    } catch { /* treat as guest */ }
+  }
+  const key = userKey || "ip:" + (await sha256Hex(ip)).slice(0, 32);
+  const limit = userKey ? 120 : 30;
+  if (!localGenAllowed(key, limit, 3600_000)) return false;
+  if (!localGenAllowed("global", 1000, 86400_000)) return false;
+  if (cfg) {
+    const perCaller = await dbRateHit(cfg, "tts_gen", key, limit, 3600);
+    if (perCaller === false) return false;
+    const global = await dbRateHit(cfg, "tts_gen_global", "all", 1000, 86400);
+    if (global === false) return false;
+  }
+  return true;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   if (req.method !== "GET") return new Response("method_not_allowed", { status: 405, headers: cors });
@@ -473,8 +545,10 @@ Deno.serve(async (req) => {
   const isArabic = lang.startsWith("ar");
   const normLang = isArabic ? "ar" : "en"; // en-GB shares en audio
 
-  let pollySpec: PollyVoice = POLLY_VOICE_MAP[voiceParam] ??
-    POLLY_VOICE_MAP[voiceKind];
+  if (!(voiceParam in POLLY_VOICE_MAP)) {
+    return new Response("invalid_voice", { status: 400, headers: cors });
+  }
+  let pollySpec: PollyVoice = POLLY_VOICE_MAP[voiceParam];
   // engine=neural|generative still honoured for the main pair.
   const engineParam = u.searchParams.get("engine");
   if ((voiceParam === "female" || voiceParam === "male") && engineParam === "neural") {
@@ -509,7 +583,15 @@ Deno.serve(async (req) => {
     console.error("tts_storage_not_configured");
   }
 
-  // Miss: generate with the one engine for the language.
+  // Miss: novel text = paid generation, rate-limited (see header).
+  if (!(await generationAllowed(req, cfg))) {
+    return new Response("tts_rate_limited", {
+      status: 429,
+      headers: { ...cors, "Retry-After": "3600" },
+    });
+  }
+
+  // Generate with the one engine for the language.
   let got: { bytes: Uint8Array; mime: string; voice: string } | null = null;
   let storable = true;
   if (isArabic) {

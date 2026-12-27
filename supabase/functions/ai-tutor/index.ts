@@ -86,6 +86,28 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
     return json({ error: "unauthorized" }, 401);
   }
 
+  // Banned accounts stop here even with a still-valid access token.
+  ctx.stage = "ban_check";
+  {
+    const svc0 = env("SUPABASE_SERVICE_ROLE_KEY");
+    if (svc0) {
+      try {
+        const r = await fetch(`${supabaseUrl}/rest/v1/rpc/ed_ban_status`, {
+          method: "POST",
+          headers: { apikey: svc0,
+            ...(svc0.startsWith("sb_") ? {} : { Authorization: `Bearer ${svc0}` }),
+            "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(10000),
+          body: JSON.stringify({ p_user: user.id }),
+        });
+        if (r.ok) {
+          const b = await r.json().catch(() => null);
+          if (b?.banned === true) return json({ error: "account_banned" }, 403);
+        }
+      } catch { /* ban check must not take the tutor down */ }
+    }
+  }
+
   // Pro-only (Mohammed 2026-12-24): free plan is A1-C2 lessons only, so the
   // AI tutor requires an active pro subscription (100/day). Checked
   // server-side against the live subscriptions table; a free user gets
