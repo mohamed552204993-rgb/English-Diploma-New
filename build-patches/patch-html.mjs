@@ -7396,6 +7396,10 @@ function renderSearch(el){
   var r=await rpc('ed_social_search',{p_q:q});
   if(!r.ok&&(r.status===400||r.status===404))
    r=await rpc('ed_search_users',{p_q:q});
+  /* Live divergent version names the argument p_query, so the p_q
+     call 404s there; retry with that name before giving up. */
+  if(!r.ok&&(r.status===400||r.status===404))
+   r=await rpc('ed_search_users',{p_query:q});
   if(!r.ok){box.innerHTML='<div class="card">'+esc(errText(r))+'</div>';return;}
   var rows=(Array.isArray(r.j)?r.j:[]).map(function(u){u=u||{};
    return {user_id:u.user_id||u.id,display_name:u.display_name||u.name||u.full_name,
