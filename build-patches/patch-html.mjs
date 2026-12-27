@@ -10783,6 +10783,236 @@ window.__edEnglishQuality=function(text,extraWords){
   console.log('CONTINUE-BTN: «متابعة» after answering, no auto-advance (core/quiz/exams/SRS/cumulative/errbook).');
 })();
 
+/* ===== «متابعة» on ALL question renderers (Mohammed, 2026-12-28) =====
+   «اريد علا الكل مو كل شي شويه يجي له غلط» — exhaustive follow-up to
+   PR #185. His video: an extended-piece question showed wrong-answer
+   feedback with NO «متابعة». Root cause: renderExt shows every piece
+   question on one page and only called cb() in finish() after ALL of
+   them were answered, so the PR #185 wrapper button could only appear
+   at the very end, never below an individual question's feedback.
+   This block, without changing design/content/scoring:
+   1) Extended piece: «متابعة» below each question's feedback/example,
+      in normal flow, full width; one tap scrolls to exactly the next
+      unanswered question; the last answer keeps finish() + the PR #185
+      «متابعة» to the next lesson step (XP/progress counted once, in
+      finish(), unchanged). No timer/auto-advance anywhere.
+   2) Every pre-existing manual post-feedback next button is renamed
+      to the same «متابعة» (foundation alpha/numbers/games quizzes and
+      writing rounds, pronunciation-studio quiz, specialisation quiz
+      and path quiz, vocabulary builder, conversation practice,
+      skills-curriculum next-lesson button).
+   3) A small runtime enhancer adds the same «متابعة» below feedback
+      (or below the answered question where feedback is submit-all)
+      in the renderers that had none: skills-curriculum questions
+      (cq radios), independent skills tests (skillq radios + result),
+      timed mock exam (mq radios — continue between questions WITHOUT
+      revealing correctness; feedback still only after submit, timer
+      and scoring unchanged), grammar quiz cards, specialisation
+      reading/listening mcq cards, old reading/listening/grammar
+      section questions, CEFR assessment result, and speaking-
+      production part feedback. One tap scrolls to exactly the next
+      question (or the submit/result control for the last one).
+      Nothing auto-advances; explicit skip buttons are untouched. */
+(function(){
+  function repAll(oldStr,newStr,label,minCount){
+    var n=html.split(oldStr).length-1;
+    if(n<(minCount||1))throw new Error('CONTINUE-ALL anchor not found ('+n+'): '+label);
+    html=html.split(oldStr).join(newStr);
+    return n;
+  }
+  /* 1) Extended piece per-question «متابعة». */
+  repAll("   why.innerHTML=(ok?'✅ صحيح. ':'❌ الإجابة الصحيحة مظللة بالأخضر. ')+esc(q[3]||'');\n"+
+         "   if(Object.keys(answered).length>=p.q.length)finish();",
+         "   why.innerHTML=(ok?'✅ صحيح. ':'❌ الإجابة الصحيحة مظللة بالأخضر. ')+esc(q[3]||'');\n"+
+         "   if(Object.keys(answered).length>=p.q.length){finish();return;}\n"+
+         "   /* «متابعة» below this question's feedback (Mohammed 2026-12-28):\n"+
+         "      in-flow, full width, covers nothing; one tap goes to exactly\n"+
+         "      the next unanswered question. No auto-advance. */\n"+
+         "   if(!why.parentNode.querySelector('[data-ed-ext-continue]')){\n"+
+         "    var cb2=document.createElement('button');\n"+
+         "    cb2.type='button';cb2.className='btn';cb2.setAttribute('data-ed-ext-continue',String(qi));\n"+
+         "    cb2.style.cssText='display:block;width:100%;margin:14px 0 6px;padding:14px;min-height:52px;font-size:calc(17px*var(--ed-font-scale,1));font-weight:700;position:static';\n"+
+         "    cb2.textContent='متابعة';\n"+
+         "    cb2.onclick=function(){\n"+
+         "     for(var k=0;k<p.q.length;k++){\n"+
+         "      if(answered[k]==null){\n"+
+         "       var nb=host.querySelector('[data-q=\"'+k+'\"]');\n"+
+         "       var target=nb?nb.parentNode:null;\n"+
+         "       if(target)try{target.scrollIntoView({behavior:'smooth',block:'start'});}catch(e){}\n"+
+         "       return;\n"+
+         "      }\n"+
+         "     }\n"+
+         "    };\n"+
+         "    why.parentNode.appendChild(cb2);\n"+
+         "    setTimeout(function(){try{cb2.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){}},60);\n"+
+         "   }",
+         'extended piece per-question continue');
+  /* 2) Rename existing manual post-feedback next buttons to «متابعة». */
+  repAll("i+1>=n?'عرض النتيجة':'السؤال التالي ←'","'متابعة'",'foundation quizzes next',3);
+  repAll("n+1>=order.length?'إنهاء':'التالي ←'","'متابعة'",'foundation writing rounds next',2);
+  repAll("Q.i+1>=Q.qs.length?'عرض النتيجة':'التالي'","'متابعة'",'pronunciation quiz next');
+  repAll("i+1>=items.length?'النتيجة':'التالي'","'متابعة'",'specialisation quiz next',2);
+  repAll("draw();}},'التالي')","draw();}},'متابعة')",'specialisation path quiz next');
+  repAll("q.i+1<n?'التالي':'عرض النتيجة'","'متابعة'",'vocabulary builder next');
+  repAll("cs.i+1>=T.length?'إنهاء':'التالي'","'متابعة'",'conversation practice next');
+  repAll('id="edCurrNext">الدرس التالي</button>','id="edCurrNext">متابعة</button>','skills curriculum next lesson');
+  /* 3) Runtime enhancer for renderers that had no continue button. */
+  var enhancer=[
+   '<script id="english-diploma-continue-all">',
+   '(function(){',
+   "'use strict';",
+   'if(window.__edContinueAll)return;window.__edContinueAll=true;',
+   'var BTN_CSS="display:block;width:100%;margin:14px 0 6px;padding:14px;min-height:52px;font-size:calc(17px*var(--ed-font-scale,1));font-weight:700;position:static";',
+   'function makeBtn(onTap){',
+   ' var b=document.createElement("button");',
+   ' b.type="button";b.className="btn edContBtn";b.setAttribute("data-ed-continue-all","1");',
+   ' b.style.cssText=BTN_CSS;b.textContent="متابعة";',
+   ' b.onclick=function(){onTap();};return b;',
+   '}',
+   'function scrollToEl(el){if(el)try{el.scrollIntoView({behavior:"smooth",block:"start"});}catch(e){}}',
+   'function hasBtn(el){return !!(el&&el.querySelector("[data-ed-continue-all]"));}', 
+   '/* Submit-all radio quizzes: skills curriculum (cq), independent',
+   '   skills tests (skillq), timed mock exam (mq). Selecting an answer',
+   '   reveals «متابعة» below that question; one tap scrolls to exactly',
+   '   the next question, or to the submit control after the last one.',
+   '   Correctness is never revealed here (mock integrity preserved). */',
+   'function scanRadios(){',
+   ' var groups={},order=[];',
+   ' document.querySelectorAll("input[type=radio]").forEach(function(r){',
+   '  if(!/^(cq|skillq|mq)\\d+$/.test(r.name))return;',
+   '  if(!groups[r.name]){groups[r.name]=[];order.push(r.name);}',
+   '  groups[r.name].push(r);',
+   ' });',
+   ' order.forEach(function(name,gi){',
+   '  var radios=groups[name];',
+   '  var label=radios[0].closest("label");',
+   '  var block=label?label.parentNode:null;',
+   '  if(!block||hasBtn(block))return;',
+   '  var btn=makeBtn(function(){',
+   '   var nextName=order[gi+1];',
+   '   if(nextName&&groups[nextName]&&groups[nextName][0]){',
+   '    var nl=groups[nextName][0].closest("label");',
+   '    scrollToEl(nl?nl.parentNode:groups[nextName][0]);return;',
+   '   }',
+   '   scrollToEl(document.querySelector("#edCurrSubmit,[data-skill-action=mark],#edMockSubmit"));',
+   '  });',
+   '  btn.style.display="none";block.appendChild(btn);',
+   '  var show=function(){btn.style.display="block";};',
+   '  radios.forEach(function(r){r.addEventListener("change",show);if(r.checked)show();});',
+   ' });',
+   '}',
+   '/* Feedback cards that had no continue: grammar quiz, specialisation',
+   '   reading/listening, old reading/listening/grammar sections. */',
+   'function scanCards(){',
+   ' document.querySelectorAll(".grx-qcard").forEach(function(card){',
+   '  var fb=card.querySelector(".grx-feedback");',
+   '  if(!fb||hasBtn(card))return;',
+   '  if(card.textContent.indexOf("ترجمتي صحيحة")>=0)return; /* self-grade pending */',
+   '  card.appendChild(makeBtn(function(){',
+   '   var cards=Array.prototype.slice.call(document.querySelectorAll(".grx-qcard"));',
+   '   var idx=cards.indexOf(card);',
+   '   for(var k=idx+1;k<cards.length;k++){if(!cards[k].querySelector(".grx-feedback")){scrollToEl(cards[k]);return;}}',
+   '   scrollToEl(document.querySelector(".grx-result")||cards[cards.length-1]);',
+   '  }));',
+   ' });',
+   ' document.querySelectorAll(".card").forEach(function(card){',
+   '  var fb=card.querySelector(":scope > .fb");',
+   '  if(!fb||hasBtn(card))return;',
+   '  var opts=card.querySelectorAll(".opt");',
+   '  if(!opts.length)return;',
+   '  var anyEnabled=false;opts.forEach(function(o){if(!o.disabled)anyEnabled=true;});',
+   '  if(anyEnabled)return; /* not answered yet */',
+   '  if(card.querySelector("button.btn")){',
+   '   var hasNext=false;',
+   '   card.querySelectorAll("button.btn").forEach(function(x){if(x.textContent.trim()==="متابعة")hasNext=true;});',
+   '   if(hasNext)return; /* quiz runner already added its own */',
+   '  }',
+   '  card.appendChild(makeBtn(function(){',
+   '   var cards=Array.prototype.slice.call(document.querySelectorAll(".card"));',
+   '   var idx=cards.indexOf(card);',
+   '   for(var k=idx+1;k<cards.length;k++){',
+   '    var o=cards[k].querySelector(".opt:not([disabled])");',
+   '    if(o){scrollToEl(cards[k]);return;}',
+   '   }',
+   '   scrollToEl(card);',
+   '  }));',
+   ' });',
+   ' document.querySelectorAll(".wp-r,.prow").forEach(function(box){',
+   '  if(hasBtn(box))return;',
+   '  var marked=false;',
+   '  box.querySelectorAll("button").forEach(function(b){',
+   '   var t=(b.textContent||"").trim();',
+   '   if(t.indexOf("✓")===0||t.indexOf("✗")===0)marked=true;',
+   '  });',
+   '  var fb=box.querySelector(":scope > .fb");',
+   '  if(!marked&&!fb)return;',
+   '  if(!box.querySelector("button"))return;',
+   '  box.appendChild(makeBtn(function(){',
+   '   var boxes=Array.prototype.slice.call(document.querySelectorAll(".wp-r,.prow"));',
+   '   var idx=boxes.indexOf(box);',
+   '   for(var k=idx+1;k<boxes.length;k++){',
+   '    var nb=boxes[k];',
+   '    if(nb.querySelector("button")&&!nb.querySelector(":scope > .fb")&&!hasBtn(nb)){scrollToEl(nb);return;}',
+   '   }',
+   '   scrollToEl(box);',
+   '  }));',
+   ' });',
+   '}',
+   '/* Result feedback: CEFR assessment and independent skills tests. */',
+   'function scanResults(){',
+   ' var cefr=document.getElementById("cefrOut");',
+   ' if(cefr&&cefr.querySelector("div")&&!hasBtn(cefr)){',
+   '  cefr.appendChild(makeBtn(function(){',
+   '   var ov=document.getElementById("edCefrOv");if(ov)ov.remove();',
+   '  }));',
+   ' }',
+   ' var skill=document.getElementById("skillFeedback");',
+   ' if(skill&&skill.querySelector(".conv-answer")&&!hasBtn(skill)){',
+   '  skill.appendChild(makeBtn(function(){',
+   '   var back=document.querySelector("[data-skill-action=back]");',
+   '   if(back)back.click();else window.scrollTo(0,0);',
+   '  }));',
+   ' }',
+   ' /* Speaking production: «متابعة» below each part feedback. */',
+   ' document.querySelectorAll("[data-sp=fb-shadow],[data-sp=fb-answer]").forEach(function(fb){',
+   '  if(!fb.textContent.trim()||hasBtn(fb.parentNode))return;',
+   '  var btn=makeBtn(function(){',
+   '   var cards=Array.prototype.slice.call(document.querySelectorAll(".edsp-card"));',
+   '   var mine=fb.closest(".edsp-card");var idx=cards.indexOf(mine);',
+   '   if(idx>=0&&cards[idx+1]){scrollToEl(cards[idx+1]);return;}',
+   '   scrollToEl(document.querySelector("[data-ed-continue]"));',
+   '  });',
+   '  fb.parentNode.appendChild(btn);',
+   ' });',
+   '}',
+   'var scheduled=false;',
+   'function scan(){',
+   ' scheduled=false;',
+   ' try{scanRadios();}catch(e){}',
+   ' try{scanCards();}catch(e){}',
+   ' try{scanResults();}catch(e){}',
+   '}',
+   'function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(scan);}',
+   'try{new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true});}catch(e){}',
+   'document.addEventListener("change",schedule,true);',
+   'document.addEventListener("click",function(){setTimeout(schedule,60);},true);',
+   'schedule();',
+   '})();',
+   '<\/script>'
+  ].join('\n');
+  if(!html.includes('english-diploma-continue-all')){
+    html=html.replace('</body>',enhancer+'\n</body>');
+  }
+  /* PWA shell cache bump so installed/web copies pick up the change. */
+  try{
+    var sw2=fs.readFileSync('www/sw.js','utf8');
+    fs.writeFileSync('www/sw.js',
+      sw2.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v15'),'utf8');
+  }catch(e){console.warn('CONTINUE-ALL sw bump: '+(e&&e.message));}
+  console.log('CONTINUE-ALL: «متابعة» on extended piece + every other question renderer.');
+})();
+
+
 fs.writeFileSync(file, html, 'utf8');
 
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
