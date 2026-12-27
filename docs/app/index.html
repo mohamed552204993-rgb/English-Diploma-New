@@ -12341,7 +12341,7 @@ function certDownload(blob,filename){
   if(!nf&&fsP&&fsP.writeFile){
     return certB64(blob).then(function(data){return fsP.writeFile({path:filename,data:data,directory:'DOCUMENTS',recursive:true});})
       .then(function(){try{toast(T('تم حفظ الشهادة في المستندات: ','Certificate saved to Documents: ')+filename);}catch(_){}return true;})
-      .catch(function(e){try{toast(T('تعذّر حفظ الشهادة: ','Could not save certificate: ')+((e&&e.message)||e));}catch(_){}return false;});
+      .catch(function(e){var shP2=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.Share;if(shP2&&shP2.share)return certB64(blob).then(function(data){return fsP.writeFile({path:filename,data:data,directory:'CACHE',recursive:true});}).then(function(r){return shP2.share({title:'Diploma English Certificate',files:[r.uri],dialogTitle:filename});}).then(function(){return true;}).catch(function(e2){if(e2&&/cancel/i.test(String(e2.message||e2)))return false;try{toast(T('تعذّر حفظ الشهادة: ','Could not save certificate: ')+((e2&&e2.message)||e2));}catch(_){}return false;});try{toast(T('تعذّر حفظ الشهادة: ','Could not save certificate: ')+((e&&e.message)||e));}catch(_){}return false;});
   }
   if(nf&&nf.save){
     return certB64(blob).then(function(data){return nf.save({filename:filename,mime:mime,data:data});})
@@ -12364,12 +12364,12 @@ function certShareFile(blob,filename){
     return certB64(blob).then(function(data){return fsP2.writeFile({path:filename,data:data,directory:'CACHE',recursive:true});})
       .then(function(r){return shP.share({title:'Diploma English Certificate',text:T('شهادتي من ديبلوما','My Diploma English certificate'),files:[r.uri],dialogTitle:filename});})
       .then(function(){return true;})
-      .catch(function(e){try{toast(T('تعذّرت المشاركة: ','Sharing failed: ')+((e&&e.message)||e));}catch(_){}return false;});
+      .catch(function(e){if(e&&/cancel|abort/i.test(String(e.message||e.name||e)))return false;try{toast(T('تعذّرت المشاركة: ','Sharing failed: ')+((e&&e.message)||e));}catch(_){}return false;});
   }
   if(nf&&nf.share){
     return certB64(blob).then(function(data){return nf.share({filename:filename,mime:mime,data:data,text:T('شهادتي من ديبلوما','My Diploma English certificate')});})
       .then(function(){return true;})
-      .catch(function(e){try{toast(T('تعذّرت المشاركة: ','Sharing failed: ')+((e&&e.message)||e));}catch(_){}return false;});
+      .catch(function(e){if(e&&/cancel|abort/i.test(String(e.message||e.name||e)))return false;try{toast(T('تعذّرت المشاركة: ','Sharing failed: ')+((e&&e.message)||e));}catch(_){}return false;});
   }
   var f;try{f=new File([blob],filename,{type:mime});}catch(_){}
   if(f&&navigator.canShare&&navigator.canShare({files:[f]})){
@@ -13203,8 +13203,8 @@ function info(){
   var o={sw:'serviceWorker' in navigator&&location.protocol.indexOf('http')===0,active:false,files:null,ver:'',usage:null,quota:null,online:navigator.onLine};
   var jobs=[];
   if(o.sw)jobs.push(navigator.serviceWorker.getRegistration().then(function(r){o.active=!!(r&&r.active);o.reg=r;}).catch(function(){}));
-  if(window.caches)jobs.push(caches.keys().then(function(ks){var k=ks.filter(function(n){return n.indexOf('english-diploma-v')===0;}).sort().pop();
-    if(!k)return;o.ver=k.replace('english-diploma-','');return caches.open(k).then(function(c){return c.keys();}).then(function(r){o.files=r.length;});}).catch(function(){}));
+  if(window.caches)jobs.push(caches.keys().then(function(ks){var k=ks.filter(function(n){return n.indexOf('english-diploma-shell-v')===0;}).sort().pop();
+    if(!k)return;o.ver=k.replace('english-diploma-shell-','');return caches.open(k).then(function(c){return c.keys();}).then(function(r){o.files=r.length;});}).catch(function(){}));
   if(navigator.storage&&navigator.storage.estimate)jobs.push(navigator.storage.estimate().then(function(e){o.usage=e.usage;o.quota=e.quota;}).catch(function(){}));
   return Promise.all(jobs).then(function(){return o;});
 }
@@ -20647,6 +20647,129 @@ try{
   if(dn)S.certName=dn;
  }
 }catch(e){}
+})();
+</script>
+<script id="english-diploma-untested-fix">
+(function(){
+'use strict';
+/* Offline audio: Cache Storage directly (works in Android WebView where
+   no service worker runs). First online play is stored; later plays,
+   including offline, come from the cache. Embedded clips remain the
+   fallback for never-fetched sentences. */
+try{
+ if(window.caches&&window.fetch&&!window.__edTtsCacheWrapped){
+  window.__edTtsCacheWrapped=true;
+  var origFetch=window.fetch.bind(window);
+  window.fetch=function(input,init){
+   var url=typeof input==='string'?input:(input&&input.url)||'';
+   if(url.indexOf('/functions/v1/tts')<0)return origFetch(input,init);
+   return caches.open('english-diploma-audio-v1').then(function(c){
+    var key=url.replace(/([?&])rate=[^&]*&/,'$1');return c.match(key).then(function(hit){
+     if(hit)return hit;
+     return origFetch(input,init).then(function(res){
+      if(res&&res.ok){try{c.put(key,res.clone());}catch(e){}}
+      return res;
+     });
+    });
+   }).catch(function(){return origFetch(input,init);});
+  };
+ }
+}catch(e){}
+/* Daily champion: scores are no longer client-reported. The old code
+   POSTed its own score to daily_champion_scores; intercept that write
+   and claim through the server RPC, which re-scores today's answers
+   against its own answer key and awards once per day. */
+try{
+ if(typeof sbReq==='function'&&!window.__edChampionWrapped){
+  window.__edChampionWrapped=true;
+  var origSbReq=sbReq;
+  sbReq=function(path,opts){
+   if(opts&&opts.method==='POST'&&String(path).indexOf('/rest/v1/daily_champion_scores')===0){
+    var t=(typeof S!=='undefined'&&S.champion&&S.champion.today)||{};
+    var a=t.answers||{};
+    return origSbReq('/rest/v1/rpc/ed_daily_champion_claim',{method:'POST',body:JSON.stringify({
+     p_level:t.level||'A1',
+     p_alias:(S.champion&&S.champion.alias)||null,
+     p_answers:[a[0],a[1],a[2],a[3]],
+     p_writing:t.writing||''
+    })});
+   }
+   return origSbReq(path,opts);
+  };
+ }
+}catch(e){}
+})();
+</script>
+<script id="english-diploma-audio-download">
+(function(){
+'use strict';
+var VOICES=['child-female','child-male','female','male','youth-male'];
+var TOTAL=30252,SIZE_MB=363,running=false,paused=false;
+function state(){try{return JSON.parse(localStorage.getItem('ed-audio-dl')||'{}');}catch(e){return{};}}
+function saveState(s){try{localStorage.setItem('ed-audio-dl',JSON.stringify(s));}catch(e){}}
+function isHome(){var b=document.body;return b&&b.getAttribute('data-tab')==='home'&&document.getElementById('edHomeMiniRow');}
+function box(){
+ if(state().complete)return null;
+ var old=document.getElementById('edAudioDl');if(old)return old;
+ if(!isHome())return null;
+ var d=document.createElement('div');d.id='edAudioDl';
+ d.setAttribute('style','display:flex;align-items:center;gap:8px;margin:8px 0;padding:8px 10px;border:1px solid rgba(128,128,128,.3);border-radius:12px;font-size:13px');
+ var s=state();
+ d.innerHTML='<span>⬇️ تنزيل الصوتيات</span><small style="opacity:.75">'+SIZE_MB+'MB · دون إنترنت</small>'+
+  '<span id="edAudioDlProg" style="margin-inline-start:auto">'+(s.done?Math.round(s.done/TOTAL*100)+'%':'')+'</span>'+
+  '<button type="button" id="edAudioDlBtn" class="dsbtn">'+(s.done?'استئناف':'تنزيل')+'</button>'+
+  (s.done?'<button type="button" id="edAudioDlDel" class="dsbtn" aria-label="حذف">🗑</button>':'');
+ var row=document.getElementById('edHomeMiniRow');
+ row.parentNode.insertBefore(d,row.nextSibling);
+ d.querySelector('#edAudioDlBtn').onclick=function(){running?pause():start();};
+ var del=d.querySelector('#edAudioDlDel');if(del)del.onclick=delAll;
+ return d;
+}
+function prog(done,bytes){
+ var el=document.getElementById('edAudioDlProg');
+ if(el)el.textContent=Math.round(done/TOTAL*100)+'% · '+done.toLocaleString()+'/'+TOTAL.toLocaleString()+(bytes?' · '+Math.round(bytes/1048576)+'MB':'');
+ var s=state();s.done=done;saveState(s);
+}
+function pause(){paused=true;running=false;var b=document.getElementById('edAudioDlBtn');if(b)b.textContent='استئناف';}
+function delAll(){
+ if(!confirm('حذف الصوتيات المنزلة؟'))return;
+ pause();saveState({});
+ if(window.caches)caches.delete('english-diploma-audio-v1').then(function(){var d=document.getElementById('edAudioDl');if(d)d.remove();box();});
+}
+function finish(){
+ saveState({done:TOTAL,complete:1});running=false;
+ var d=document.getElementById('edAudioDl');if(d)d.remove();
+ try{toast('✅ اكتمل تنزيل الصوتيات، تعمل الآن دون إنترنت');}catch(e){}
+}
+function start(){
+ if(running)return;running=true;paused=false;
+ var b=document.getElementById('edAudioDlBtn');if(b)b.textContent='إيقاف مؤقت';
+ fetch('voice-manifest.json').then(function(r){if(!r.ok)throw new Error('manifest');return r.json();}).then(function(list){
+  var i=0,done=0,bytes=0,active=0;
+  return caches.open('english-diploma-audio-v1').then(function(cache){
+   return new Promise(function(resolve){
+    function next(){
+     if(paused){resolve();return;}
+     if(i>=list.length){if(active===0)resolve();return;}
+     var item=list[i++];active++;
+     var url=(typeof edTtsUrl==='function')?edTtsUrl(item[0],'en-US',.9,VOICES[item[1]]):null;
+     if(!url){active--;done++;next();return;}
+     var key=url.replace(/([?&])rate=[^&]*&/,'$1');
+     cache.match(key).then(function(hit){
+      if(hit){done++;if(done%50===0)prog(done,bytes);active--;next();return;}
+      return fetch(url).then(function(res){
+       if(!res.ok)throw new Error('tts');
+       return res.clone().blob().then(function(bl){bytes+=bl.size;});
+      }).then(function(){done++;if(done%20===0)prog(done,bytes);active--;next();});
+     }).catch(function(){active--;next();});
+    }
+    for(var k=0;k<4;k++)next();
+    var iv=setInterval(function(){if(paused||(i>=list.length&&active===0)){clearInterval(iv);prog(done,bytes);if(!paused&&done>=TOTAL*0.99)finish();else if(!paused){running=false;var bb=document.getElementById('edAudioDlBtn');if(bb)bb.textContent='استئناف';}resolve();}},800);
+   });
+  });
+ }).catch(function(){running=false;try{toast('تعذر بدء التنزيل، تحقق من الإنترنت');}catch(e){}});
+}
+setInterval(function(){if(!state().complete)box();},1200);
 })();
 </script>
 </body></html>
