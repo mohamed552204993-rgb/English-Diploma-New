@@ -6701,10 +6701,10 @@ try{
    var url=typeof input==='string'?input:(input&&input.url)||'';
    if(url.indexOf('/functions/v1/tts')<0)return origFetch(input,init);
    return caches.open('english-diploma-audio-v1').then(function(c){
-    return c.match(url).then(function(hit){
+    var key=url.replace(/([?&])rate=[^&]*&/,'$1');return c.match(key).then(function(hit){
      if(hit)return hit;
      return origFetch(input,init).then(function(res){
-      if(res&&res.ok){try{c.put(url,res.clone());}catch(e){}}
+      if(res&&res.ok){try{c.put(key,res.clone());}catch(e){}}
       return res;
      });
     });
@@ -6738,6 +6738,84 @@ try{
 })();
 </script>`;
   if(!html.includes('id="english-diploma-untested-fix"'))html=html.replace('</body>',block+'\n</body>');
+})();
+
+/* Audio download box + voice manifest into www. */
+(function(){
+  try{fs.copyFileSync(new URL('./voice-manifest.json',import.meta.url),'www/voice-manifest.json');}catch(e){}
+  const block=`<script id="english-diploma-audio-download">
+(function(){
+'use strict';
+var VOICES=['child-female','child-male','female','male','youth-male'];
+var TOTAL=30252,SIZE_MB=363,running=false,paused=false;
+function state(){try{return JSON.parse(localStorage.getItem('ed-audio-dl')||'{}');}catch(e){return{};}}
+function saveState(s){try{localStorage.setItem('ed-audio-dl',JSON.stringify(s));}catch(e){}}
+function isHome(){var b=document.body;return b&&b.getAttribute('data-tab')==='home'&&document.getElementById('edHomeMiniRow');}
+function box(){
+ if(state().complete)return null;
+ var old=document.getElementById('edAudioDl');if(old)return old;
+ if(!isHome())return null;
+ var d=document.createElement('div');d.id='edAudioDl';
+ d.setAttribute('style','display:flex;align-items:center;gap:8px;margin:8px 0;padding:8px 10px;border:1px solid rgba(128,128,128,.3);border-radius:12px;font-size:13px');
+ var s=state();
+ d.innerHTML='<span>⬇️ تنزيل الصوتيات</span><small style="opacity:.75">'+SIZE_MB+'MB · دون إنترنت</small>'+
+  '<span id="edAudioDlProg" style="margin-inline-start:auto">'+(s.done?Math.round(s.done/TOTAL*100)+'%':'')+'</span>'+
+  '<button type="button" id="edAudioDlBtn" class="dsbtn">'+(s.done?'استئناف':'تنزيل')+'</button>'+
+  (s.done?'<button type="button" id="edAudioDlDel" class="dsbtn" aria-label="حذف">🗑</button>':'');
+ var row=document.getElementById('edHomeMiniRow');
+ row.parentNode.insertBefore(d,row.nextSibling);
+ d.querySelector('#edAudioDlBtn').onclick=function(){running?pause():start();};
+ var del=d.querySelector('#edAudioDlDel');if(del)del.onclick=delAll;
+ return d;
+}
+function prog(done,bytes){
+ var el=document.getElementById('edAudioDlProg');
+ if(el)el.textContent=Math.round(done/TOTAL*100)+'% · '+done.toLocaleString()+'/'+TOTAL.toLocaleString()+(bytes?' · '+Math.round(bytes/1048576)+'MB':'');
+ var s=state();s.done=done;saveState(s);
+}
+function pause(){paused=true;running=false;var b=document.getElementById('edAudioDlBtn');if(b)b.textContent='استئناف';}
+function delAll(){
+ if(!confirm('حذف الصوتيات المنزلة؟'))return;
+ pause();saveState({});
+ if(window.caches)caches.delete('english-diploma-audio-v1').then(function(){var d=document.getElementById('edAudioDl');if(d)d.remove();box();});
+}
+function finish(){
+ saveState({done:TOTAL,complete:1});running=false;
+ var d=document.getElementById('edAudioDl');if(d)d.remove();
+ try{toast('✅ اكتمل تنزيل الصوتيات، تعمل الآن دون إنترنت');}catch(e){}
+}
+function start(){
+ if(running)return;running=true;paused=false;
+ var b=document.getElementById('edAudioDlBtn');if(b)b.textContent='إيقاف مؤقت';
+ fetch('voice-manifest.json').then(function(r){if(!r.ok)throw new Error('manifest');return r.json();}).then(function(list){
+  var i=0,done=0,bytes=0,active=0;
+  return caches.open('english-diploma-audio-v1').then(function(cache){
+   return new Promise(function(resolve){
+    function next(){
+     if(paused){resolve();return;}
+     if(i>=list.length){if(active===0)resolve();return;}
+     var item=list[i++];active++;
+     var url=(typeof edTtsUrl==='function')?edTtsUrl(item[0],'en-US',.9,VOICES[item[1]]):null;
+     if(!url){active--;done++;next();return;}
+     var key=url.replace(/([?&])rate=[^&]*&/,'$1');
+     cache.match(key).then(function(hit){
+      if(hit){done++;if(done%50===0)prog(done,bytes);active--;next();return;}
+      return fetch(url).then(function(res){
+       if(!res.ok)throw new Error('tts');
+       return res.clone().blob().then(function(bl){bytes+=bl.size;});
+      }).then(function(){done++;if(done%20===0)prog(done,bytes);active--;next();});
+     }).catch(function(){active--;next();});
+    }
+    for(var k=0;k<4;k++)next();
+    var iv=setInterval(function(){if(paused||(i>=list.length&&active===0)){clearInterval(iv);prog(done,bytes);if(!paused&&done>=TOTAL*0.99)finish();else if(!paused){running=false;var bb=document.getElementById('edAudioDlBtn');if(bb)bb.textContent='استئناف';}resolve();}},800);
+   });
+  });
+ }).catch(function(){running=false;try{toast('تعذر بدء التنزيل، تحقق من الإنترنت');}catch(e){}});
+}
+setInterval(function(){if(!state().complete)box();},1200);
+})();
+</script>`;
+  if(!html.includes('id="english-diploma-audio-download"'))html=html.replace('</body>',block+'\n</body>');
 })();
 
 fs.writeFileSync(file, html, 'utf8');
