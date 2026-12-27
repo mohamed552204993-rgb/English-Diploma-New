@@ -149,7 +149,44 @@ alter table public.ed_voice_notifications
   check(type in('like','reply','friend_request','friend_accept',
                 'friend_post','friend_achievement'));
 
+-- Live ed_profiles carries extra columns from an earlier divergent
+-- social version (xp/level/streak/created_at/hide_stats). If any is
+-- NOT NULL without a default, ed_ensure_profile's insert fails and
+-- search dies with it, so give each a default and backfill nulls.
+do $$
+declare c text; d text;
+begin
+  foreach c in array array['xp','level','streak','created_at','hide_stats'] loop
+    if exists(select 1 from information_schema.columns
+               where table_schema='public' and table_name='ed_profiles'
+                 and column_name=c) then
+      d:=case c when 'xp' then '0' when 'streak' then '0'
+                when 'level' then '''A1''' when 'hide_stats' then 'false'
+                else 'now()' end;
+      execute format('alter table public.ed_profiles alter column %I set default %s',c,d);
+      execute format('update public.ed_profiles set %I=%s where %I is null',c,d,c);
+    end if;
+  end loop;
+end $$;
+
 -- ---------- helpers ----------
+-- Live already has a divergent social version whose helper signatures
+-- differ (ed_ensure_profile(p_user), ed_social_card(p_user) one-arg,
+-- ed_search_users(p_query), ed_friend_request(p_target)...).
+-- CREATE OR REPLACE cannot rename an input parameter, so replacing
+-- ed_ensure_profile(p_user) with (p_uid) aborted this whole migration
+-- live and canonical search was never created. Drop the social-owned
+-- helpers first (cascade only removes the storage policy, triggers
+-- and divergent functions, all recreated below).
+drop function if exists public.ed_ensure_profile(uuid) cascade;
+drop function if exists public.ed_social_card(uuid) cascade;
+drop function if exists public.ed_social_card(uuid,uuid) cascade;
+drop function if exists public.ed_are_friends(uuid,uuid) cascade;
+drop function if exists public.ed_blocked_either(uuid,uuid) cascade;
+drop function if exists public.ed_can_view_post(uuid,uuid) cascade;
+drop function if exists public.ed_social_avatar(uuid) cascade;
+drop function if exists public.ed_notify_friends_of(uuid) cascade;
+drop function if exists public.ed_can_read_voice_file(text) cascade;
 create or replace function public.ed_are_friends(a uuid,b uuid)
 returns boolean language sql stable security definer set search_path=public as $$
   select exists(select 1 from public.ed_friendships
