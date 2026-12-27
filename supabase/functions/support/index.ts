@@ -119,7 +119,7 @@ Deno.serve(async(req)=>{
       const rows=await db(`ed_support_tickets?user_id=eq.${u.id}&select=ref,category,title,status,admin_reply,created_at,updated_at&order=created_at.desc&limit=30`);
       return J({ok:true,tickets:rows,is_admin:await isAdmin(u)});
     }
-    if(action==="whoami") return J({ok:true,email:u.email,is_admin:await isAdmin(u),version:"20261227-admin-mod-v2"});
+    if(action==="whoami") return J({ok:true,email:u.email,is_admin:await isAdmin(u),version:"20261227-admin-delete-fix-v3"});
     if(action==="ban_status"){
       const r=await db("rpc/ed_ban_status",{method:"POST",
         body:JSON.stringify({p_user:u.id})}).catch(()=>null);
@@ -197,20 +197,51 @@ Deno.serve(async(req)=>{
       // permanent deletion: typed-email confirmation is enforced here too
       if(clip(b.confirm_email,200).toLowerCase()!==email)
         return J({ok:false,error:"confirm_mismatch"},400);
-      const prep=await db("rpc/ed_admin_prepare_delete",{method:"POST",body:JSON.stringify(
-        {p_user:target.user_id,p_email:email,p_admin:u.email})});
-      // lock the account first so it cannot enter even if a later step fails
-      await authAdmin(`users/${target.user_id}`,{method:"PUT",
-        body:JSON.stringify({ban_duration:"876000h"})}).catch(()=>{});
-      const paths=Array.isArray(prep?.paths)?prep.paths.filter((x:any)=>typeof x==="string"):[];
-      if(paths.length){
-        await fetch(`${SUPABASE_URL}/storage/v1/object/student-voices`,{method:"DELETE",
-          headers:{apikey:SERVICE,Authorization:`Bearer ${SERVICE}`,"Content-Type":"application/json"},
-          body:JSON.stringify({prefixes:paths})}).catch(()=>{});
+      // Stage-labelled errors: the panel only shows «تعذّر الحذف», so
+      // the response/log must say which step failed instead of a
+      // generic 502. The account stays banned + email-blocked after
+      // prepare, so retrying the same delete is always safe.
+      let stage="prepare";
+      try{
+        const prep=await db("rpc/ed_admin_prepare_delete",{method:"POST",body:JSON.stringify(
+          {p_user:target.user_id,p_email:email,p_admin:u.email})});
+        // lock the account first so it cannot enter even if a later step fails
+        await authAdmin(`users/${target.user_id}`,{method:"PUT",
+          body:JSON.stringify({ban_duration:"876000h"})}).catch(()=>{});
+        stage="storage";
+        const paths=new Set<string>(Array.isArray(prep?.paths)
+          ?prep.paths.filter((x:any)=>typeof x==="string") :[]);
+        // Auth refuses to delete a user who still owns Storage
+        // objects, including orphans no post/reply row points at
+        // (upload succeeded, publish did not). List the student's
+        // whole folder, not only the paths prepare returned.
+        for(let offset=0;;offset+=1000){
+          const lr=await fetch(`${SUPABASE_URL}/storage/v1/object/list/student-voices`,
+            {method:"POST",headers:{apikey:SERVICE,Authorization:`Bearer ${SERVICE}`,
+              "Content-Type":"application/json"},
+             body:JSON.stringify({prefix:`${target.user_id}/`,limit:1000,offset})});
+          if(!lr.ok) break; // fall back to prepare paths; delete below is verified
+          const items=await lr.json().catch(()=>[]);
+          if(!Array.isArray(items)||!items.length) break;
+          for(const it of items)
+            if(it&&typeof it.name==="string"&&it.id) paths.add(`${target.user_id}/${it.name}`);
+          if(items.length<1000) break;
+        }
+        if(paths.size){
+          const dr=await fetch(`${SUPABASE_URL}/storage/v1/object/student-voices`,
+            {method:"DELETE",headers:{apikey:SERVICE,Authorization:`Bearer ${SERVICE}`,
+              "Content-Type":"application/json"},
+             body:JSON.stringify({prefixes:[...paths]})});
+          if(!dr.ok) throw new Error(`storage_${dr.status}:${(await dr.text()).slice(0,200)}`);
+        }
+        stage="delete_user_data";
+        await db("rpc/ed_admin_delete_user_data",{method:"POST",
+          body:JSON.stringify({p_user:target.user_id})});
+        stage="auth_delete";
+        await authAdmin(`users/${target.user_id}`,{method:"DELETE"});
+      }catch(e){
+        return J({ok:false,error:`delete_${stage}_failed`,detail:String(e).slice(0,300)},502);
       }
-      await db("rpc/ed_admin_delete_user_data",{method:"POST",
-        body:JSON.stringify({p_user:target.user_id})});
-      await authAdmin(`users/${target.user_id}`,{method:"DELETE"});
       return J({ok:true,deleted:email});
     }
     if(action==="admin_tickets")
