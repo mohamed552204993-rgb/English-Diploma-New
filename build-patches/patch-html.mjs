@@ -2563,11 +2563,20 @@ function openLesson(l){
 /* ---- writing correction: AI tutor (mode:check) when signed in, honest local fallback ---- */
 var SPELL={studint:'student',teh:'the',recieve:'receive',adress:'address',becuase:'because',freind:'friend',wich:'which',thier:'their',alot:'a lot',goverment:'government',enviroment:'environment',writting:'writing',languge:'language',engish:'English',sory:'sorry',tomorow:'tomorrow',yestarday:'yesterday',beautifull:'beautiful',happyness:'happiness',libary:'library',schol:'school',techer:'teacher',familly:'family',countrey:'country',peple:'people',writen:'written',comming:'coming',begining:'beginning',seperate:'separate',occured:'occurred',untill:'until',withing:'within',realy:'really',veryy:'very',goood:'good',namee:'name',liv:'live',workk:'work',studing:'studying',learing:'learning',practise:'practice'};
 var JOBS=['student','teacher','doctor','engineer','driver','nurse','worker','manager','designer','writer','farmer','cook','seller','officer','player','singer','painter','lawyer','dentist','programmer'];
+function spellReason(wrong,right){
+ var a=String(wrong).toLowerCase(),b=String(right).toLowerCase();
+ if(a.split('').sort().join('')===b.split('').sort().join(''))return 'حروفها نفسها لكن ترتيبها مقلوب؛ انتبه لترتيب الحروف في «'+right+'».';
+ for(var i=0;i<b.length-1;i++){if(b[i]===b[i+1]&&a.indexOf(b[i]+b[i])<0)return 'فيها حرف مكرر «'+b[i]+b[i]+'» نسيت تكراره.';
+  if(a[i]===a[i+1]&&b.indexOf(a[i]+a[i])<0)return 'كررت حرف «'+a[i]+'» وهو لا يُكرر في هذه الكلمة.';}
+ if(b.length>a.length)return 'ناقصها حرف؛ قارنها حرفاً حرفاً مع «'+right+'» واحفظ شكلها.';
+ if(a.length>b.length)return 'فيها حرف زائد؛ قارنها حرفاً حرفاً مع «'+right+'» واحفظ شكلها.';
+ return 'قارن الحروف حرفاً حرفاً مع «'+right+'» واحفظ شكلها الصحيح.';
+}
 function localCorrect(text){
  var notes=[],t=' '+String(text||'').trim().replace(/\\s+/g,' ')+' ';
  function sub(re,rep,why){var before=t;t=t.replace(re,rep);if(t!==before)notes.push(why);}
  Object.keys(SPELL).forEach(function(w){
-  sub(new RegExp('\\\\b'+w+'\\\\b','gi'),function(m){return /^[A-Z]/.test(m)?SPELL[w].charAt(0).toUpperCase()+SPELL[w].slice(1):SPELL[w];},'إملاء: «'+w+'» الصحيحة «'+SPELL[w]+'».');
+  sub(new RegExp('\\\\b'+w+'\\\\b','gi'),function(m){return /^[A-Z]/.test(m)?SPELL[w].charAt(0).toUpperCase()+SPELL[w].slice(1):SPELL[w];},'إملاء: «'+w+'» ← «'+SPELL[w]+'» — السبب: '+spellReason(w,SPELL[w]));
  });
  sub(/\\bi\\b(?!\\.)/g,'I','الضمير I (أنا) يُكتب دائماً بحرف كبير.');
  sub(/\\s+([.,!?;:])/g,'$1','لا تترك مسافة قبل علامة الترقيم.');
@@ -2625,7 +2634,7 @@ function aiFixHtml(reply,j,original){
  var m=clean.match(/(\\d{1,3})\\s*\\/\\s*100/);
  var score=(j&&typeof j.score==='number')?j.score:(m?Math.min(100,+m[1]):null);
  function section(names){
-  var re=new RegExp('(?:^|\\\\n)\\\\s*(?:#+\\\\s*)?(?:'+names+')\\\\s*[:：]?\\\\s*([\\\\s\\\\S]*?)(?=\\\\n\\\\s*(?:#+\\\\s*)?(?:النتيجة|نقاط القوة|النص المصحّح|النص المصحح|الأخطاء|أخطاؤك وشرحها|البنية والأسلوب|صياغة أفضل|صياغة أجمل|تفصيل الدرجات|كلمات جديدة|تمارين من أخطائك|نصيحة للمستوى التالي|سؤال للتوضيح|تشجيع)\\\\s*[:：]|$)');
+  var re=new RegExp('(?:^|\\\\n)\\\\s*(?:#+\\\\s*)?(?:'+names+')\\\\s*[:：]?\\\\s*([\\\\s\\\\S]*?)(?=\\\\n\\\\s*(?:#+\\\\s*)?(?:النتيجة|نقاط القوة|النص المصحّح|النص المصحح|الأخطاء|أخطاؤك وشرحها|البنية والأسلوب|صياغة أفضل|صياغة أجمل|تفصيل الدرجات|كلمات جديدة|تمارين من أخطائك|نصيحة للمستوى التالي|سؤال للتوضيح|أخطاء إملائية|تشجيع)\\\\s*[:：]|$)');
   var mm=clean.match(re);return mm?mm[1].trim():'';
  }
  function lines(t){return t?t.split(/\\n+/).map(function(x){return x.replace(/^\\s*(?:[-•*]|\\d+[.)\\-])\\s*/,'').trim();}).filter(Boolean):[];}
@@ -2638,6 +2647,7 @@ function aiFixHtml(reply,j,original){
  var better=section('صياغة أفضل|صياغة أجمل');
  var structure=section('البنية والأسلوب');
  var detailed=lines(section('تفصيل الدرجات'));
+ var spelling=lines(section('أخطاء إملائية')).filter(function(x){return !/^(لا توجد أخطاء إملائية|لم أجد أخطاء إملائية)/.test(x);});
  var vocab=lines(section('كلمات جديدة'));
  var exercises=lines(section('تمارين من أخطائك'));
  var tip=section('نصيحة للمستوى التالي');
@@ -2665,6 +2675,7 @@ function aiFixHtml(reply,j,original){
    h+='<h4 style="margin:10px 0 4px">النص المصحّح</h4><p dir="ltr" data-grammar-interactive="true" style="text-align:left;line-height:1.9;white-space:pre-wrap">'+esc(corrected)+'</p>';
   }
   if(better)h+='<h4 style="margin:10px 0 4px">صياغة أفضل</h4><p dir="ltr" data-grammar-interactive="true" style="text-align:left;line-height:1.9;white-space:pre-wrap">'+esc(better)+'</p>';
+  if(spelling.length)h+='<h4 style="margin:10px 0 4px">🔤 أخطاء إملائية</h4><ul style="margin:4px 0;padding-inline-start:20px">'+spelling.map(function(n){var mm=n.match(/←\\s*«([A-Za-z][A-Za-z' -]*)»/);var w=mm?mm[1].trim():'';return '<li dir="rtl" style="line-height:1.9;text-align:right">'+esc(n)+(w?' <button type="button" data-spell-say="'+esc(w)+'" onclick="try{window.speak&&window.speak(this.dataset.spellSay)}catch(e){}" aria-label="استمع لنطق '+esc(w)+'" style="min-height:36px;padding:4px 12px;border-radius:10px;cursor:pointer">🔊 '+esc(w)+'</button>':'')+'</li>';}).join('')+'</ul>';
   h+=listHtml('📊 تفصيل الدرجات',detailed);
   if(structure)h+='<h4 style="margin:10px 0 4px">البنية والأسلوب</h4><p dir="rtl" style="line-height:1.9;text-align:right">'+esc(structure)+'</p>';
   h+=listHtml('📚 كلمات جديدة',vocab);
@@ -2696,7 +2707,7 @@ async function correctWriting(l,el){
    var prompt='صحّح كتابة طالب إنجليزي مستواه '+l.level+' في درس «'+l.title+'». مهمته كانت: '+(l.task||'')+
     '\\nأنت مدرس حقيقي: افهم موضوع الطالب وقصده من سياقه أولاً، ولا تغيّر الموضوع أو الأسماء أو الحقائق أبداً ولا تخترع موضوعاً آخر؛ إن كتب عن أبيه صحّح نص الأب ولا تنتقل إلى أمه. إن نقص السياق أو غمض، اسأل سؤالاً واحداً قصيراً بالعربية في «سؤال للتوضيح» وصحّح ما هو واضح.'+
     '\\nاشرح بعربية بسيطة جداً تناسب مستوى '+l.level+'، جمل قصيرة وكلمات يومية، وبدون مصطلحات قواعد صعبة. النص المصحّح والصياغة الأفضل بالإنجليزية، وكل الشرح والتشجيع بالعربية.'+
-    '\\nاكتب بهذا الترتيب فقط:\\nالنتيجة: رقم/100\\nنقاط القوة: ما أجاده الطالب في سطر أو سطرين بالعربية\\nالأخطاء: قائمة مرقمة، كل خطأ: اقتبس مكانه من نص الطالب «الخطأ» ← «الصواب» ثم لماذا هو خطأ بشرح عربي بسيط\\nالنص المصحّح: النص كاملاً مصححاً بالإنجليزية بنفس الموضوع والمعنى\\nصياغة أفضل: نسخة طبيعية كما يكتبها أهل اللغة بالإنجليزية بنفس الموضوع\\nتفصيل الدرجات: المفردات: رقم/100 ثم القواعد: رقم/100 ثم الترابط: رقم/100، كل واحدة في سطر مع سبب قصير بالعربية\\nكلمات جديدة: ٢-٤ كلمات إنجليزية مفيدة من النص أو له، كل سطر: الكلمة — معناها بالعربية ومثال قصير\\nتمارين من أخطائك: ٢-٣ تمارين قصيرة من أخطاء هذا الطالب نفسه، تعليمة بالعربية وجملة إنجليزية فيها فراغ ___ والإجابة بين قوسين\\nنصيحة للمستوى التالي: نصيحة عملية واحدة بالعربية\\nتشجيع: جملة تشجيع واحدة بالعربية\\nنص الطالب:\\n'+text;
+    '\\nاكتب بهذا الترتيب فقط:\\nالنتيجة: رقم/100\\nنقاط القوة: ما أجاده الطالب في سطر أو سطرين بالعربية\\nالأخطاء: قائمة مرقمة، كل خطأ: اقتبس مكانه من نص الطالب «الخطأ» ← «الصواب» ثم لماذا هو خطأ بشرح عربي بسيط\\nأخطاء إملائية: افحص الإملاء دائماً حتى لو كانت القواعد صحيحة؛ كل كلمة خاطئة في سطر مرقم: «freind» ← «friend» /frend/ — السبب بالتفصيل بالعربية؛ مثال قصير بالإنجليزية؛ كلمات تتشابه معها إن وجدت. إن كان الإملاء كله صحيحاً اكتب: لا توجد أخطاء إملائية. أحسنت!\\nالنص المصحّح: النص كاملاً مصححاً بالإنجليزية بنفس الموضوع والمعنى\\nصياغة أفضل: نسخة طبيعية كما يكتبها أهل اللغة بالإنجليزية بنفس الموضوع\\nتفصيل الدرجات: المفردات: رقم/100 ثم القواعد: رقم/100 ثم الترابط: رقم/100، كل واحدة في سطر مع سبب قصير بالعربية\\nكلمات جديدة: ٢-٤ كلمات إنجليزية مفيدة من النص أو له، كل سطر: الكلمة — معناها بالعربية ومثال قصير\\nتمارين من أخطائك: ٢-٣ تمارين قصيرة من أخطاء هذا الطالب نفسه، منها تمرين إملائي من كلماته الخاطئة إن وجدت، تعليمة بالعربية وجملة إنجليزية فيها فراغ ___ والإجابة بين قوسين\\nنصيحة للمستوى التالي: نصيحة عملية واحدة بالعربية\\nتشجيع: جملة تشجيع واحدة بالعربية\\nنص الطالب:\\n'+text;
    var r=await fetch(cfg.url.replace(/\\/$/,'')+'/functions/v1/ai-tutor',{method:'POST',
     headers:{'Content-Type':'application/json','Authorization':'Bearer '+sess.access_token,'apikey':cfg.key},
     body:JSON.stringify({messages:[{role:'user',content:prompt}],level:l.level,scenario:'writing_check',mode:'check',ui_lang:'ar'})});
@@ -5379,12 +5390,21 @@ var GRAMMAR=[
  [/\bmy name (?!is\b)[a-z]/,'بعد My name نضع is قبل الاسم.'],
  [/\bi from\b/,'قل I am from وليس I from؛ تحتاج فعل am.']
 ];
+function spellReason(wrong,right){
+ var a=String(wrong).toLowerCase(),b=String(right).toLowerCase();
+ if(a.split('').sort().join('')===b.split('').sort().join(''))return 'حروفها نفسها لكن ترتيبها مقلوب؛ انتبه لترتيب الحروف في «'+right+'».';
+ for(var i=0;i<b.length-1;i++){if(b[i]===b[i+1]&&a.indexOf(b[i]+b[i])<0)return 'فيها حرف مكرر «'+b[i]+b[i]+'» نسيت تكراره.';
+  if(a[i]===a[i+1]&&b.indexOf(a[i]+a[i])<0)return 'كررت حرف «'+a[i]+'» وهو لا يُكرر في هذه الكلمة.';}
+ if(b.length>a.length)return 'ناقصها حرف؛ قارنها حرفاً حرفاً مع «'+right+'» واحفظ شكلها.';
+ if(a.length>b.length)return 'فيها حرف زائد؛ قارنها حرفاً حرفاً مع «'+right+'» واحفظ شكلها.';
+ return 'قارن الحروف حرفاً حرفاً مع «'+right+'» واحفظ شكلها الصحيح.';
+}
 function localCheck(text,task){
  var notes=[],fixed=String(text||'').trim();
  var w=wordsOf(fixed);
  Object.keys(SPELL).forEach(function(k){
   var re=new RegExp('\\b'+k+'\\b','gi');
-  if(re.test(fixed)){fixed=fixed.replace(re,function(m){return /^[A-Z]/.test(m)?SPELL[k].charAt(0).toUpperCase()+SPELL[k].slice(1):SPELL[k];});notes.push('إملاء: '+k+' ← '+SPELL[k]);}
+  if(re.test(fixed)){fixed=fixed.replace(re,function(m){return /^[A-Z]/.test(m)?SPELL[k].charAt(0).toUpperCase()+SPELL[k].slice(1):SPELL[k];});notes.push('إملاء: «'+k+'» ← «'+SPELL[k]+'» — السبب: '+spellReason(k,SPELL[k]));}
  });
  if(fixed&&!/^[A-Z]/.test(fixed)){fixed=fixed.charAt(0).toUpperCase()+fixed.slice(1);notes.push('ابدأ أول جملة بحرف كبير.');}
  if(/([.!?])([A-Za-z])/.test(fixed)){fixed=fixed.replace(/([.!?])([A-Za-z])/g,'$1 $2');notes.push('ضع مسافة بعد علامة الترقيم، وابدأ الجملة الجديدة بحرف كبير.');}
@@ -5429,7 +5449,7 @@ function aiStructuredHtml(reply,j,original){
  var m=clean.match(/(\d{1,3})\s*\/\s*100/);
  var score=(j&&typeof j.score==='number')?j.score:(m?Math.min(100,+m[1]):null);
  function section(names){
-  var re=new RegExp('(?:^|\\n)\\s*(?:#+\\s*)?(?:'+names+')\\s*[:：]?\\s*([\\s\\S]*?)(?=\\n\\s*(?:#+\\s*)?(?:النتيجة|نقاط القوة|النص المصحّح|النص المصحح|الأخطاء|أخطاؤك وشرحها|البنية والأسلوب|صياغة أفضل|صياغة أجمل|تفصيل الدرجات|كلمات جديدة|تمارين من أخطائك|نصيحة للمستوى التالي|سؤال للتوضيح|تشجيع)\\s*[:：]|$)');
+  var re=new RegExp('(?:^|\\n)\\s*(?:#+\\s*)?(?:'+names+')\\s*[:：]?\\s*([\\s\\S]*?)(?=\\n\\s*(?:#+\\s*)?(?:النتيجة|نقاط القوة|النص المصحّح|النص المصحح|الأخطاء|أخطاؤك وشرحها|البنية والأسلوب|صياغة أفضل|صياغة أجمل|تفصيل الدرجات|كلمات جديدة|تمارين من أخطائك|نصيحة للمستوى التالي|سؤال للتوضيح|أخطاء إملائية|تشجيع)\\s*[:：]|$)');
   var mm=clean.match(re);return mm?mm[1].trim():'';
  }
  function lines(t){return t?t.split(/\n+/).map(function(x){return x.replace(/^\s*(?:[-•*]|\d+[.)\-])\s*/,'').trim();}).filter(Boolean):[];}
@@ -5442,6 +5462,7 @@ function aiStructuredHtml(reply,j,original){
  var better=section('صياغة أفضل|صياغة أجمل');
  var structure=section('البنية والأسلوب');
  var detailed=lines(section('تفصيل الدرجات'));
+ var spelling=lines(section('أخطاء إملائية')).filter(function(x){return !/^(لا توجد أخطاء إملائية|لم أجد أخطاء إملائية)/.test(x);});
  var vocab=lines(section('كلمات جديدة'));
  var exercises=lines(section('تمارين من أخطائك'));
  var tip=section('نصيحة للمستوى التالي');
@@ -5469,6 +5490,7 @@ function aiStructuredHtml(reply,j,original){
    h+='<h4 style="margin:10px 0 4px">النص المصحّح</h4><p dir="ltr" data-grammar-interactive="true" style="text-align:left;line-height:1.9;white-space:pre-wrap">'+esc(corrected)+'</p>';
   }
   if(better)h+='<h4 style="margin:10px 0 4px">صياغة أفضل</h4><p dir="ltr" data-grammar-interactive="true" style="text-align:left;line-height:1.9;white-space:pre-wrap">'+esc(better)+'</p>';
+  if(spelling.length)h+='<h4 style="margin:10px 0 4px">🔤 أخطاء إملائية</h4><ul style="margin:4px 0;padding-inline-start:20px">'+spelling.map(function(n){var mm=n.match(/←\s*«([A-Za-z][A-Za-z' -]*)»/);var w=mm?mm[1].trim():'';return '<li dir="rtl" style="line-height:1.9;text-align:right">'+esc(n)+(w?' <button type="button" data-spell-say="'+esc(w)+'" onclick="try{window.speak&&window.speak(this.dataset.spellSay)}catch(e){}" aria-label="استمع لنطق '+esc(w)+'" style="min-height:36px;padding:4px 12px;border-radius:10px;cursor:pointer">🔊 '+esc(w)+'</button>':'')+'</li>';}).join('')+'</ul>';
   h+=listHtml('📊 تفصيل الدرجات',detailed);
   if(structure)h+='<h4 style="margin:10px 0 4px">البنية والأسلوب</h4><p dir="rtl" style="line-height:1.9;text-align:right">'+esc(structure)+'</p>';
   h+=listHtml('📚 كلمات جديدة',vocab);
@@ -5561,11 +5583,12 @@ function renderWrite(ex,host,prev,cb){
      '\nاكتب بهذا الترتيب فقط:\nالنتيجة: رقم/100'+
      '\nنقاط القوة: ما أجاده الطالب في سطر أو سطرين بالعربية'+
      '\nالأخطاء: قائمة مرقمة، كل خطأ: اقتبس مكانه من نص الطالب «الخطأ» ← «الصواب» ثم لماذا هو خطأ بشرح عربي بسيط'+
+     '\nأخطاء إملائية: افحص الإملاء دائماً حتى لو كانت القواعد صحيحة؛ كل كلمة خاطئة في سطر مرقم: «freind» ← «friend» /frend/ — السبب بالتفصيل بالعربية؛ مثال قصير بالإنجليزية؛ كلمات تتشابه معها إن وجدت. إن كان الإملاء كله صحيحاً اكتب: لا توجد أخطاء إملائية. أحسنت!'+
      '\nالنص المصحّح: النص كاملاً مصححاً بالإنجليزية بنفس الموضوع والمعنى'+
      '\nصياغة أفضل: نسخة طبيعية كما يكتبها أهل اللغة بالإنجليزية بنفس الموضوع'+
      '\nتفصيل الدرجات: المفردات: رقم/100 ثم القواعد: رقم/100 ثم الترابط: رقم/100، كل واحدة في سطر مع سبب قصير بالعربية'+
      '\nكلمات جديدة: ٢-٤ كلمات إنجليزية مفيدة من النص أو له، كل سطر: الكلمة — معناها بالعربية ومثال قصير'+
-     '\nتمارين من أخطائك: ٢-٣ تمارين قصيرة من أخطاء هذا الطالب نفسه، تعليمة بالعربية وجملة إنجليزية فيها فراغ ___ والإجابة بين قوسين'+
+     '\nتمارين من أخطائك: ٢-٣ تمارين قصيرة من أخطاء هذا الطالب نفسه، منها تمرين إملائي من كلماته الخاطئة إن وجدت، تعليمة بالعربية وجملة إنجليزية فيها فراغ ___ والإجابة بين قوسين'+
      '\nنصيحة للمستوى التالي: نصيحة عملية واحدة بالعربية'+
      '\nتشجيع: جملة تشجيع واحدة بالعربية'+
      '\nنص الطالب:\n'+text;
