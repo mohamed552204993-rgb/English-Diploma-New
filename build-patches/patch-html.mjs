@@ -10124,10 +10124,12 @@ window.__edPhaseD={t:t,tr:tr,walk:walk,dictSize:Object.keys(D).length};
   if(fontPxCount<250)throw new Error('Phase 2: font-size px transform matched only '+fontPxCount);
 
   /* ---- 15a) CSP tightened to the origins the app really uses:
-     Supabase (REST/functions/storage/voice), Google avatar images.
+     Supabase (REST/functions/storage/voice), Google avatar images,
+     and raw.githubusercontent.com for the audio-pack manifest only
+     (audio-packs/expected-summary.json; packs download natively).
      No frames, no external form posts, no external scripts/fonts. ---- */
   repF("default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: wss:; worker-src 'self' blob:; frame-src https:; object-src 'none'; base-uri 'self'; form-action 'self' https:",
-       "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://seerwlfzfbiunhghynch.supabase.co https://*.googleusercontent.com; media-src 'self' data: blob: https://seerwlfzfbiunhghynch.supabase.co; font-src 'self' data:; connect-src 'self' https://seerwlfzfbiunhghynch.supabase.co wss://seerwlfzfbiunhghynch.supabase.co; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+       "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://seerwlfzfbiunhghynch.supabase.co https://*.googleusercontent.com; media-src 'self' data: blob: https://seerwlfzfbiunhghynch.supabase.co; font-src 'self' data:; connect-src 'self' https://seerwlfzfbiunhghynch.supabase.co wss://seerwlfzfbiunhghynch.supabase.co https://raw.githubusercontent.com; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
        'csp tighten');
 
   /* ---- 15b) Pro: a gated feature opens from cache only when the
