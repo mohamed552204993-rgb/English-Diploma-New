@@ -1,0 +1,179 @@
+{
+ "format": "ed-audio-packs",
+ "version": "2026.12.28.1",
+ "generated_at": "2026-12-28T18:58:02.658040+00:00",
+ "source": "Supabase Storage bucket tts-audio, manifest-current.json (40,077 clips)",
+ "storage_base": "https://seerwlfzfbiunhghynch.supabase.co/storage/v1/object/public/tts-audio/",
+ "cache_name": "english-diploma-audio-v1",
+ "cache_key_template": "https://seerwlfzfbiunhghynch.supabase.co/functions/v1/tts?lang=en-US&voice={voice}&v=7&text={text_urlencoded}",
+ "pack_format": {
+  "type": "edpack1",
+  "compression": "none (MP3 stored as-is)",
+  "layout": "magic \"EDPACK1\\n\" (8B) + uint32LE header_len + header JSON + concatenated MP3 bytes in header files order",
+  "header_files": "[text, voice_index, size] per clip; offsets are cumulative sizes after header",
+  "fingerprint": "sha256 of sorted \"key size sha256\" lines"
+ },
+ "classification": {
+  "manifest": 40077,
+  "pack_counts": {
+   "A1": 3264,
+   "A2": 3742,
+   "C2": 6091,
+   "B2": 4534,
+   "B1": 4102,
+   "general": 12948,
+   "C1": 5396
+  },
+  "reasons": {
+   "A1/single-level": 3264,
+   "A2/single-level": 3742,
+   "B1/single-level": 4102,
+   "B2/single-level": 4534,
+   "C1/single-level": 5396,
+   "C2/single-level": 6091,
+   "general/general+level": 7460,
+   "general/general-context": 2525,
+   "general/shared-levels": 2963
+  },
+  "placement_total": 1805,
+  "placement_in_manifest": 1805,
+  "placement_not_stored": 0,
+  "placement_by_level": {
+   "A1": 389,
+   "A2": 388,
+   "B1": 321,
+   "B2": 326,
+   "C1": 325,
+   "C2": 278
+  },
+  "placement_tap_units_not_packed": 4189,
+  "extracted_not_stored": 0,
+  "extracted_not_stored_by_source": {}
+ },
+ "variant_b_measured_not_built": {
+  "rule": "clip in exactly one level + a general context goes to that level, not general",
+  "counts": {
+   "A1": 3776,
+   "A2": 4209,
+   "C2": 6743,
+   "B2": 5045,
+   "B1": 4485,
+   "C1": 6074,
+   "general": 9745
+  },
+  "clips_bytes": {
+   "A1": 37022944,
+   "A2": 50377404,
+   "C2": 105894772,
+   "B2": 77358028,
+   "B1": 63089772,
+   "C1": 97855768,
+   "general": 75518732
+  }
+ },
+ "totals": {
+  "unique_clips": 40077,
+  "stored_clips": 40077,
+  "missing_clips": 0,
+  "unique_clips_bytes": 507117420,
+  "pack_files_bytes": 519696665
+ },
+ "packs": [
+  {
+   "pack": "A1",
+   "title_ar": "المستوى A1",
+   "version": "2026.12.28.1",
+   "fingerprint": "3f9174c7b06d7f996ec389fa86511ee7d447e4f39dc40bb04c8107901eb3ac6c",
+   "file_count": 3264,
+   "clips_bytes": 32736576,
+   "missing_count": 0,
+   "file": "audio-a1-3f9174c7.edpack",
+   "pack_bytes": 32849903,
+   "pack_sha256": "981d2bc825768f968413bd67d99aafcfb5de3a8a24f22e05225bae95a326abf9"
+  },
+  {
+   "pack": "A2",
+   "title_ar": "المستوى A2",
+   "version": "2026.12.28.1",
+   "fingerprint": "2298584651794296bde59dfdd1607a1293e24003f0d3c363bbd6a301bb7e9e6d",
+   "file_count": 3742,
+   "clips_bytes": 46308008,
+   "missing_count": 0,
+   "file": "audio-a2-22985846.edpack",
+   "pack_bytes": 46466294,
+   "pack_sha256": "f49010cd09b98a2b6d4cafde587715a57649fd73f5887a781d88b52858f077e2"
+  },
+  {
+   "pack": "B1",
+   "title_ar": "المستوى B1",
+   "version": "2026.12.28.1",
+   "fingerprint": "efcdc71e6030f6be40e90fa5f6e517bad6746945721ab2803eb2ea8b687403db",
+   "file_count": 4102,
+   "clips_bytes": 59400200,
+   "missing_count": 0,
+   "file": "audio-b1-efcdc71e.edpack",
+   "pack_bytes": 59595940,
+   "pack_sha256": "672b501b159546fc4faee3922fb62d7ec397780cc27f99147f482561d79783c6"
+  },
+  {
+   "pack": "B2",
+   "title_ar": "المستوى B2",
+   "version": "2026.12.28.1",
+   "fingerprint": "374500e9e6bf4cfb5bfc2f2727f48996e2783708f1d8e70ebd6958df17db5979",
+   "file_count": 4534,
+   "clips_bytes": 72675992,
+   "missing_count": 0,
+   "file": "audio-b2-374500e9.edpack",
+   "pack_bytes": 72906540,
+   "pack_sha256": "701f3677f2e3e81936a3ecbac39870fd8bbfba2eba90362701b346b6fcecdee3"
+  },
+  {
+   "pack": "C1",
+   "title_ar": "المستوى C1",
+   "version": "2026.12.28.1",
+   "fingerprint": "12e1a7c06672a7c43005414b59914eb0f18729f5fbe4ad6172a5b4acaf8aa9e8",
+   "file_count": 5396,
+   "clips_bytes": 91448896,
+   "missing_count": 0,
+   "file": "audio-c1-12e1a7c0.edpack",
+   "pack_bytes": 91729190,
+   "pack_sha256": "eadcf50411b9dbbd6ebe38d4d891631141e7d869c3c5f37fa5ee75b2c8e31bff"
+  },
+  {
+   "pack": "C2",
+   "title_ar": "المستوى C2",
+   "version": "2026.12.28.1",
+   "fingerprint": "ffa2ccf42c1312ad8736e75070dcb44cfc5fc5a833092b7a60b772b6b6296b40",
+   "file_count": 6091,
+   "clips_bytes": 100507268,
+   "missing_count": 0,
+   "file": "audio-c2-ffa2ccf4.edpack",
+   "pack_bytes": 100812655,
+   "pack_sha256": "fc10eec768801ac47729a0e166ed567578abdf2ab1eb07ed30df14647829803a"
+  },
+  {
+   "pack": "general",
+   "title_ar": "الصوتيات العامة",
+   "version": "2026.12.28.1",
+   "fingerprint": "c85be1247ae842982afed3879950219536c339e302a6fa186a50c7083ad5ca6a",
+   "file_count": 12948,
+   "clips_bytes": 104040480,
+   "missing_count": 0,
+   "file": "audio-general-c85be124.edpack",
+   "pack_bytes": 104402062,
+   "pack_sha256": "591484e4b55c135cce948046cd8a17c69bc665fc30df84d031d1759d920f003b"
+  },
+  {
+   "pack": "placement",
+   "title_ar": "صوتيات اختبار تحديد المستوى",
+   "version": "2026.12.28.1",
+   "fingerprint": "fa1bd47a0d6f102b7cb2a6c650ed3de6fa726e47aa36670ff3da9269e152a38a",
+   "file_count": 1805,
+   "clips_bytes": 10894396,
+   "missing_count": 0,
+   "file": "audio-placement-fa1bd47a.edpack",
+   "pack_bytes": 10934081,
+   "pack_sha256": "6831f38c865b6e4e59132c4aff833b3d4403963968934b65690cbf1b96cf5686"
+  }
+ ]
+}
