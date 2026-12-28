@@ -15647,6 +15647,115 @@ if(!install()){
 }
 
 
+
+/* ===== Social RPC alignment 2026-12-29: live divergent names =====
+   Live probe 2026-12-29 (Mohammed's screenshot: «إضافة صديق» and
+   «الملف الشخصي» both showed the generic activating toast):
+   canonical ed_friend_request_send(p_user), ed_social_profile(p_user)
+   and ed_friend_requests_list() are 404 PGRST202 live, while the
+   divergent live functions are ed_friend_request(p_target),
+   ed_friend_respond(p_request,p_accept), ed_friend_remove(p_other),
+   ed_block_user(p_other,p_block) and ed_social_card(p_user).
+   This layer wraps the shared __edVoiceShare.rpc (which the social
+   and friends-plus layers delegate to on every call) and, ONLY on a
+   404 from a canonical name, retries the live divergent equivalent.
+   Real errors pass through untouched. ed_social_card results are
+   normalised into the profile shape the UI renders. The companion
+   migration 20261229_social_rpc_align.sql creates the missing
+   canonical functions (profile/requests list/cancel/report/update)
+   so the full cycle works server-side too; once it runs, the
+   canonical calls succeed first and this fallback never fires.
+   Nothing else is touched. */
+(function(){
+  if(html.includes('english-diploma-social-rpc-align'))return;
+  const block = String.raw`<script id="english-diploma-social-rpc-align">
+(function(){
+'use strict';
+if(window.__edSocialAlign)return;window.__edSocialAlign=true;
+var ALT={
+ ed_friend_request_send:function(b){return['ed_friend_request',{p_target:b&&b.p_user}];},
+ ed_friend_request_respond:function(b){return['ed_friend_respond',b];},
+ ed_friend_remove:function(b){return['ed_friend_remove',{p_other:b&&b.p_user}];},
+ ed_user_block:function(b){return['ed_block_user',{p_other:b&&b.p_user,p_block:b&&b.p_block}];}
+};
+function normProfile(j,pUser){
+ var c=j||{};
+ if(c.user&&typeof c.user==='object')c=c.user;
+ if(c.profile&&typeof c.profile==='object')c=Object.assign({},c.profile,c);
+ if(c.card&&typeof c.card==='object')c=Object.assign({},c.card,c);
+ var restricted=!!c.restricted;
+ var hide=!!c.hide_stats;
+ var stats=null;
+ if(!restricted&&!hide&&(c.level||c.xp!=null||c.friends_count!=null||c.stats)){
+  var s=c.stats||{};
+  stats={level:s.level||c.level||'A1',
+   xp:(s.xp!=null?s.xp:(c.xp||0)),
+   lessons_done:(s.lessons_done!=null?s.lessons_done:'—'),
+   levels_passed:(s.levels_passed!=null?s.levels_passed:'—'),
+   streak_days:(s.streak_days!=null?s.streak_days:(c.streak!=null?c.streak:'—')),
+   friends_count:(s.friends_count!=null?s.friends_count:(c.friends_count||0))};
+ }
+ return {
+  user_id:c.user_id||c.id||pUser||null,
+  display_name:c.display_name||c.name||'طالب',
+  username:c.username||null,
+  avatar_url:c.avatar_url||c.avatar||null,
+  relation:c.relation||(pUser?'none':'self'),
+  bio:restricted?null:(c.bio||null),
+  joined_at:c.joined_at||c.created_at||null,
+  last_active_at:(restricted||hide)?null:(c.last_active_at||c.last_active||null),
+  restricted:restricted,
+  stats:stats,
+  certificates:(!restricted&&!hide&&Array.isArray(c.certificates))?c.certificates:[],
+  awards:(!restricted&&!hide&&Array.isArray(c.awards))?c.awards:[],
+  settings:c.settings||(!pUser?{
+   friend_requests_from:c.friend_requests_from||'everyone',
+   profile_visibility:c.profile_visibility||'everyone',
+   recordings_visibility:c.recordings_visibility||'public',
+   hide_stats:!!c.hide_stats}:null)
+ };
+}
+function install(){
+ var vs=window.__edVoiceShare;
+ if(!vs||typeof vs.rpc!=='function')return false;
+ if(vs.__alignWrapped)return true;
+ var orig=vs.rpc;
+ vs.rpc=async function(fn,body){
+  var r=await orig(fn,body);
+  if(!r||r.ok||r.status!==404)return r;
+  if(fn==='ed_social_profile'){
+   var alt=await orig('ed_social_card',{p_user:body?body.p_user:null});
+   if(alt&&alt.ok&&alt.j)
+    return {ok:true,status:200,j:normProfile(alt.j,body?body.p_user:null)};
+   return r;
+  }
+  var make=ALT[fn];
+  if(!make)return r;
+  var pair=make(body||{});
+  var r2=await orig(pair[0],pair[1]);
+  return (r2&&r2.status!==404)?r2:r;
+ };
+ vs.__alignWrapped=true;
+ return true;
+}
+if(!install()){
+ var tries=0;
+ var iv=setInterval(function(){if(install()||++tries>60)clearInterval(iv);},250);
+}
+window.__edSocialAlignUI={install:install,normProfile:normProfile};
+})();
+</` + 'script>';
+  const at = html.lastIndexOf('</body>');
+  if (at < 0) throw new Error('SOCIAL-ALIGN: </body> not found');
+  html = html.slice(0, at) + block + '\n' + html.slice(at);
+  console.log('SOCIAL-ALIGN: friend add/profile/respond/remove/block retry live divergent RPC names on 404 only.');
+  try{
+    var swA=fs.readFileSync('www/sw.js','utf8');
+    fs.writeFileSync('www/sw.js',swA.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v26'),'utf8');
+  }catch(e){console.warn('SOCIAL-ALIGN sw bump: '+(e&&e.message));}
+})();
+
+
 fs.writeFileSync(file, html, 'utf8');
 
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
