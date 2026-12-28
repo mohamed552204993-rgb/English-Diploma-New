@@ -15319,7 +15319,6 @@ function renderPath(lv){
   });
   html+='<button type="button" class="edp-skip" id="edpSkip">اختبار تخطي '+lv+' — شامل: استماع ومحادثة وكتابة وكل شيء</button>';
   html+='<button type="button" class="edp-exam" id="edpExam">الاختبار الشامل للمستوى '+lv+'</button>';
-  html+='<p class="note" style="text-align:center;margin:8px 16px 20px">كل عقدة نشاط قصير مغلق: شرح أولاً ثم طرق مختلفة لتعلّم الفكرة نفسها، وآخر عقدة في كل درس هي التحدي المدموج. اجتياز اختبار التخطي يفتح القسم التالي.</p>';
   html+='</div>';
   page.innerHTML=html;
   document.getElementById('edpBack').onclick=function(){
@@ -15777,7 +15776,7 @@ window.__edSocialAlignUI={install:install,normProfile:normProfile};
   console.log('SOCIAL-ALIGN: friend add/profile/respond/remove/block retry live divergent RPC names on 404 only.');
   try{
     var swA=fs.readFileSync('www/sw.js','utf8');
-    fs.writeFileSync('www/sw.js',swA.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v26'),'utf8');
+    fs.writeFileSync('www/sw.js',swA.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v27'),'utf8');
   }catch(e){console.warn('SOCIAL-ALIGN sw bump: '+(e&&e.message));}
 })();
 
