@@ -12,10 +12,12 @@
 // Storage key: v1/<voice>-<engine>/<sha256(lang|voice|text)>.mp3
 // with the language normalized (en-US/en-GB/en -> "en", so British
 // requests share the same Ruth/Stephen audio; ar/ar-SA -> "ar")
-// and .wav for Arabic. The requested rate is NOT part of the key:
-// audio is always generated at one fixed pace (Generative SSML
-// prosody 90%, Neural plain text, Arabic Gemini fixed style) and
-// the client adjusts playbackRate for slower/faster playback.
+// and .wav for Arabic. Normal audio is generated at one fixed pace
+// (Generative SSML prosody 90%, Neural plain text, Arabic Gemini
+// fixed style). pace=slow generates a separate NATURAL slow variant
+// (Generative prosody 50% = 0.55x of the 90% pace, Neural SSML word
+// breaks, Arabic slower style), stored under a -slow key, so slow
+// playback is clear speech instead of a stretched clip.
 //
 // English is Amazon Polly ONLY (Generative Ruth/Stephen mains,
 // Neural age voices Ivy/Justin/Kimberly/Kevin/Joanna/Matthew;
@@ -289,13 +291,14 @@ async function geminiTts(
   key: string,
   text: string,
   voiceKind: "female" | "male",
+  slow = false,
 ): Promise<{ bytes: Uint8Array; mime: string; voice: string } | null> {
   const voice = GEMINI_VOICES[voiceKind];
   // languageCode is left to auto-detection plus the style
   // direction (ar-XA is a Cloud TTS code, not sent here).
   const payload = JSON.stringify({
     contents: [{
-      parts: [{ text, speech_metadata: { style: ARABIC_STYLE } }],
+      parts: [{ text, speech_metadata: { style: slow ? ARABIC_STYLE + ", at about half speed, very slow and extra clear" : ARABIC_STYLE } }],
     }],
     generationConfig: {
       responseModalities: ["AUDIO"],
@@ -393,15 +396,21 @@ async function pollyTts(
   text: string,
   spec: PollyVoice,
   plainText = false,
+  slow = false,
 ): Promise<{ bytes: Uint8Array; mime: string; voice: string; plainFallback: boolean } | null> {
   const voice = spec.voice;
   const engine = spec.engine;
-  // SSML prosody only for Generative, always at the normalized
-  // 90% pace regardless of the requested rate (the client adjusts
-  // playbackRate). Neural rejects prosody outright ("Unsupported
-  // Neural feature"), so every Neural voice is plain text.
-  const useSsml = engine === "generative" && !plainText;
-  const ssml = `<speak><prosody rate="90%">${xmlEscape(text)}</prosody></speak>`;
+  // Normal pace: Generative SSML prosody 90%; Neural plain text
+  // (Neural rejects prosody). Slow pace (pace=slow, natural slow
+  // speech instead of client-side stretching): Generative prosody
+  // 50% (0.55x of the 90% pace); Neural SSML word breaks, which
+  // Neural accepts, giving clear slower speech.
+  const useSsml = !plainText && (engine === "generative" || slow);
+  const ssml = engine === "generative"
+    ? `<speak><prosody rate="${slow ? "50%" : "90%"}">${xmlEscape(text)}</prosody></speak>`
+    : `<speak>${text.split(/\s+/).map((w) =>
+        xmlEscape(w) + (/[.!?]$/.test(w) ? '<break time="350ms"/>' : '<break time="170ms"/>')
+      ).join(" ")}</speak>`;
   const body = JSON.stringify({
     Engine: engine,
     LanguageCode: "en-US",
@@ -447,7 +456,7 @@ async function pollyTts(
       // store it (plainFallback), leaving the next request free
       // to retry SSML instead of caching the wrong pace forever.
       if (useSsml) {
-        return pollyTts(accessKey, secretKey, text, spec, true);
+        return pollyTts(accessKey, secretKey, text, spec, true, slow);
       }
       return null;
     }
@@ -529,10 +538,10 @@ Deno.serve(async (req) => {
   const u = new URL(req.url);
   const text = (u.searchParams.get("text") || "").trim().replace(/\s+/g, " ");
   const lang = u.searchParams.get("lang") || "en-US";
-  // `rate` is accepted for client compatibility but normalized
-  // away: stored audio is always at the fixed pace above and the
-  // client adjusts playbackRate.
+  // `rate` is accepted for client compatibility. pace=slow asks
+  // for the natural slow variant (separate stored clip).
   const voiceParam = u.searchParams.get("voice") || "female";
+  const slow = u.searchParams.get("pace") === "slow";
   // "female" contains "male", so test it first.
   const voiceKind: "female" | "male" = voiceParam.includes("female")
     ? "female"
@@ -564,10 +573,10 @@ Deno.serve(async (req) => {
     : "polly";
   const ext = isArabic ? "wav" : "mp3";
   const mime = isArabic ? "audio/wav" : "audio/mpeg";
-  const hash = await sha256Hex(`${normLang}|${voiceName}|${text}`);
-  const storageKey = `v1/${voiceName}-${engineKey}/${hash}.${ext}`;
+  const hash = await sha256Hex(`${normLang}|${voiceName}|${slow ? "slow|" : ""}${text}`);
+  const storageKey = `v1/${voiceName}-${engineKey}${slow ? "-slow" : ""}/${hash}.${ext}`;
   // v7: rate-normalized, storage-cached audio identity.
-  const etag = `"v7-${hash.slice(0, 32)}"`;
+  const etag = `"v8${slow ? "-slow" : ""}-${hash.slice(0, 32)}"`;
   if (req.headers.get("if-none-match") === etag) {
     return new Response(null, { status: 304, headers: { ...cors, "Cache-Control": CACHE, ETag: etag } });
   }
@@ -599,7 +608,7 @@ Deno.serve(async (req) => {
     if (!geminiKey) {
       return new Response("gemini_not_configured", { status: 502, headers: cors });
     }
-    got = await geminiTts(geminiKey, text, voiceKind);
+    got = await geminiTts(geminiKey, text, voiceKind, slow);
     if (!got) return new Response("gemini_tts_failed", { status: 502, headers: cors });
     // Only WAV belongs under the .wav key; unexpected MP3 is
     // served once but not stored under a misleading extension.
@@ -610,7 +619,7 @@ Deno.serve(async (req) => {
     if (!awsKey || !awsSecret) {
       return new Response("polly_not_configured", { status: 502, headers: cors });
     }
-    const polly = await pollyTts(awsKey, awsSecret, text, pollySpec);
+    const polly = await pollyTts(awsKey, awsSecret, text, pollySpec, false, slow);
     if (!polly) return new Response("polly_tts_failed", { status: 502, headers: cors });
     got = polly;
     storable = !polly.plainFallback;
