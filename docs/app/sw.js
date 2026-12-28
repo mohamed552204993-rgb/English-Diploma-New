@@ -3,11 +3,14 @@
    50MB. The cache key drops the rate parameter, matching the page
    fetch wrapper, so page + service worker never keep two copies of
    the same clip and slow/normal playback share one entry. */
-const CACHE_NAME='english-diploma-shell-v22';
+const CACHE_NAME='english-diploma-shell-v23';
 const AUDIO_CACHE='english-diploma-audio-v1';
 const AUDIO_META='english-diploma-audio-meta-v1';
 const AUDIO_CAP=50*1024*1024;
 const META_KEY='./__audio_lru_index__';
+const PIN_KEY='./__audio_pinned__';
+function pinHash(k){let h=0x811c9dc5;for(let i=0;i<k.length;i++){h^=k.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}let s=h.toString(16);while(s.length<8)s='0'+s;return s;}
+async function loadPinned(){try{const c=await caches.open(AUDIO_META);const hit=await c.match(PIN_KEY);if(hit){const arr=await hit.json();const set={};(arr||[]).forEach(function(x){set[x]=1;});return set;}}catch(e){}return {};}
 const APP_SHELL=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 function audioKey(url){
   const u=new URL(url);
@@ -30,8 +33,9 @@ async function saveIndex(idx){
   }catch(e){}
 }
 async function pruneAudio(cache,idx){
+  const pinned=await loadPinned();
   let total=0;
-  for(const k in idx)total+=idx[k].s||0;
+  for(const k in idx){if(pinned[pinHash(k)]){delete idx[k];continue;}total+=idx[k].s||0;}
   if(total<=AUDIO_CAP)return;
   const keys=Object.keys(idx).sort((a,b)=>(idx[a].at||0)-(idx[b].at||0));
   for(const k of keys){
@@ -48,13 +52,15 @@ async function storeAudio(cache,key,res){
   }
   if(size>AUDIO_CAP)return;
   await cache.put(key,res);
+  const pinned=await loadPinned();
+  if(pinned[pinHash(key)])return;
   const idx=await loadIndex();
   idx[key]={s:size,at:Date.now()};
   await pruneAudio(cache,idx);
   await saveIndex(idx);
 }
 self.addEventListener('install',function(e){e.waitUntil(caches.open(CACHE_NAME).then(function(c){return c.addAll(APP_SHELL).catch(function(){});}).then(function(){return self.skipWaiting();}));});
-self.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==CACHE_NAME&&k!==AUDIO_CACHE&&k!==AUDIO_META;}).map(function(k){return caches.delete(k);}));}).then(function(){return self.clients.claim();}));});
+self.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==CACHE_NAME&&k!==AUDIO_CACHE&&k!==AUDIO_META&&k!=='english-diploma-audio-packs-partial-v1';}).map(function(k){return caches.delete(k);}));}).then(function(){return self.clients.claim();}));});
 self.addEventListener('fetch',function(e){var req=e.request;if(req.method!=='GET')return;var url=new URL(req.url);
  if(url.pathname.indexOf('/functions/v1/tts')>=0){
   var key=audioKey(req.url);
