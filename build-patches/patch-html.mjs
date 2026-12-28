@@ -9451,17 +9451,29 @@ window.__edT=t;
 
 /* ---------- audio cache LRU (50MB cap, single store) ---------- */
 var CAP=50*1024*1024,IDX_KEY='ed-audio-lru-v1';
+/* Downloaded audio-pack clips are pinned (hash registry written by the
+   audio-packs layer) and exempt from the 50MB LRU: they are never
+   pruned and do not count toward the cap. Non-pack clips keep the cap. */
+var PIN_KEY='ed-audio-pinned-v1',pinSet=null;
+function pinHash(k){var h=0x811c9dc5;for(var i=0;i<k.length;i++){
+ h^=k.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}
+ var x=h.toString(16);while(x.length<8)x='0'+x;return x;}
+function loadPins(){pinSet={};try{
+ (JSON.parse(localStorage.getItem(PIN_KEY)||'[]')||[]).forEach(function(v){pinSet[v]=1;});
+}catch(e){}}
+function isPinned(k){if(!pinSet)loadPins();return !!pinSet[pinHash(k)];}
 function idxLoad(){try{return JSON.parse(localStorage.getItem(IDX_KEY)||'{}');}catch(e){return{};}}
 function idxSave(ix){try{localStorage.setItem(IDX_KEY,JSON.stringify(ix));}catch(e){}}
 var idx=idxLoad(),saveT=null;
 function idxSaveSoon(){if(saveT)return;saveT=setTimeout(function(){saveT=null;idxSave(idx);},2000);}
-function totalBytes(){var s=0;for(var k in idx)s+=idx[k].s||0;return s;}
+function totalBytes(){var s=0;for(var k in idx){if(isPinned(k))continue;s+=idx[k].s||0;}return s;}
 function prune(cache){
  var total=totalBytes();if(total<=CAP)return Promise.resolve(total);
  var keys=Object.keys(idx).sort(function(a,b){return (idx[a].at||0)-(idx[b].at||0);});
  var chain=Promise.resolve();
  keys.forEach(function(k){
   chain=chain.then(function(){
+   if(isPinned(k)){delete idx[k];return;}
    if(total<=CAP)return;
    total-=idx[k].s||0;delete idx[k];
    return cache.delete(k).catch(function(){});
@@ -9477,6 +9489,8 @@ window.__edAudioLru={
  put:function(cache,key,res){
   var len=0;try{len=parseInt(res.headers.get('content-length')||'0',10)||0;}catch(e){}
   var store=function(size){
+   if(isPinned(key)){delete idx[key];
+    cache.put(key,res).catch(function(){});return;}
    if(size>CAP)return;
    idx[key]={s:size,at:Date.now()};idxSaveSoon();
    cache.put(key,res).then(function(){return prune(cache);}).catch(function(){});
@@ -9488,14 +9502,17 @@ window.__edAudioLru={
   if(!window.caches)return Promise.resolve(0);
   return caches.open('english-diploma-audio-v1').then(function(c){return prune(c);});
  },
- stats:function(){return{entries:Object.keys(idx).length,bytes:totalBytes(),cap:CAP};}
+ refreshPins:function(){loadPins();},
+ isPinned:isPinned,pinHash:pinHash,
+ stats:function(){if(!pinSet)loadPins();return{entries:Object.keys(idx).length,
+  bytes:totalBytes(),cap:CAP,pinned:Object.keys(pinSet).length};}
 };
 /* one-time tidy of any pre-existing oversized cache, idle + chunked */
 function tidy(){
  if(!window.caches)return;
  caches.open('english-diploma-audio-v1').then(function(c){
   return c.keys().then(function(reqs){
-   var unknown=reqs.filter(function(r){return !idx[r.url];});
+   var unknown=reqs.filter(function(r){return !idx[r.url]&&!isPinned(r.url);});
    var i=0;
    function step(){
     var slice=unknown.slice(i,i+25);i+=25;
@@ -13529,6 +13546,825 @@ window.__edFreeze={state:freezeState,apply:applyFreeze,buy:buyFreeze,
   }catch(e){console.warn('UI318 sw bump: '+(e&&e.message));}
   console.log('UI318: one Arabic font, type scale 12-30, one container/header, unified cards/icons/radii, dark via variables.');
   console.log('STREAK-FREEZE: missed day auto-covered, pro 2/month, buy one for 20 gems (max 5 held).');
+})();
+
+/* ===== Friends plus 2026-12-28: home icon + friend code + suggestions =====
+   Additive layer over the existing social system (english-diploma-social):
+   - small friends icon on home beside notifications, with incoming
+     request badge, opening the EXISTING friends page (no parallel page)
+   - my friend code card (copy/share) on friends + my-profile tabs
+   - search-by-code inside the friends page search tab: profile first,
+     then the existing ed_friend_request_send path
+   - "اقتراح أصدقاء" section with a request button per person
+   - ?friend=CODE deep link opens the profile card, never auto-sends
+   Leaderboard search, lessons, energy/gems, certificates, login and
+   the AI tutor are untouched. Server enforces privacy/block/closed. */
+(function(){
+  if(html.includes('english-diploma-friends-plus'))return;
+  const block = String.raw`<style id="english-diploma-friends-plus-css">
+#edPhaseAActions button{position:relative}
+#edFpHomeBtn .edFpBadge{position:absolute;top:-5px;inset-inline-end:-5px;min-width:18px;height:18px;
+ padding:0 4px;border-radius:999px;background:#dc2626;color:#fff;font:800 11px/18px inherit;
+ display:none;place-items:center}
+#edFpHomeBtn .edFpBadge.on{display:grid}
+@media(max-width:430px){#dsTop{gap:5px!important;padding-inline:10px!important}
+#dsTop .ibtn{width:40px!important;height:40px!important;min-width:40px!important}
+#dsTop .ttl{font-size:.95rem}}
+</style>
+<script id="english-diploma-friends-plus">
+(function(){
+'use strict';
+if(window.__edFriendsPlus)return;window.__edFriendsPlus=true;
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
+ return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function toast2(t){try{if(typeof toast==='function')toast(t);}catch(e){}}
+function vs(){return window.__edVoiceShare||null;}
+function rpc(fn,body){var v=vs();return v?v.rpc(fn,body):Promise.resolve({ok:false,j:null});}
+function sess(){var v=vs();return v&&v.sess?v.sess():null;}
+function errText(r){
+ var m=(r&&r.j&&(r.j.error||r.j.message))||'';
+ if(/rate_limited/.test(m))return 'محاولات بحث كثيرة، انتظر قليلاً ثم حاول مجدداً.';
+ if(/invalid_code/.test(m))return 'صيغة الرمز غير صحيحة، مثال: ABC-7K92X';
+ if(/not_found/.test(m))return 'لا يوجد طالب بهذا الرمز، تأكد من الرمز وحاول مجدداً.';
+ if(/already_friends/.test(m))return 'أنتم أصدقاء أصلاً 🤝';
+ if(/already_sent/.test(m))return 'أرسلت له طلباً من قبل، بانتظار رده.';
+ if(/request_received_already/.test(m))return 'هو أرسل لك طلباً، اقبله من الطلبات الواردة.';
+ if(/requests_closed/.test(m))return 'هذا الطالب أغلق استقبال طلبات الصداقة.';
+ if(/blocked/.test(m))return 'لا يمكن إتمام هذا الإجراء بسبب الحظر.';
+ if(/self/.test(m))return 'هذا رمزك أنت 🙂';
+ var v=vs();return v&&v.errText?v.errText(r):'تعذّر إتمام الطلب الآن.';
+}
+function avatar(name,url,size){
+ size=size||44;
+ if(url&&/^https:\/\//.test(url))
+  return '<img src="'+esc(url)+'" alt="" width="'+size+'" height="'+size+
+   '" style="border-radius:50%;object-fit:cover" onerror="this.style.display=\'none\'">';
+ var ch=esc(String(name||'ط').trim().charAt(0)||'ط');
+ return '<span style="width:'+size+'px;height:'+size+'px;border-radius:50%;background:#0f766e;'+
+  'color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800;'+
+  'font-size:'+Math.round(size*0.45)+'px">'+ch+'</span>';
+}
+function relHtml(u){
+ if(u.relation==='friend')return '<span style="color:#047857;font-weight:700">🤝 صديق</span>';
+ if(u.relation==='request_sent')return '<span style="opacity:.8">⏳ طلب مرسل</span>';
+ if(u.relation==='request_received')return '<span style="color:#b45309;font-weight:700">📩 أرسل لك طلباً</span>';
+ if(u.relation==='blocked_by_me')return '<span style="color:#b91c1c">⛔ محظور</span>';
+ if(u.relation==='self')return '<span style="opacity:.8">أنت</span>';
+ if(u.requests_closed)return '<span style="opacity:.8">🔒 أغلق استقبال الطلبات</span>';
+ return '<button type="button" class="btn" data-fp-add="'+esc(u.user_id)+'">➕ إضافة صديق</button>';
+}
+function userCard(u,extra){
+ return '<div class="card" style="margin:0 0 10px;line-height:1.8">'+
+  '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">'+
+  avatar(u.display_name,u.avatar_url)+
+  '<div style="flex:1;min-width:140px"><b>'+esc(u.display_name||'طالب')+'</b>'+
+  (u.username?'<div dir="ltr" style="text-align:right;opacity:.7;font-size:.9rem">@'+
+   esc(u.username)+'</div>':'')+
+  '<div style="opacity:.85;font-size:.92rem">'+
+  (u.restricted?'🔒 ملف خاص، يراه الأصدقاء فقط':
+   ((u.level?'المستوى '+esc(u.level)+' · ':'')+'⭐ '+(u.xp||0)+' XP · 🤝 '+
+    (u.friends_count||0)+' صديق'))+
+  (u.mutual_friends?'<br>👥 '+u.mutual_friends+' صديق مشترك':'')+
+  '</div></div><div>'+relHtml(u)+'</div></div>'+(extra||'')+'</div>';
+}
+function wireAdd(root,after){
+ root.querySelectorAll('[data-fp-add]').forEach(function(b){
+  b.onclick=async function(){b.disabled=true;
+   var r=await rpc('ed_friend_request_send',{p_user:b.getAttribute('data-fp-add')});
+   if(!r.ok){b.disabled=false;toast2(errText(r));return;}
+   toast2('✅ أُرسل طلب الصداقة');
+   b.outerHTML='<span style="opacity:.8">⏳ طلب مرسل</span>';
+   sugCache=null;refreshBadge();
+   if(after)after();};
+ });
+}
+/* ---------- home icon beside notifications ---------- */
+var badgeN=0,badgeAt=0;
+async function refreshBadge(){
+ if(!sess()||Date.now()-badgeAt<20000)return;badgeAt=Date.now();
+ var r=await rpc('ed_friend_requests_list',{});
+ if(r.ok&&r.j&&Array.isArray(r.j.incoming))badgeN=r.j.incoming.length;
+ paintBadge();
+}
+function paintBadge(){
+ var bd=document.querySelector('#edFpHomeBtn .edFpBadge');if(!bd)return;
+ bd.textContent=badgeN>99?'99+':String(badgeN);
+ bd.classList.toggle('on',badgeN>0);
+}
+function injectHomeIcon(){
+ try{
+  var existing=document.getElementById('edFpHomeBtn');
+  if(existing&&existing.getBoundingClientRect().width>0){paintBadge();return;}
+  if(existing)existing.remove();
+  var wrap=document.getElementById('edPhaseAActions');
+  /* ui318 hides the phase-A action row; fall back to the top bar */
+  if(wrap&&(getComputedStyle(wrap).display==='none'||
+     !wrap.getBoundingClientRect().width))wrap=null;
+  var b=document.createElement('button');
+  b.type='button';b.id='edFpHomeBtn';
+  b.setAttribute('aria-label','الأصدقاء');b.title='الأصدقاء';
+  b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '+
+   'aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5S13.9 16 14.5 19"/>'+
+   '<circle cx="17" cy="9" r="2.6"/><path d="M16.5 14.6c2.3.2 3.7 1.6 4.2 4"/></svg>'+
+   '<span class="edFpBadge"></span>';
+  b.onclick=function(){
+   if(window.__edSocialUI)window.__edSocialUI.open(badgeN>0?'requests':'friends');
+   else toast2('سجّل الدخول أولاً، الأصدقاء للطلاب المسجلين.');
+  };
+  if(wrap){
+   var notif=wrap.querySelector('[data-phase-a-top="notif"]');
+   if(notif)wrap.insertBefore(b,notif.nextSibling);else wrap.appendChild(b);
+  }else{
+   var top=document.querySelector('#dsTop [data-top="notif"]');
+   if(!top||!top.parentNode)return;
+   b.className='ibtn';
+   b.style.cssText='position:relative;display:grid;place-items:center;cursor:pointer';
+   top.parentNode.insertBefore(b,top.nextSibling);
+  }
+  paintBadge();refreshBadge();
+ }catch(e){}
+}
+/* ---------- my friend code ---------- */
+var myCode=null,myCodeAt=0;
+async function fetchMyCode(){
+ if(myCode&&Date.now()-myCodeAt<300000)return myCode;
+ var r=await rpc('ed_my_friend_code',{});
+ if(r.ok&&r.j&&r.j.friend_code){myCode=r.j.friend_code;myCodeAt=Date.now();}
+ return myCode;
+}
+function shareText(code){
+ var link='';
+ try{link=location.origin+location.pathname+'?friend='+encodeURIComponent(code);}catch(e){}
+ return '🤝 رمز صداقتي في ديبلوما: '+code+
+  '\nافتح التطبيق ← الأصدقاء ← بحث ← ابحث بالرمز، وأرسل لي طلب صداقة.'+
+  (link?'\n'+link:'');
+}
+async function copyText(t,okMsg){
+ try{await navigator.clipboard.writeText(t);toast2(okMsg);return;}
+ catch(e){}
+ try{
+  var ta=document.createElement('textarea');ta.value=t;
+  ta.style.cssText='position:fixed;opacity:0';document.body.appendChild(ta);
+  ta.select();document.execCommand('copy');ta.remove();toast2(okMsg);
+ }catch(e){toast2('انسخ الرمز يدوياً من الشاشة.');}
+}
+function myCodeCardHtml(){
+ return '<div class="card" data-fp-mycode style="margin:0 0 12px;line-height:1.9;'+
+  'background:linear-gradient(135deg,#ecfdf5,#d1fae5)">'+
+  '<b>🔑 رمز صداقتي</b>'+
+  '<div style="opacity:.85">شاركه مع زملائك ليجدوك ويضيفوك. رمزك ثابت لا يتغير، '+
+  'وهو غير كود الدعوة.</div>'+
+  '<div dir="ltr" data-fp-codeval style="font-size:1.7rem;font-weight:800;letter-spacing:2px;'+
+  'text-align:center;padding:8px 0">…</div>'+
+  '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
+  '<button type="button" class="btn" data-fp-copy>📋 نسخ الرمز</button>'+
+  '<button type="button" class="btn ghost" data-fp-share>📤 مشاركة</button></div></div>';
+}
+function wireMyCodeCard(card){
+ fetchMyCode().then(function(code){
+  var val=card.querySelector('[data-fp-codeval]');
+  if(val)val.textContent=code||'تعذّر جلب الرمز الآن';
+  var cp=card.querySelector('[data-fp-copy]');
+  if(cp)cp.onclick=function(){if(code)copyText(code,'✅ نُسخ رمز صداقتك');};
+  var sh=card.querySelector('[data-fp-share]');
+  if(sh)sh.onclick=async function(){
+   if(!code)return;
+   var t=shareText(code);
+   if(navigator.share){try{await navigator.share({text:t});return;}catch(e){}}
+   copyText(t,'✅ نُسخت رسالة المشاركة، الصقها أين تريد');
+  };
+ });
+}
+/* ---------- search by code (inside friends page) ---------- */
+function codeSearchHtml(){
+ return '<div class="card" data-fp-codesearch style="margin:0 0 12px;line-height:1.8">'+
+  '<b>🔑 ابحث برمز الصداقة</b>'+
+  '<div style="opacity:.85">أدخل رمز صديقك مثل ABC-7K92X لتشاهد ملفه ثم ترسل له طلباً.</div>'+
+  '<div style="display:flex;gap:8px;margin-top:8px">'+
+  '<input data-fp-codeinput dir="ltr" type="text" autocomplete="off" autocapitalize="characters" '+
+  'style="flex:1;padding:12px;border-radius:12px;font:inherit;text-align:center;letter-spacing:2px;'+
+  'text-transform:uppercase" placeholder="ABC-7K92X" maxlength="9">'+
+  '<button type="button" class="btn" data-fp-codego>بحث بالرمز</button></div>'+
+  '<div data-fp-coderesult style="margin-top:10px"></div></div>';
+}
+async function lookupCode(box,raw){
+ box.innerHTML='<div class="card">جارٍ البحث…</div>';
+ var r=await rpc('ed_friend_code_lookup',{p_code:raw});
+ if(!r.ok||!r.j||r.j.ok===false){
+  box.innerHTML='<div class="card">'+esc(errText(r))+'</div>';return;
+ }
+ var u=r.j.user;
+ box.innerHTML=userCard(u,
+  '<div style="margin-top:8px"><button type="button" class="btn ghost" '+
+  'data-fp-openprofile="'+esc(u.user_id)+'">👤 عرض الملف الشخصي</button></div>');
+ wireAdd(box);
+ var op=box.querySelector('[data-fp-openprofile]');
+ if(op)op.onclick=function(){
+  if(window.__edSocialUI)window.__edSocialUI.openProfile(u.user_id);};
+}
+function wireCodeSearch(card){
+ var inp=card.querySelector('[data-fp-codeinput]');
+ var go=function(){
+  var v=(inp.value||'').trim();
+  if(v.replace(/[^A-Za-z0-9]/g,'').length<8){
+   card.querySelector('[data-fp-coderesult]').innerHTML=
+    '<div class="card">أدخل الرمز كاملاً، مثال: ABC-7K92X</div>';return;
+  }
+  lookupCode(card.querySelector('[data-fp-coderesult]'),v);
+ };
+ card.querySelector('[data-fp-codego]').onclick=go;
+ inp.addEventListener('keydown',function(e){if(e.key==='Enter')go();});
+}
+/* ---------- suggestions ---------- */
+var sugCache=null,sugAt=0;
+async function fetchSuggestions(){
+ if(sugCache&&Date.now()-sugAt<60000)return sugCache;
+ var r=await rpc('ed_friend_suggestions',{});
+ if(r.ok&&Array.isArray(r.j)){sugCache=r.j;sugAt=Date.now();return sugCache;}
+ return null;
+}
+function suggestionsHtml(){
+ return '<div data-fp-suggestions><h3>💡 اقتراح أصدقاء</h3>'+
+  '<div data-fp-sugbody><div class="card">جارٍ تحميل الاقتراحات…</div></div></div>';
+}
+function wireSuggestions(wrap){
+ fetchSuggestions().then(function(rows){
+  var body=wrap.querySelector('[data-fp-sugbody]');if(!body)return;
+  if(!rows){body.innerHTML='<div class="card">تعذّر تحميل الاقتراحات الآن.</div>';return;}
+  if(!rows.length){
+   body.innerHTML='<div class="card" style="line-height:1.9">لا اقتراحات الآن. '+
+    'شارك رمز صداقتك مع زملائك ليضيفوك 🤝</div>';return;
+  }
+  body.innerHTML=rows.map(function(u){
+   return userCard(u,'<div style="margin-top:8px"><button type="button" '+
+    'class="btn ghost" data-fp-openprofile="'+esc(u.user_id)+'">👤 الملف الشخصي</button></div>');
+  }).join('');
+  wireAdd(body);
+  body.querySelectorAll('[data-fp-openprofile]').forEach(function(b){
+   b.onclick=function(){
+    if(window.__edSocialUI)
+     window.__edSocialUI.openProfile(b.getAttribute('data-fp-openprofile'));};
+  });
+ });
+}
+/* ---------- inject into the existing friends overlay ---------- */
+function activeTab(ov){
+ var b=ov.querySelector('[data-soc-tab]:not(.ghost)');
+ return b?b.getAttribute('data-soc-tab'):null;
+}
+function injectOverlay(){
+ try{
+  var ov=document.getElementById('edSocOv');if(!ov)return;
+  var body=ov.querySelector('#edSocBody');if(!body)return;
+  if(/جارٍ التحميل/.test(body.textContent||''))return;
+  var tab=activeTab(ov);
+  if((tab==='friends'||tab==='me')&&!body.querySelector('[data-fp-mycode]')){
+   var mc=document.createElement('div');mc.innerHTML=myCodeCardHtml();
+   var card=mc.firstChild;
+   body.insertBefore(card,body.firstChild);wireMyCodeCard(card);
+  }
+  if(tab==='friends'&&!body.querySelector('[data-fp-suggestions]')){
+   var sw=document.createElement('div');sw.innerHTML=suggestionsHtml();
+   var sec=sw.firstChild;body.appendChild(sec);wireSuggestions(sec);
+  }
+  if(tab==='search'&&!body.querySelector('[data-fp-codesearch]')){
+   var cw=document.createElement('div');cw.innerHTML=codeSearchHtml();
+   var ccard=cw.firstChild;
+   body.insertBefore(ccard,body.firstChild);wireCodeSearch(ccard);
+   if(pendingCode){
+    var inp=ccard.querySelector('[data-fp-codeinput]');
+    inp.value=pendingCode;
+    lookupCode(ccard.querySelector('[data-fp-coderesult]'),pendingCode);
+    pendingCode=null;
+   }
+  }
+ }catch(e){}
+}
+/* ---------- ?friend=CODE deep link: open profile card, never auto-send ---------- */
+var pendingCode=null;
+try{
+ var qs=new URLSearchParams(location.search);
+ var fc=(qs.get('friend')||'').trim().toUpperCase();
+ if(/^[A-Z]{3}-?[A-Z0-9]{5}$/.test(fc)){
+  pendingCode=fc;
+  setTimeout(function(){
+   if(sess()&&window.__edSocialUI)window.__edSocialUI.open('search');
+   else if(pendingCode)toast2('سجّل الدخول أولاً ثم افتح الأصدقاء ← بحث وابحث بالرمز '+fc);
+  },1400);
+ }
+}catch(e){}
+setInterval(function(){injectHomeIcon();injectOverlay();refreshBadge();},900);
+injectHomeIcon();
+document.addEventListener('visibilitychange',function(){
+ if(!document.hidden){badgeAt=0;refreshBadge();}});
+window.__edFriendsPlusUI={refreshBadge:refreshBadge,myCode:fetchMyCode};
+})();
+</` + 'script>';
+  html=html.replace('</body>',block+'\n</body>');
+  console.log('FRIENDS-PLUS: home icon+badge, friend code copy/share, code search, suggestions.');
+})();
+
+/* ===== Audio packs 2026-12-28: download current-level + general +
+   placement voices for offline playback =====
+   Additive layer. The pack manifest is fetched at runtime from the
+   GitHub Release (audio-packs-2026.12.28.1) so fingerprints/sizes are
+   never baked into the app: regenerating missing clips and re-uploading
+   the packs + manifest updates students with no app rebuild.
+   Home box shows ONLY: current level pack (from student progress;
+   the next level's pack appears on advancing), «الصوتيات العامة» and
+   «صوتيات اختبار تحديد المستوى». A completed pack disappears and
+   returns only when its fingerprint changes (update: existing sound
+   clips are reused, only new ones are written).
+   Download is Range-resumable with the partial file kept in Cache
+   Storage; the .edpack is verified (size + pack_sha256 + header
+   fingerprint/count/sizes) then unpacked automatically into the
+   existing english-diploma-audio-v1 cache under the exact tts keys
+   the player already uses, skipping clips already present. Pack
+   clips are pinned (hash registry) so the 50MB LRU never deletes
+   them; the LRU cap still applies to non-pack clips. Old working
+   audio is never deleted. Placement-test clips missing on device
+   are fetched individually before the listening questions.
+   Lessons/energy/gems/certificates/login/AI tutor and the
+   leaderboard «ابحث باسم الطالب» search are untouched. */
+(function(){
+  if(html.includes('english-diploma-audio-packs'))return;
+  const block = String.raw`<style id="english-diploma-audio-packs-css">
+#edAudioPacks{margin:0 0 12px;padding:12px 14px;border:1px solid var(--line,#d6deea);
+ border-radius:16px;background:var(--paper,#fff);color:var(--ink,#17212f)}
+#edAudioPacks h3{margin:0 0 2px;font-size:1rem}
+#edAudioPacks .edApSub{opacity:.8;font-size:.88rem;line-height:1.7}
+.edApRow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;
+ border-top:1px solid var(--line,#d6deea)}
+.edApRow:first-of-type{border-top:0}
+.edApInfo{flex:1;min-width:170px;line-height:1.7}
+.edApInfo b{font-size:.98rem}
+.edApMeta{opacity:.8;font-size:.86rem}
+.edApBar{height:8px;border-radius:99px;background:var(--line,#d6deea);overflow:hidden;margin-top:6px;display:none}
+.edApBar.on{display:block}
+.edApBar i{display:block;height:100%;width:0;background:var(--accent,#2b4f9e);border-radius:99px;transition:width .3s}
+.edApBtn{flex:none}
+.edApErr{color:#b91c1c}
+html[data-theme="dark"] .edApErr,body.dark .edApErr{color:#fca5a5}
+</style>
+<script id="english-diploma-audio-packs">
+(function(){
+'use strict';
+if(window.__edAudioPacks)return;
+var RELEASE_BASE='https://github.com/mohamed552204993-rgb/English-Diploma-New/releases/download/audio-packs-2026.12.28.1/';
+var AUDIO_CACHE='english-diploma-audio-v1';
+var META_CACHE='english-diploma-audio-meta-v1';
+var PARTIAL_CACHE='english-diploma-audio-packs-partial-v1';
+var LEVELS=['A1','A2','B1','B2','C1','C2'];
+var manifest=null,manifestErr=false,manifestLoading=false;
+var busy={},partialInfo={},lastSig='';
+function base(){
+ try{
+  var o=window.__edAudioPacksBase||localStorage.getItem('ed-audio-packs-base');
+  if(o)return String(o).replace(/\/?$/,'/');
+ }catch(e){}
+ return RELEASE_BASE;
+}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
+ return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function toast2(t){try{if(typeof toast==='function')toast(t);}catch(e){}}
+function lsGet(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch(e){return d;}}
+function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+function installed(){return lsGet('ed-audio-packs-v1',{});}
+function pinHash(k){var h=0x811c9dc5;for(var i=0;i<k.length;i++){
+ h^=k.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}
+ var s=h.toString(16);while(s.length<8)s='0'+s;return s;}
+function fmtMB(b){return (b/1048576).toFixed(1)+' MB';}
+function currentLevel(){
+ try{
+  var lessons=(typeof LESSONS!=='undefined'&&LESSONS)||[];
+  var done=(typeof S!=='undefined'&&S.done)||{};
+  for(var i=0;i<LEVELS.length;i++){
+   var ls=lessons.filter(function(L){return L.level===LEVELS[i];});
+   if(!ls.length)continue;
+   var n=ls.filter(function(L){return Number(done[L.id])>=0.6;}).length;
+   if(n<ls.length)return LEVELS[i];
+  }
+ }catch(e){}
+ return 'C2';
+}
+function packMeta(id){
+ if(!manifest||!Array.isArray(manifest.packs))return null;
+ for(var i=0;i<manifest.packs.length;i++)
+  if(manifest.packs[i].pack===id)return manifest.packs[i];
+ return null;
+}
+function visiblePacks(){
+ var ids=[currentLevel(),'general','placement'],inst=installed(),out=[];
+ ids.forEach(function(id){
+  var m=packMeta(id);if(!m)return;
+  var done=inst[id]&&inst[id].fingerprint===m.fingerprint;
+  if(done&&!busy[id])return;
+  out.push({id:id,meta:m,update:!!(inst[id]&&!done)});
+ });
+ return out;
+}
+async function loadManifest(force){
+ if(manifestLoading)return;
+ if(manifest&&!force)return;
+ manifestLoading=true;
+ var cached=lsGet('ed-audio-packs-manifest-v1',null);
+ if(cached&&cached.packs&&!manifest){manifest=cached;render(true);}
+ try{
+  var r=await fetch(base()+'packs-manifest-summary.json',{cache:'no-store'});
+  if(!r.ok)throw new Error('http '+r.status);
+  var j=await r.json();
+  if(!j||!Array.isArray(j.packs))throw new Error('bad manifest');
+  manifest=j;manifestErr=false;
+  lsSet('ed-audio-packs-manifest-v1',j);
+ }catch(e){
+  if(!manifest)manifestErr=true;
+ }
+ manifestLoading=false;
+ refreshPartials().then(function(){render(true);});
+}
+function partialKey(meta){
+ return 'https://ed-audio-packs.local/partial/'+meta.pack+'-'+
+  String(meta.fingerprint||'').slice(0,16);
+}
+async function refreshPartials(){
+ if(!manifest||!window.caches)return;
+ try{
+  var c=await caches.open(PARTIAL_CACHE);
+  var ids=[currentLevel(),'general','placement'];
+  for(var i=0;i<ids.length;i++){
+   var m=packMeta(ids[i]);if(!m)continue;
+   var hit=await c.match(partialKey(m));
+   if(hit){var b=await hit.blob();
+    partialInfo[ids[i]]=b.size>0&&b.size<m.pack_bytes?b.size:0;}
+   else partialInfo[ids[i]]=0;
+  }
+ }catch(e){}
+}
+async function savePartial(meta,chunks){
+ try{
+  var c=await caches.open(PARTIAL_CACHE);
+  await c.put(partialKey(meta),
+   new Response(new Blob(chunks),{headers:{'Content-Type':'application/octet-stream'}}));
+ }catch(e){}
+}
+async function dropPartial(meta){
+ try{var c=await caches.open(PARTIAL_CACHE);
+  await c.delete(partialKey(meta));}catch(e){}
+ partialInfo[meta.pack]=0;
+}
+function ttsKey(text,voice){
+ return 'https://seerwlfzfbiunhghynch.supabase.co/functions/v1/tts?lang=en-US&voice='+
+  encodeURIComponent(voice||'female')+'&v=7&text='+
+  encodeURIComponent(String(text).slice(0,200));
+}
+async function sha256Hex(buf){
+ if(!window.crypto||!crypto.subtle||!crypto.subtle.digest)return null;
+ var d=await crypto.subtle.digest('SHA-256',buf);
+ return Array.from(new Uint8Array(d)).map(function(b){
+  return b.toString(16).padStart(2,'0');}).join('');
+}
+function setBusy(id,patch){
+ busy[id]=Object.assign({},busy[id]||{},patch);
+ paintRow(id);
+}
+function paintRow(id){
+ var row=document.querySelector('[data-edap-row="'+id+'"]');if(!row)return;
+ var b=busy[id];if(!b)return;
+ var bar=row.querySelector('.edApBar'),fill=row.querySelector('.edApBar i'),
+     st=row.querySelector('[data-edap-status]'),
+     btn=row.querySelector('[data-edap-btn]');
+ var pct=b.total?Math.min(100,Math.floor((b.received||0)/b.total*100)):0;
+ if(bar)bar.classList.toggle('on',b.phase==='download'||b.phase==='unpack'||b.phase==='verify');
+ if(fill)fill.style.width=pct+'%';
+ if(st){
+  if(b.phase==='download')st.textContent='جارٍ التنزيل… '+pct+'% ('+
+   fmtMB(b.received||0)+' من '+fmtMB(b.total||0)+')';
+  else if(b.phase==='verify')st.textContent='جارٍ التحقق من سلامة الحزمة…';
+  else if(b.phase==='unpack')st.textContent='جارٍ فك الحزمة وتجهيز الأصوات… '+pct+'%';
+  else if(b.phase==='paused')st.innerHTML='⏸️ متوقف عند '+pct+
+   '% — أكمل متى شئت، لن يبدأ من الصفر.';
+  else if(b.phase==='error')st.innerHTML='<span class="edApErr">⚠️ '+
+   esc(b.msg||'تعذّر التنزيل')+'</span>';
+ }
+ if(btn){
+  if(b.phase==='download'||b.phase==='verify'||b.phase==='unpack'){
+   btn.textContent=b.phase==='download'?'⏸️ إيقاف مؤقت':'…';
+   btn.disabled=b.phase!=='download';
+  }else if(b.phase==='paused'){btn.textContent='▶️ استئناف التنزيل';btn.disabled=false;}
+  else if(b.phase==='error'){btn.textContent='🔁 إعادة المحاولة';btn.disabled=false;}
+ }
+}
+async function unpack(meta,buf){
+ var bytes=new Uint8Array(buf);
+ var magic='EDPACK1\n';
+ for(var i=0;i<8;i++)
+  if(bytes[i]!==magic.charCodeAt(i))throw new Error('bad pack magic');
+ var hlen=new DataView(buf).getUint32(8,true);
+ var header=JSON.parse(new TextDecoder().decode(bytes.subarray(12,12+hlen)));
+ if(header.pack!==meta.pack)throw new Error('pack mismatch');
+ if(meta.fingerprint&&header.fingerprint!==meta.fingerprint)
+  throw new Error('fingerprint mismatch');
+ var files=header.files||[],voices=header.voices||[];
+ if(files.length!==header.file_count)throw new Error('file count mismatch');
+ var sum=0;files.forEach(function(f){sum+=f[2];});
+ if(sum!==header.clips_bytes)throw new Error('clips size mismatch');
+ if(buf.byteLength!==12+hlen+sum)throw new Error('pack size mismatch');
+ var cache=await caches.open(AUDIO_CACHE);
+ var existing={};
+ (await cache.keys()).forEach(function(r){existing[r.url]=1;});
+ var pins=lsGet('ed-audio-pinned-v1',[]);
+ var pinSet={};pins.forEach(function(p){pinSet[p]=1;});
+ var off=12+hlen,put=0,skipped=0;
+ for(var n=0;n<files.length;n++){
+  var text=files[n][0],voice=voices[files[n][1]]||'female',size=files[n][2];
+  var key=ttsKey(text,voice);
+  pinSet[pinHash(key)]=1;
+  if(existing[key]){skipped++;}
+  else{
+   var blob=new Blob([bytes.subarray(off,off+size)],{type:'audio/mpeg'});
+   await cache.put(key,new Response(blob,{headers:{
+    'Content-Type':'audio/mpeg','Content-Length':String(size)}}));
+   existing[key]=1;put++;
+  }
+  off+=size;
+  if(n%100===0||n===files.length-1){
+   setBusy(meta.pack,{phase:'unpack',received:n+1,total:files.length});
+   await new Promise(function(r){setTimeout(r,0);});
+  }
+ }
+ /* verify a sample actually landed with the right size */
+ if(files.length){
+  var f0=files[0],k0=ttsKey(f0[0],voices[f0[1]]||'female');
+  var hit=await cache.match(k0);
+  if(!hit)throw new Error('verify missing clip');
+  var hb=await hit.blob();
+  if(hb.size!==f0[2])throw new Error('verify clip size');
+ }
+ var pinArr=Object.keys(pinSet);
+ lsSet('ed-audio-pinned-v1',pinArr);
+ try{
+  var mc=await caches.open(META_CACHE);
+  await mc.put('./__audio_pinned__',new Response(JSON.stringify(pinArr),
+   {headers:{'Content-Type':'application/json'}}));
+ }catch(e){}
+ try{if(window.__edAudioLru&&window.__edAudioLru.refreshPins)
+  window.__edAudioLru.refreshPins();}catch(e){}
+ return {put:put,skipped:skipped,files:files.length,
+  missing:(header.missing_files||[]).length};
+}
+async function downloadPack(id){
+ var meta=packMeta(id);if(!meta)return;
+ if(busy[id]&&(busy[id].phase==='download'||busy[id].phase==='unpack'||
+    busy[id].phase==='verify'))return;
+ if(!window.caches){
+  busy[id]={phase:'error',msg:'متصفحك لا يدعم حفظ الصوتيات دون نت.'};
+  render(true);return;
+ }
+ try{if(navigator.storage&&navigator.storage.persist)
+  navigator.storage.persist();}catch(e){}
+ var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+ busy[id]={phase:'download',received:0,total:meta.pack_bytes,ctrl:ctrl};
+ render(true);
+ var chunks=[],received=0,lastSave=0;
+ try{
+  try{
+   var pc=await caches.open(PARTIAL_CACHE);
+   var hit=await pc.match(partialKey(meta));
+   if(hit){var pb=await hit.blob();
+    if(pb.size>0&&pb.size<meta.pack_bytes){chunks=[pb];received=pb.size;}}
+  }catch(e){}
+  setBusy(id,{received:received});
+  var headers={};
+  if(received>0)headers['Range']='bytes='+received+'-';
+  var res=await fetch(base()+meta.file,
+   {headers:headers,signal:ctrl?ctrl.signal:undefined});
+  if(res.status===416&&received>0){
+   /* server says range beyond end: partial is stale, restart clean */
+   chunks=[];received=0;await dropPartial(meta);
+   res=await fetch(base()+meta.file,{signal:ctrl?ctrl.signal:undefined});
+  }
+  if(!res.ok&&res.status!==206)throw new Error('http '+res.status);
+  if(received>0&&res.status===200){chunks=[];received=0;}
+  if(res.body&&res.body.getReader){
+   var reader=res.body.getReader();
+   for(;;){
+    var step=await reader.read();
+    if(step.done)break;
+    chunks.push(step.value);received+=step.value.length;
+    setBusy(id,{received:received});
+    if(received-lastSave>=4194304){lastSave=received;
+     savePartial(meta,chunks.slice());}
+   }
+  }else{
+   var ab=await res.arrayBuffer();
+   chunks.push(new Uint8Array(ab));received+=ab.byteLength;
+   setBusy(id,{received:received});
+  }
+  if(received!==meta.pack_bytes)
+   throw new Error('size '+received+'/'+meta.pack_bytes);
+  setBusy(id,{phase:'verify',received:received,total:meta.pack_bytes});
+  var buf=await new Blob(chunks).arrayBuffer();
+  var sha=await sha256Hex(buf);
+  if(sha&&meta.pack_sha256&&sha!==meta.pack_sha256)
+   throw new Error('sha256 mismatch');
+  var out=await unpack(meta,buf);
+  var inst=installed();
+  inst[id]={fingerprint:meta.fingerprint,version:meta.version,
+   file_count:meta.file_count,at:Date.now()};
+  lsSet('ed-audio-packs-v1',inst);
+  await dropPartial(meta);
+  delete busy[id];
+  toast2('✅ اكتمل تنزيل '+meta.title_ar+' — الأصوات تعمل الآن دون نت');
+  render(true);
+  return out;
+ }catch(e){
+  if(chunks.length&&received>0&&received<meta.pack_bytes)
+   await savePartial(meta,chunks);
+  partialInfo[id]=received>0&&received<meta.pack_bytes?received:0;
+  if(e&&e.name==='AbortError'){
+   busy[id]={phase:'paused',received:received,total:meta.pack_bytes};
+  }else{
+   busy[id]={phase:'error',received:received,total:meta.pack_bytes,
+    msg:received>0?'انقطع التنزيل، الجزء المنزّل محفوظ — أعد المحاولة ليُستأنف من حيث وقف.':
+     'تعذّر بدء التنزيل، تأكد من الاتصال ثم أعد المحاولة.'};
+  }
+  render(true);
+  return null;
+ }
+}
+function pausePack(id){
+ var b=busy[id];
+ if(b&&b.phase==='download'&&b.ctrl)b.ctrl.abort();
+}
+function rowHtml(p){
+ var m=p.meta,b=busy[p.id],part=partialInfo[p.id]||0;
+ var status,btn;
+ if(b){status='';btn='…';}
+ else if(part>0){
+  status='⏸️ منزّل جزئياً '+Math.floor(part/m.pack_bytes*100)+'% — يُستأنف من حيث وقف';
+  btn='▶️ استئناف التنزيل';
+ }else if(p.update){
+  status='🔄 يوجد تحديث لهذه الحزمة (أصوات جديدة)';
+  btn='⬇️ تنزيل التحديث';
+ }else{status='لم تُنزّل بعد';btn='⬇️ تنزيل';}
+ return '<div class="edApRow" data-edap-row="'+p.id+'">'+
+  '<div class="edApInfo"><b>'+esc(m.title_ar)+'</b>'+
+  '<div class="edApMeta">'+fmtMB(m.pack_bytes)+' · '+m.file_count+' مقطعاً'+
+  (m.missing_count?' · بعض المقاطع تُجلب عند أول تشغيل':'')+'</div>'+
+  '<div class="edApMeta" data-edap-status>'+status+'</div>'+
+  '<div class="edApBar"><i></i></div></div>'+
+  '<button type="button" class="btn edApBtn" data-edap-btn="'+p.id+'">'+btn+
+  '</button></div>';
+}
+function boxHtml(){
+ if(!manifest){
+  if(manifestErr)return '<h3>⬇️ تنزيل الصوتيات</h3>'+
+   '<div class="edApSub">تعذّر جلب قائمة الحزم الآن.</div>'+
+   '<div class="edApRow"><div class="edApInfo"></div>'+
+   '<button type="button" class="btn edApBtn" data-edap-retry>🔁 إعادة المحاولة</button></div>';
+  return '<h3>⬇️ تنزيل الصوتيات</h3>'+
+   '<div class="edApSub">جارٍ تجهيز قائمة الصوتيات…</div>';
+ }
+ var vis=visiblePacks();
+ if(!vis.length)return '';
+ return '<h3>⬇️ تنزيل الصوتيات</h3>'+
+  '<div class="edApSub">نزّل أصوات مستواك الحالي لتعمل الدروس دون نت. '+
+  'الحزمة تختفي بعد اكتمالها وترجع فقط عند وجود تحديث.</div>'+
+  vis.map(rowHtml).join('');
+}
+function render(force){
+ try{
+  if(document.body.getAttribute('data-tab')!=='home'){
+   var old=document.getElementById('edAudioPacks');
+   if(old)old.remove();lastSig='';return;
+  }
+  var page=document.querySelector('#page .edr-page')||document.getElementById('page');
+  if(!page)return;
+  var html=boxHtml();
+  var sig=html.replace(/data-edap-status>[^<]*/g,'data-edap-status>');
+  var box=document.getElementById('edAudioPacks');
+  if(!html){if(box)box.remove();lastSig='';return;}
+  if(!box){
+   box=document.createElement('section');
+   box.id='edAudioPacks';
+   var anchor=document.getElementById('edHomeMiniRow')||
+    page.querySelector('.edr-greet');
+   if(anchor&&anchor.parentNode===page)page.insertBefore(box,anchor.nextSibling);
+   else if(anchor&&anchor.parentNode)
+    anchor.parentNode.insertBefore(box,anchor.nextSibling);
+   else page.insertBefore(box,page.firstChild);
+   force=true;
+  }
+  if(force||sig!==lastSig){
+   box.innerHTML=html;lastSig=sig;
+   box.querySelectorAll('[data-edap-btn]').forEach(function(btn){
+    btn.onclick=function(){
+     var id=btn.getAttribute('data-edap-btn');
+     if(busy[id]&&busy[id].phase==='download')pausePack(id);
+     else downloadPack(id);
+    };
+   });
+   var rt=box.querySelector('[data-edap-retry]');
+   if(rt)rt.onclick=function(){manifestErr=false;loadManifest(true);render(true);};
+   Object.keys(busy).forEach(paintRow);
+  }
+ }catch(e){}
+}
+/* placement test: fetch missing listening clips individually,
+   ahead of the listening questions; cached clips are reused */
+var prefetched={};
+function prefetchPlacement(){
+ try{
+  if(typeof R==='undefined'||!R.exam||R.exam.kind!=='p')return;
+  var texts=[];
+  R.exam.stages.forEach(function(st,si){
+   if(si<R.exam.stageIndex)return;
+   st.qs.forEach(function(q,qi){
+    if(si===R.exam.stageIndex&&qi<R.exam.i)return;
+    if((q.t==='listen'||q.t==='dict')&&q.say)texts.push(q.say);
+   });
+  });
+  texts.slice(0,40).forEach(function(t){
+   if(prefetched[t])return;prefetched[t]=1;
+   if(window.__edPrefetchAudio)window.__edPrefetchAudio(t,'en-US',0.9,'female');
+  });
+ }catch(e){}
+}
+try{
+ if(typeof startPlacement==='function'&&!startPlacement.__edApWrapped){
+  var origStart=startPlacement;
+  var wrappedStart=function(){var r=origStart.apply(this,arguments);
+   setTimeout(prefetchPlacement,50);return r;};
+  wrappedStart.__edApWrapped=true;
+  startPlacement=wrappedStart;
+ }
+}catch(e){}
+setInterval(function(){render(false);prefetchPlacement();},900);
+loadManifest(false);
+render(true);
+window.__edAudioPacks={download:downloadPack,pause:pausePack,
+ refresh:function(){return loadManifest(true);},
+ currentLevel:currentLevel,visible:visiblePacks,
+ installed:installed,state:function(){return{manifest:!!manifest,
+  manifestErr:manifestErr,busy:Object.keys(busy),level:currentLevel()};}};
+})();
+</` + 'script>';
+  html=html.replace('</body>',block+'\n</body>');
+  /* service worker: pinned pack clips are exempt from the 50MB LRU,
+     the partial-download cache survives activation, shell bump */
+  try{
+    var sw=fs.readFileSync('www/sw.js','utf8');
+    var swBefore=sw;
+    sw=sw.replace("const META_KEY='./__audio_lru_index__';",
+      "const META_KEY='./__audio_lru_index__';\n"+
+      "const PIN_KEY='./__audio_pinned__';\n"+
+      "function pinHash(k){let h=0x811c9dc5;for(let i=0;i<k.length;i++){"+
+      "h^=k.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}"+
+      "let s=h.toString(16);while(s.length<8)s='0'+s;return s;}\n"+
+      "async function loadPinned(){try{const c=await caches.open(AUDIO_META);"+
+      "const hit=await c.match(PIN_KEY);if(hit){const arr=await hit.json();"+
+      "const set={};(arr||[]).forEach(function(x){set[x]=1;});return set;}}catch(e){}return {};}");
+    sw=sw.replace(
+      "async function pruneAudio(cache,idx){\n"+
+      "  let total=0;\n"+
+      "  for(const k in idx)total+=idx[k].s||0;\n"+
+      "  if(total<=AUDIO_CAP)return;\n"+
+      "  const keys=Object.keys(idx).sort((a,b)=>(idx[a].at||0)-(idx[b].at||0));\n"+
+      "  for(const k of keys){\n"+
+      "    if(total<=AUDIO_CAP)break;\n"+
+      "    total-=idx[k].s||0;\n"+
+      "    delete idx[k];\n"+
+      "    try{await cache.delete(k);}catch(e){}\n"+
+      "  }\n"+
+      "}",
+      "async function pruneAudio(cache,idx){\n"+
+      "  const pinned=await loadPinned();\n"+
+      "  let total=0;\n"+
+      "  for(const k in idx){if(pinned[pinHash(k)]){delete idx[k];continue;}total+=idx[k].s||0;}\n"+
+      "  if(total<=AUDIO_CAP)return;\n"+
+      "  const keys=Object.keys(idx).sort((a,b)=>(idx[a].at||0)-(idx[b].at||0));\n"+
+      "  for(const k of keys){\n"+
+      "    if(total<=AUDIO_CAP)break;\n"+
+      "    total-=idx[k].s||0;\n"+
+      "    delete idx[k];\n"+
+      "    try{await cache.delete(k);}catch(e){}\n"+
+      "  }\n"+
+      "}");
+    sw=sw.replace(
+      "  await cache.put(key,res);\n  const idx=await loadIndex();",
+      "  await cache.put(key,res);\n"+
+      "  const pinned=await loadPinned();\n"+
+      "  if(pinned[pinHash(key)])return;\n"+
+      "  const idx=await loadIndex();");
+    sw=sw.replace("k!==AUDIO_META",
+      "k!==AUDIO_META&&k!=='english-diploma-audio-packs-partial-v1'");
+    sw=sw.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v23');
+    if(sw===swBefore||!sw.includes('__audio_pinned__')||
+       !sw.includes('audio-packs-partial'))
+      console.warn('AUDIO-PACKS sw pinned-LRU edit did not fully apply');
+    fs.writeFileSync('www/sw.js',sw,'utf8');
+  }catch(e){console.warn('AUDIO-PACKS sw edit: '+(e&&e.message));}
+  console.log('AUDIO-PACKS: home download box (current level + general + placement), Range resume, edpack verify+unpack, pinned LRU exemption.');
 })();
 
 fs.writeFileSync(file, html, 'utf8');
