@@ -4428,7 +4428,7 @@ function renderProd(ex,host,prev,cb){
  var wrap=document.createElement('div');
  wrap.innerHTML=
   '<style>.edsp-card{border:1px solid var(--line,#ddd);border-radius:16px;padding:14px;margin:12px 0;background:var(--paper,#fff)}'+
-  '.edsp-en{font-size:1.15rem;line-height:1.8;text-align:left}.edsp-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}'+
+  '.edsp-en{font-size:1.15rem;line-height:1.8;text-align:left}.edsp-en .wd,.edsp-en .edSyncW,p.en .wd,p.en .edSyncW,[data-grammar-interactive] .wd,[data-grammar-interactive] .edSyncW{display:inline!important;flex:none!important}'+'.edsp-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}'+
   '.edsp-fb{margin-top:10px;line-height:1.9}.edsp-rec.on{background:#dc2626!important;color:#fff!important}</style>'+
   '<h2>🎙️ تحدّث بصوتك</h2>'+
   '<p class="note">خطوة إنتاج حر في كل درس أساسي (مجانية): ظلّل جملة من حوار الدرس، ثم أجب عن سؤال بكلماتك أنت. '+
@@ -11603,7 +11603,7 @@ function leagueIconHtml(i,sm){
 (function(){
 'use strict';
 if(window.__edTr)return;
-var CACHE_KEY='ed-sent-tr-v1';
+var CACHE_KEY='ed-sent-tr-v2';
 function norm(t){return String(t||'').replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim();}
 function keyOf(t){return norm(t).toLowerCase();}
 function cacheAll(){try{return JSON.parse(localStorage.getItem(CACHE_KEY)||'{}');}catch(e){return {};}}
@@ -11633,7 +11633,7 @@ back:'عودة/ظهر',here:'هنا',there:'هناك',where:'أين',what:'ما�
 all:'كل',every:'كل',each:'كل',both:'كلاهما',either:'إما',neither:'لا هذا ولا ذاك',other:'آخر',another:'آخر',same:'نفس',
 more:'أكثر',most:'الأكثر',less:'أقل',least:'الأقل',much:'كثير',many:'كثير',few:'قليل',little:'قليل/صغير',
 first:'أول',second:'ثانٍ',third:'ثالث',last:'أخير/الماضي',next:'التالي',new:'جديد',old:'قديم/كبير السن',
-good:'جيد',bad:'سيئ',big:'كبير',small:'صغير',great:'عظيم',important:'مهم',different:'مختلف',possible:'ممكن',
+good:'جيد',best:'أفضل',better:'أفضل',worst:'الأسوأ',worse:'أسوأ',bad:'سيئ',big:'كبير',small:'صغير',great:'عظيم',important:'مهم',different:'مختلف',possible:'ممكن',
 today:'اليوم',tomorrow:'غداً',yesterday:'أمس',now:'الآن',soon:'قريباً',later:'لاحقاً',early:'مبكراً',late:'متأخراً',
 day:'يوم',days:'أيام',week:'أسبوع',month:'شهر',year:'سنة',time:'وقت/مرة',morning:'صباح',afternoon:'بعد الظهر',
 evening:'مساء',night:'ليل',hour:'ساعة',minute:'دقيقة',
@@ -11677,7 +11677,7 @@ var PHRASES={
 'how are you':'كيف حالك','i am fine':'أنا بخير','thank you':'شكراً لك','thanks a lot':'شكراً جزيلاً',
 'nice to meet you':'سعيد بلقائك','see you later':'أراك لاحقاً','see you tomorrow':'أراك غداً','goodbye':'إلى اللقاء',
 'hello':'مرحباً','hi':'مرحباً','welcome':'أهلاً وسهلاً','excuse me':'عذراً','of course':'بالطبع',
-'how do you spell':'كيف تتهجّى','what is your name':'ما اسمك','my name is':'اسمي هو','where are you from':'من أين أنت',
+'how do you spell':'كيف تتهجّى','who is':'من هو','who are':'من هم','what is':'ما هو','where is':'أين','when is':'متى','how is':'كيف حال','who is your best friend':'من هو أفضل صديق لك','your best friend':'أفضل صديق لك','my best friend':'أفضل صديق لي','best friend':'أفضل صديق','what is your name':'ما اسمك','my name is':'اسمي هو','where are you from':'من أين أنت',
 'i am from':'أنا من','how old are you':'كم عمرك','what time is it':'كم الساعة','how much':'كم (الثمن/الكمية)',
 'how many':'كم عدد','how long':'كم المدة','how often':'كم مرة','what does':'ماذا يعني','can you help me':'هل يمكنك مساعدتي',
 'i would like':'أودّ أن','i want to':'أريد أن','i need to':'أحتاج أن','i have to':'يجب عليّ أن','going to':'سوف',
@@ -11708,7 +11708,7 @@ brought:'bring',caught:'catch',found:'find',gave:'give',given:'give',kept:'keep'
 drank:'drink',began:'begin',begun:'begin',chose:'choose',chosen:'choose',forgot:'forget',forgotten:'forget',
 grew:'grow',grown:'grow',became:'become',spent:'spend',won:'win',lost:'lose',sent:'send',built:'build',stood:'stand',
 sat:'sit',heard:'hear',held:'hold',led:'lead',understood:'understand',children:'child',men:'man',women:'woman',
-people:'person',feet:'foot',teeth:'tooth',better:'good',best:'good',worse:'bad',worst:'bad',more:'more',most:'most'};
+people:'person',feet:'foot',teeth:'tooth',better:'better',best:'best',worse:'worse',worst:'worst',more:'more',most:'most'};
 var DICT=null,EXACT=null;
 function cleanAr(v){var t=String(v||'').trim();
  if(!/[\u0600-\u06FF]/.test(t))return ''; /* IPA/pronunciation rows are not meanings */
@@ -11791,6 +11791,12 @@ function translateSentence(sent){
   if(/^\d+$/.test(clean)){out.push(clean);known++;total++;continue;}
   if(/^[A-Z]$/.test(token.replace(/[.,!?;:]/g,''))&&lookup(clean)===null){out.push(token.replace(/[.,!?;:]/g,''));known++;total++;continue;}
   total++;
+  if(POSS[clean]&&i+1<expanded.length&&/^(best|better|worst|worse|first|last|next)$/.test(expanded[i].toLowerCase().replace(/[^a-z]/g,''))){
+   var supAr=lookup(expanded[i].toLowerCase().replace(/[^a-z]/g,''));
+   var nounAr=lookup(expanded[i+1].toLowerCase().replace(/[^a-z'-]/g,''));
+   var possAr={my:'لي',your:'لك',his:'له',her:'لها',our:'لنا',their:'لهم',its:'له'}[clean];
+   if(supAr&&nounAr){out.push(supAr+' '+nounAr+' '+possAr);known+=3;total+=2;i+=2;continue;}
+  }
   if(POSS[clean]&&i<expanded.length){
    var nxt=expanded[i].toLowerCase().replace(/[^a-z'-]/g,'');
    var nxtAr=lookup(nxt);
@@ -11885,7 +11891,7 @@ function addButton(el,text){
    loaded=true;
    var res=translateText(text);
    box.textContent=res.ar;
-   if(res.coverage<0.75&&!res.exact){
+   if(!res.exact&&(res.coverage<0.75||(/\?\s*$/.test(text)&&text.split(/\s+/).length<=14))){
     aiImprove(text,function(better){if(better)box.textContent=better;});
    }
   }
