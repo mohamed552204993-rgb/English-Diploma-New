@@ -16133,7 +16133,7 @@ window.addEventListener('online',function(){refresh();});
   function settings() {
     try {
       var s = JSON.parse(localStorage.getItem('dipl-en-v1') || '{}');
-      var r = s.remind || {};
+      var r = s.remind || {}; var _sn=s.smartNotif||{}; var _snOn=(_sn.enabled===true)||(_sn.enabled!==false&&!!r.on); if(_snOn) r={on:false,time:r.time};
       return { on: !!r.on, time: /^\d{2}:\d{2}$/.test(r.time || '') ? r.time : '19:00',
                lang: s.lang === 'en' ? 'en' : 'ar' };
     } catch (e) { return { on: false, time: '19:00', lang: 'ar' }; }
@@ -26709,6 +26709,436 @@ window.__edAudioPacks={download:downloadPack,pause:pausePack,
   manifestErr:manifestErr,busy:Object.keys(busy),level:currentLevel(),
   native:!!nativeFile(),canDownload:canDownload(),
   manifestUrl:manifestUrl()};}};
+})();
+</script>
+<style id="english-diploma-smart-notifications-css">
+#edSnBox{margin-top:14px}
+#edSnBox .edSnHead{font-weight:800;margin-bottom:4px}
+#edSnBox .edSnNote{font-size:.85rem;color:var(--muted,#5a687b);margin:4px 0 10px;line-height:1.6}
+#edSnBox .nset{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0}
+#edSnBox input[type="time"],#edSnBox select{font:inherit;padding:4px 8px;border:1px solid var(--line,#d6deea);border-radius:8px;background:var(--paper,#fff);color:var(--ink,#17212f)}
+#edSnBox input[type="checkbox"]{width:20px;height:20px;flex:none}
+</style>
+<script id="english-diploma-smart-notifications">
+(function(){
+'use strict';
+if(window.__edSmartNotifInit)return;window.__edSmartNotifInit=true;
+
+/* ---------- pure planner ---------- */
+var TYPES=['streak','study','review','friends','rewards','competition','challenge'];
+var ROUTES={streak:'learn',study:'learn',review:'training',friends:'friends',
+  rewards:'profile',competition:'leaderboard',challenge:'training'};
+var MSG={
+ar:{
+ streak:[['سلسلتك تنتظرك 🔥','عندك سلسلة {streak} يوم في مستوى {lv} — درس قصير اليوم يحفظها.'],
+  ['لا تخسر سلسلتك','{streak} يوم متتالٍ حتى الآن. ادخل وكمّل درساً واحداً في {lv} وخلاص.'],
+  ['خطوة صغيرة اليوم','سلسلة {streak} يوم تستاهل خمس دقائق منك اليوم في مستوى {lv}.'],
+  ['سلسلتك على المحك','لم تدرس اليوم بعد، وسلسلتك {streak} يوم. درس واحد يكفي لحمايتها.']],
+ study:[['وقت المذاكرة 📚','باقي {left} XP على هدف اليوم في مستوى {lv}. درس واحد يقرّبك كثيراً.'],
+  ['هدف اليوم بانتظارك','أنجزت جزءاً وبقي {left} XP. كمّل في {lv} واختم يومك بإنجاز.'],
+  ['خمس دقائق تصنع فرقاً','افتح درسك التالي في {lv}؛ باقي {left} XP فقط على هدف اليوم.'],
+  ['يوم جديد، خطوة جديدة','هدف اليوم في {lv} يحتاج {left} XP. ابدأ الآن ولو بدرس قصير.']],
+ studyAbsent:[['اشتقنا لك 👋','مرّت أيام بدون مذاكرة، ومستواك {lv} بانتظارك. ارجع بدرس قصير وبدون ضغط.'],
+  ['رجعة خفيفة؟','لا بأس بالغياب. درس واحد صغير في {lv} يعيدك للمسار.'],
+  ['مكانك محفوظ','تقدمك في {lv} ما راح. ادخل اليوم ولو لخمس دقائق فقط.'],
+  ['نبدأ من جديد بهدوء','غيابك طال شوي، بس الرجعة أسهل مما تظن: درس قصير في {lv} يكفي اليوم.']],
+ review:[['عندك مراجعة مستحقة 🔁','{due} بطاقة بانتظارك في المراجعة. دقائق قليلة تثبّت ما تعلمته في {lv}.'],
+  ['ثبّت كلماتك','المراجعة المستحقة: {due}. راجعها الآن قبل أن تتراكم.'],
+  ['مراجعة سريعة','{due} بطاقة مستحقة اليوم. جلسة قصيرة وتحافظ على ذاكرتك قوية.'],
+  ['لا تدع الكلمات تهرب','عندك {due} بطاقة للمراجعة في {lv}. ابدأ بها اليوم.']],
+ friends:[['عندك جديد من الأصدقاء 🤝','{n} طلب أو إشعار صديق بانتظارك. ادخل وشوفه.'],
+  ['أصدقاؤك بانتظارك','عندك {n} جديد في صفحة الأصدقاء.'],
+  ['نشاط عند الأصدقاء','{n} إشعار أصدقاء لم تشاهده بعد. مرّ عليهم.'],
+  ['طلبات تنتظرك','في صفحة الأصدقاء {n} جديد بانتظار ردك.']],
+ rewards:[['مكافأة بانتظارك 🎁','عندك مكافأة جاهزة في ملفك الشخصي. ادخل واستلمها.'],
+  ['عندك شيء جاهز','مكافأتك جاهزة الآن — افتح ملفك الشخصي وشوفها.'],
+  ['لا تنسَ مكافأتك','في مكافأة بانتظارك داخل التطبيق.'],
+  ['هدية صغيرة لك','مكافأة جاهزة للاستلام في ملفك الشخصي.']],
+ competition:[['منافسة الأسبوع 🏆','منافسة الأسبوع قائمة — مرّ على لوحة المتصدرين وشوف ترتيبك بنفسك.'],
+  ['نهاية الأسبوع والمنافسة','لسا عندك فرصة ترفع نقاطك قبل نهاية منافسة الأسبوع.'],
+  ['لوحة المتصدرين تنتظرك','ادخل وشوف وضعك في منافسة هذا الأسبوع، واجمع نقاطاً إضافية إن حبيت.'],
+  ['سباق الأسبوع','منافسة الأسبوع تقترب من نهايتها؛ درس إضافي يرفع نقاطك.']],
+ challenge:[['أحسنت، حققت هدفك 💪','هدف اليوم تم في {lv}. جرّب تحدياً قصيراً في التدريب وارفع مستواك أكثر.'],
+  ['هدفك اكتمل، والتحدي جاهز','بما أنك نشط اليوم، خذ جولة تدريب سريعة في {lv} كمكافأة لنفسك.'],
+  ['طاقة حلوة اليوم','حققت هدفك! تحدٍّ صغير إضافي في التدريب يثبّت تقدمك.'],
+  ['أنت في القمة اليوم','هدف اليوم منجز. جرّب تمريناً أصعب شوي في {lv} إن عندك وقت.']]
+},
+en:{
+ streak:[['Your streak is waiting 🔥','You have a {streak}-day streak at {lv} — one short lesson today keeps it.'],
+  ['Do not lose your streak','{streak} days in a row so far. Finish one {lv} lesson and you are done.'],
+  ['One small step today','A {streak}-day streak deserves five minutes at {lv} today.'],
+  ['Your streak is at stake','No study yet today, and your streak is {streak} days. One lesson protects it.']],
+ study:[['Time to study 📚','{left} XP left for today\'s goal at {lv}. One lesson gets you much closer.'],
+  ['Today\'s goal is waiting','Only {left} XP to go. Continue at {lv} and finish the day strong.'],
+  ['Five minutes make a difference','Open your next {lv} lesson; just {left} XP left for today\'s goal.'],
+  ['A new day, a new step','Today\'s {lv} goal needs {left} XP. Start now, even with a short lesson.']],
+ studyAbsent:[['We missed you 👋','It has been a few days; your {lv} level is waiting. Come back with one short, pressure-free lesson.'],
+  ['A gentle comeback?','Breaks are fine. One small {lv} lesson puts you back on track.'],
+  ['Your place is saved','Your {lv} progress is still here. Drop in today, even for five minutes.'],
+  ['Restart calmly','You have been away a while, but returning is easier than you think: one short {lv} lesson is enough today.']],
+ review:[['Review due 🔁','{due} cards are waiting in review. A few minutes lock in what you learned at {lv}.'],
+  ['Lock in your words','Due review: {due} cards. Clear them before they pile up.'],
+  ['Quick review','{due} cards due today. A short session keeps your memory strong.'],
+  ['Do not let words escape','You have {due} review cards at {lv}. Start with them today.']],
+ friends:[['Something new from friends 🤝','{n} friend request or notification is waiting. Come and see.'],
+  ['Your friends are waiting','You have {n} new item(s) on the friends page.'],
+  ['Friend activity','{n} friend notification(s) you have not seen yet.'],
+  ['Requests waiting','On the friends page, {n} new item(s) await your reply.']],
+ rewards:[['A reward is waiting 🎁','You have a reward ready on your profile. Open it and claim it.'],
+  ['Something is ready for you','Your reward is ready now — open your profile to see it.'],
+  ['Do not forget your reward','A reward is waiting for you inside the app.'],
+  ['A small gift for you','A reward is ready to claim on your profile.']],
+ competition:[['Weekly competition 🏆','The weekly competition is on — open the leaderboard and check your place yourself.'],
+  ['Weekend competition','You still have time to raise your points before the weekly competition ends.'],
+  ['The leaderboard awaits','Check where you stand in this week\'s competition and add points if you like.'],
+  ['The weekly race','The weekly competition is nearing its end; one more lesson raises your points.']],
+ challenge:[['Well done, goal reached 💪','Today\'s goal is done at {lv}. Try a short training challenge and push further.'],
+  ['Goal complete, challenge ready','Since you are active today, take a quick {lv} training round as a bonus.'],
+  ['Great energy today','You reached your goal! One extra training challenge locks in your progress.'],
+  ['You are on top today','Today\'s goal is complete. Try a slightly harder {lv} exercise if you have time.']]
+}};
+function parseHM(v,def){var m=/^(\d{1,2}):(\d{2})$/.exec(String(v||''));
+ if(!m)return def;var h=+m[1],mi=+m[2];if(h>23||mi>59)return def;return h*60+mi;}
+function num(v,def){v=+v;return isFinite(v)?v:def;}
+function dayStart(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate());}
+function activeOn(days,date){
+ if(!days)return false;
+ var keys=[date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0'),
+           date.getFullYear()+'-'+(date.getMonth()+1)+'-'+date.getDate()];
+ for(var i=0;i<keys.length;i++){var r=days[keys[i]];
+  if(r==null)continue;
+  if(typeof r==='number'){if(r>0)return true;continue;}
+  if((r.xp||0)>0||(r.lessons||0)>0||(r.sec||0)>=60)return true;}
+ return false;}
+function absentDays(input,now){
+ if(input.absentDays!=null)return Math.max(0,Math.floor(num(input.absentDays,0)));
+ if(input.lastActiveDaysAgo!=null)return Math.max(0,Math.floor(num(input.lastActiveDaysAgo,0)));
+ if(!input.days)return 0;
+ for(var i=0;i<60;i++){var d=dayStart(now);d.setDate(d.getDate()-i);
+  if(activeOn(input.days,d))return i;}
+ return 0; /* no recorded activity: new student, not "absent" */}
+function inSleep(m,start,end){
+ if(start===end)return false;
+ if(start<end)return m>=start&&m<end;
+ return m>=start||m<end;}
+function adjustSleep(m,start,end){
+ if(!inSleep(m,start,end))return m;
+ var before=start-30,after=end+10,cands=[];
+ if(before>=0&&!inSleep(before,start,end))cands.push(before);
+ if(after<1440&&!inSleep(after,start,end))cands.push(after);
+ if(!cands.length)return null;
+ cands.sort(function(a,b){return Math.abs(a-m)-Math.abs(b-m);});
+ return cands[0];}
+function fill(tpl,vals){return tpl.replace(/\{(\w+)\}/g,function(_,k){
+ return vals[k]!=null?String(vals[k]):'';});}
+function plan(input,nowDate){
+ input=input||{};var now=nowDate?new Date(nowDate):new Date();
+ var cfg=input.settings||input.smartNotif||input;
+ var enabled=cfg.enabled!=null?!!cfg.enabled
+   :(input.enabled!=null?!!input.enabled
+   :(input.remindOn!=null?!!input.remindOn:true));
+ if(!enabled)return [];
+ var cap=Math.min(2,Math.max(1,Math.floor(num(cfg.cap!=null?cfg.cap:cfg.maxPerDay,2))));
+ var sleepStart=parseHM(cfg.sleepStart,23*60),sleepEnd=parseHM(cfg.sleepEnd,7*60);
+ var primary=parseHM(cfg.remindTime||input.remindTime,19*60);
+ var secondary=primary>=16*60?12*60+30:primary+5*60;
+ if(secondary>=1440)secondary=primary-5*60;
+ var types=cfg.types||input.types||{};
+ function typeOn(t){return types[t]!==false;}
+ var lang=(cfg.lang||input.lang)==='en'?'en':'ar';
+ var lv=input.lv||'A1',streak=Math.max(0,Math.floor(num(input.streak,0)));
+ var dx=num(input.dx,0),goal=num(input.goal,0),due=Math.max(0,Math.floor(num(input.due,0)));
+ var studiedToday=input.studiedToday!=null?!!input.studiedToday
+   :(dx>0||activeOn(input.days,now));
+ var absent=absentDays(input,now);
+ var goalMet=goal>0&&dx>=goal;
+ var friendsN=input.friendsUnread!=null?Math.max(0,Math.floor(num(input.friendsUnread,0))):0;
+ var rewardN=input.rewardReady===true?1:(input.rewardReady!=null?Math.max(0,Math.floor(num(input.rewardReady,0))):0);
+ var vals={lv:lv,streak:streak,left:Math.max(0,goal-dx),due:due,n:friendsN||rewardN};
+ var out=[];
+ for(var off=0;off<7;off++){
+  var date=dayStart(now);date.setDate(date.getDate()+off);
+  var weekend=(date.getDay()===5||date.getDay()===6); /* Fri/Sat */
+  var cand=[];
+  function add(type,variant){if(typeOn(type))cand.push({type:type,variant:variant||type});}
+  if(off===0){
+   if(streak>0&&!studiedToday)add('streak');
+   if(friendsN>0)add('friends');
+   if(rewardN>0)add('rewards');
+   if(due>0)add('review');
+   if(absent>=2&&!studiedToday)add('study','studyAbsent');
+   else if(goal>0&&dx<goal)add('study');
+   if(studiedToday&&goalMet)add('challenge');
+   if(weekend)add('competition');
+  }else{
+   /* Future days: only standing facts (daily goal, already-due review,
+      already-existing counters for two days, weekend competition).
+      No future streak threat or challenge is invented; opening the app
+      re-plans from fresh state and cancels these. */
+   if(friendsN>0&&off<=1)add('friends');
+   if(rewardN>0&&off<=1)add('rewards');
+   if(due>0)add('review');
+   if(absent>=2)add('study','studyAbsent');else add('study');
+   if(weekend)add('competition');
+  }
+  cand=cand.slice(0,cap);
+  if(!cand.length)continue;
+  var slots=[adjustSleep(primary,sleepStart,sleepEnd),
+             adjustSleep(secondary,sleepStart,sleepEnd)];
+  if(slots[0]!=null&&slots[0]===slots[1]){
+   slots[1]=adjustSleep(slots[1]+120,sleepStart,sleepEnd);
+   if(slots[1]===slots[0])slots[1]=null;}
+  var slotDates=slots.map(function(m){
+   if(m==null)return null;
+   var d=new Date(date.getFullYear(),date.getMonth(),date.getDate(),
+     Math.floor(m/60),m%60,0);
+   return d>now?d:null;});
+  /* Highest priority takes the student's chosen time when it is still
+     ahead; otherwise it takes the remaining slot today. */
+  var usable=slotDates.filter(Boolean);
+  var dayItems=[];
+  for(var i=0;i<cand.length&&i<usable.length;i++){
+   var c=cand[i],list=MSG[lang][c.variant]||MSG[lang][c.type];
+   var dayOfYear=Math.floor((date-new Date(date.getFullYear(),0,0))/86400000);
+   var pick=list[(dayOfYear+TYPES.indexOf(c.type))%list.length];
+   var v2={lv:vals.lv,streak:vals.streak,left:vals.left,due:vals.due,
+     n:c.type==='friends'?friendsN:rewardN};
+   dayItems.push({type:c.type,title:fill(pick[0],v2),body:fill(pick[1],v2),
+     at:usable[i].toISOString(),route:ROUTES[c.type]});
+  }
+  out=out.concat(dayItems);
+ }
+ out.sort(function(a,b){return a.at<b.at?-1:a.at>b.at?1:0;});
+ out.forEach(function(it,i){it.id=7101+i;});
+ return out.map(function(it){return {id:it.id,type:it.type,title:it.title,
+   body:it.body,at:it.at,route:it.route};});
+}
+
+/* ---------- state ---------- */
+function readState(){
+ try{if(typeof S!=='undefined'&&S&&typeof S==='object')return S;}catch(e){}
+ try{return JSON.parse(localStorage.getItem('dipl-en-v1')||'{}');}catch(e){return {};}
+}
+function writeCfg(cfg){
+ var st=readState();st.smartNotif=cfg;
+ try{if(typeof S!=='undefined'&&S===st&&typeof save==='function'){save();return;}}catch(e){}
+ try{var raw=JSON.parse(localStorage.getItem('dipl-en-v1')||'{}');
+  raw.smartNotif=cfg;localStorage.setItem('dipl-en-v1',JSON.stringify(raw));}catch(e){}
+}
+function effective(){
+ var st=readState(),cfg=st.smartNotif||{},remind=st.remind||{};
+ return {cfg:cfg,remind:remind,lang:st.lang==='en'?'en':'ar',
+  on:cfg.enabled!=null?!!cfg.enabled:!!remind.on};
+}
+function gatherInput(){
+ var eff=effective(),st=readState(),d={};
+ try{d=(window.__ds&&window.__ds.data&&window.__ds.data())||{};}catch(e){}
+ var counters=window.__edSmartCounters||{};
+ var friendsUnread=counters.friendsUnread;
+ if(friendsUnread==null){
+  var bd=document.querySelector('#edFpHomeBtn .edFpBadge.on');
+  if(bd){var n=parseInt(bd.textContent,10);if(n>0)friendsUnread=n;}
+ }
+ return {enabled:eff.on,remindOn:!!eff.remind.on,
+  remindTime:eff.remind.time||'19:00',lang:eff.lang,
+  cap:eff.cfg.cap,sleepStart:eff.cfg.sleepStart,sleepEnd:eff.cfg.sleepEnd,
+  types:eff.cfg.types||{},lv:d.lv,streak:d.streak,dx:d.dx,goal:d.goal,
+  due:d.due,days:st.days||{},friendsUnread:friendsUnread,
+  rewardReady:counters.rewardReady};
+}
+
+/* ---------- routing ---------- */
+function openRoute(route){
+ try{
+  if(route==='friends'){
+   if(window.__edSocialUI&&window.__edSocialUI.open){window.__edSocialUI.open('friends');return true;}
+   var b=document.getElementById('edFpHomeBtn');if(b){b.click();return true;}
+   route='profile';
+  }
+  var tab={learn:'learn',training:'practice',leaderboard:'leaderboard',profile:'profile'}[route]||'learn';
+  /* ui318 remaps own-tab rendering: __ds.goTab('leaderboard') alone does
+     not switch the visible tab (verified headless), while the nav
+     button click does. Click first, goTab as fallback; 'learn' has no
+     nav button, so it goes through goTab directly. */
+  if(tab!=='learn'){
+   var btn=document.querySelector('#dsNav [data-tab="'+tab+'"]');
+   if(btn){btn.click();return true;}
+  }
+  if(window.__ds&&window.__ds.goTab){window.__ds.goTab(tab);return true;}
+ }catch(e){}
+ return false;
+}
+
+/* ---------- native scheduling ---------- */
+var OLD_IDS=[7001,7002,7003,7004,7005,7006,7007];
+var SMART_IDS=[];for(var _i=0;_i<14;_i++)SMART_IDS.push(7101+_i);
+var CHANNEL='ed-smart-v1';
+function plugin(){
+ try{var cap=window.Capacitor;if(!cap)return null;
+  if(cap.Plugins&&cap.Plugins.LocalNotifications)return cap.Plugins.LocalNotifications;
+  if(typeof cap.registerPlugin==='function')return cap.registerPlugin('LocalNotifications');
+ }catch(e){}
+ return null;
+}
+function isNative(p){
+ try{var cap=window.Capacitor;
+  return !!(cap&&typeof cap.isNativePlatform==='function'&&cap.isNativePlatform()&&p);
+ }catch(e){return false;}
+}
+var lastSig='',syncing=false,cachedPlan=[];
+async function sync(askPermission){
+ var items=plan(gatherInput(),new Date());
+ cachedPlan=items;
+ var p=plugin();
+ if(!isNative(p)){webTick();return {native:false,scheduled:0,plan:items};}
+ if(syncing)return {native:true,scheduled:-1,plan:items};
+ var eff=effective();
+ var sig=JSON.stringify([eff.on,eff.lang,items]);
+ if(!askPermission&&sig===lastSig)return {native:true,scheduled:items.length,plan:items,cached:true};
+ syncing=true;
+ try{
+  await p.cancel({notifications:OLD_IDS.concat(SMART_IDS).map(function(id){return {id:id};})}).catch(function(){});
+  if(!eff.on){lastSig=sig;return {native:true,scheduled:0,plan:items};}
+  var perm=await p.checkPermissions().catch(function(){return {display:'prompt'};});
+  if(perm.display!=='granted'){
+   if(!askPermission){lastSig='';return {native:true,scheduled:0,plan:items,reason:'permission-not-granted'};}
+   perm=await p.requestPermissions().catch(function(){return {display:'denied'};});
+   if(perm.display!=='granted'){lastSig='';return {native:true,scheduled:0,plan:items,reason:'permission-denied'};}
+  }
+  try{
+   if(askPermission&&p.checkExactNotificationSetting&&p.changeExactNotificationSetting){
+    var exact=await p.checkExactNotificationSetting();
+    if(exact&&exact.exact_alarm!=='granted')await p.changeExactNotificationSetting().catch(function(){});
+   }
+  }catch(e){}
+  try{
+   if(p.createChannel)await p.createChannel({id:CHANNEL,
+    name:eff.lang==='en'?'Smart notifications':'الإشعارات الذكية',
+    description:eff.lang==='en'?'Personalised study notifications':'إشعارات مذاكرة مخصصة',
+    importance:4,visibility:1,vibration:true});
+  }catch(e){}
+  var list=items.map(function(it){return {id:it.id,title:it.title,body:it.body,
+   channelId:CHANNEL,smallIcon:'ic_stat_ed',largeIcon:'ed_notif_large',
+   iconColor:'#1D4ED8',schedule:{at:new Date(it.at),allowWhileIdle:true},
+   extra:{route:it.route,type:it.type}};});
+  if(list.length)await p.schedule({notifications:list});
+  lastSig=sig;
+  return {native:true,scheduled:list.length,plan:items};
+ }catch(e){lastSig='';return {native:true,scheduled:0,plan:items,error:String(e&&e.message||e)};}
+ finally{syncing=false;}
+}
+
+/* ---------- web: page-open only, granted permission only ---------- */
+function webTick(){
+ try{
+  if(isNative(plugin()))return;
+  if(!('Notification' in window)||Notification.permission!=='granted')return;
+  var now=Date.now(),fired={};
+  try{fired=JSON.parse(localStorage.getItem('ed-smart-fired')||'{}');}catch(e){}
+  cachedPlan.forEach(function(it){
+   var t=new Date(it.at).getTime(),key=it.at+'|'+it.type;
+   if(t<=now&&now-t<120000&&!fired[key]){
+    fired[key]=1;
+    var n=new Notification(it.title,{body:it.body});
+    n.onclick=function(){try{window.focus();}catch(e){}openRoute(it.route);};
+   }
+  });
+  try{localStorage.setItem('ed-smart-fired',JSON.stringify(fired));}catch(e){}
+ }catch(e){}
+}
+
+/* ---------- settings UI beside #nrOn ---------- */
+var TYPE_LABELS={streak:['حماية السلسلة','Streak protection'],
+ study:['تذكير المذاكرة والهدف','Study and goal reminder'],
+ review:['المراجعة المستحقة','Due review'],
+ friends:['الأصدقاء','Friends'],rewards:['المكافآت','Rewards'],
+ competition:['منافسة الأسبوع','Weekly competition'],
+ challenge:['التحديات عند تحقيق الهدف','Challenges after reaching the goal']};
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
+ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function injectUI(){
+ var nr=document.getElementById('nrOn');
+ if(!nr||document.getElementById('edSnBox'))return;
+ var eff=effective(),cfg=eff.cfg,en=eff.lang==='en';
+ var types=cfg.types||{};
+ var box=document.createElement('div');
+ box.id='edSnBox';box.className='dcard';
+ var h='<div class="edSnHead">'+(en?'Smart notifications':'الإشعارات الذكية')+'</div>'
+  +'<p class="edSnNote">'+(en
+    ?'Personalised by your level, streak and goal — at most the daily cap you choose, never during sleep hours, and only about real activity. In the Android app they arrive with the app closed; in a browser only while the page is open.'
+    :'مخصصة حسب مستواك وسلسلتك وهدفك — بحد أقصى تختاره يومياً، ولا تصل وقت النوم، ولا عن أحداث غير حقيقية. في تطبيق أندرويد تصلك والتطبيق مغلق، أما في المتصفح فأثناء فتح الصفحة فقط.')+'</p>'
+  +'<label class="nset"><span>'+(en?'Enable smart notifications':'تفعيل الإشعارات الذكية')
+  +'</span><input type="checkbox" id="edSnOn"'+(eff.on?' checked':'')+'></label>';
+ TYPES.forEach(function(t){
+  h+='<label class="nset"><span>'+esc(TYPE_LABELS[t][en?1:0])
+   +'</span><input type="checkbox" data-sn-type="'+t+'"'
+   +(types[t]===false?'':' checked')+'></label>';
+ });
+ h+='<label class="nset"><span>'+(en?'Sleep starts':'بداية النوم')
+  +'</span><input type="time" id="edSnSleepStart" dir="ltr" value="'
+  +esc(cfg.sleepStart||'23:00')+'"></label>'
+  +'<label class="nset"><span>'+(en?'Sleep ends':'نهاية النوم')
+  +'</span><input type="time" id="edSnSleepEnd" dir="ltr" value="'
+  +esc(cfg.sleepEnd||'07:00')+'"></label>'
+  +'<label class="nset"><span>'+(en?'Max per day':'الحد الأقصى يومياً')
+  +'</span><select id="edSnCap"><option value="1"'+(cfg.cap===1?' selected':'')
+  +'>1</option><option value="2"'+(cfg.cap!==1?' selected':'')+'>2</option></select></label>';
+ box.innerHTML=h;
+ var card=nr.closest?nr.closest('.dcard'):null;
+ if(card&&card.parentNode)card.parentNode.insertBefore(box,card.nextSibling);
+ else if(nr.parentNode)nr.parentNode.insertBefore(box,nr.nextSibling);
+ box.addEventListener('change',function(e){
+  var t=e.target,cur=(readState().smartNotif||{});
+  cur.types=cur.types||{};
+  var ask=false;
+  if(t.id==='edSnOn'){cur.enabled=!!t.checked;ask=!!t.checked;
+   if(ask&&!isNative(plugin())&&'Notification' in window
+      &&Notification.permission==='default'){
+    try{Notification.requestPermission();}catch(err){}
+   }
+  }
+  else if(t.getAttribute&&t.getAttribute('data-sn-type')){
+   cur.types[t.getAttribute('data-sn-type')]=!!t.checked;}
+  else if(t.id==='edSnSleepStart'&&t.value)cur.sleepStart=t.value;
+  else if(t.id==='edSnSleepEnd'&&t.value)cur.sleepEnd=t.value;
+  else if(t.id==='edSnCap')cur.cap=+t.value===1?1:2;
+  else return;
+  writeCfg(cur);lastSig='';
+  setTimeout(function(){sync(ask);},60);
+ });
+}
+
+/* ---------- wiring ---------- */
+try{
+ var p0=plugin();
+ if(isNative(p0)&&p0.addListener){
+  p0.addListener('localNotificationActionPerformed',function(ev){
+   var route=ev&&ev.notification&&ev.notification.extra&&ev.notification.extra.route;
+   openRoute(route||'learn');
+  });
+ }
+}catch(e){}
+document.addEventListener('change',function(e){
+ if(e.target&&(e.target.id==='nrOn'||e.target.id==='nrTime')){
+  lastSig='';
+  var ask=e.target.id==='nrOn'&&!!e.target.checked;
+  setTimeout(function(){sync(ask);},150);
+ }
+},true);
+document.addEventListener('visibilitychange',function(){
+ if(!document.hidden){sync(false);injectUI();}});
+document.addEventListener('langchange',function(){
+ var b=document.getElementById('edSnBox');if(b)b.remove();injectUI();});
+try{
+ var mo=new MutationObserver(function(){injectUI();});
+ mo.observe(document.body,{childList:true,subtree:true});
+}catch(e){}
+injectUI();
+sync(false);
+setInterval(function(){webTick();sync(false);injectUI();},60000);
+window.__edSmartNotif={plan:plan,sync:sync,openRoute:openRoute,
+ effective:effective,gatherInput:gatherInput,types:TYPES.slice(),
+ channel:CHANNEL,oldIds:OLD_IDS.slice()};
 })();
 </script>
 </body></html>
