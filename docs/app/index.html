@@ -5700,6 +5700,81 @@ function edVoiceToast(){
   window.__edVoiceToastAt=now;
   try{toast('🔊 الصوت الطبيعي يحتاج اتصالاً بالإنترنت أول مرة، ثم يُحفظ على جهازك');}catch(e){}
 }
+
+/* Dialogue speaker voices (Mohammed 2026-12-29): A/B labels carry no
+   gender, so the old A=female/B=male assumption reversed dialogues
+   where B is Sara/Layla/Mum and A is the man asking. Infer each
+   speaker's gender from the dialogue itself: self-introduction by
+   name, being addressed by name or title (Mr/Ms/sir/madam/Mum/Dad),
+   or a named speaker label. A recurring character always gets the
+   same voice (Sara/Layla/Noor/Huda female; Omar/Ali/Yusuf male).
+   Unknown two-speaker dialogues keep the contrasting default. */
+window.__edNameVoice=function(name){
+  var FEM={sara:1,sarah:1,layla:1,laila:1,mariam:1,maryam:1,fatima:1,aisha:1,noor:1,nour:1,huda:1,rana:1,dina:1,lina:1,mona:1,hana:1,salma:1,amira:1,yasmin:1,yuki:1,emma:1,olivia:1,ava:1,sophia:1,mia:1,amelia:1,ella:1,grace:1,lily:1,chloe:1,anna:1,maria:1,julia:1,laura:1,kate:1,emily:1,sophie:1,alice:1,lucy:1,mary:1,jane:1,susan:1,karen:1,lisa:1,amy:1,rachel:1,hannah:1,claire:1,helen:1,nora:1,mum:1,mom:1,mother:1,sister:1,daughter:1,wife:1,queen:1,princess:1,actress:1,waitress:1,grandmother:1,grandma:1,aunt:1};
+  var MALE={omar:1,yusuf:1,yousef:1,ali:1,ahmed:1,mohammed:1,mohamed:1,khalid:1,khaled:1,fahad:1,saad:1,tariq:1,karim:1,hassan:1,ibrahim:1,rami:1,sami:1,sam:1,adam:1,noah:1,liam:1,oliver:1,james:1,john:1,robert:1,michael:1,william:1,david:1,richard:1,thomas:1,charles:1,daniel:1,matthew:1,mark:1,paul:1,andrew:1,kevin:1,brian:1,george:1,edward:1,timothy:1,jason:1,ryan:1,jacob:1,nicholas:1,eric:1,jonathan:1,stephen:1,justin:1,scott:1,benjamin:1,samuel:1,alexander:1,patrick:1,frank:1,jack:1,tyler:1,aaron:1,nathan:1,henry:1,zachary:1,kyle:1,ethan:1,jeremy:1,keith:1,christian:1,roger:1,gerald:1,carl:1,terry:1,sean:1,austin:1,arthur:1,lawrence:1,jordan:1,jesse:1,bryan:1,billy:1,bruce:1,albert:1,alan:1,wayne:1,elijah:1,randy:1,roy:1,eugene:1,vincent:1,russell:1,louis:1,bobby:1,johnny:1,bradley:1,ben:1,tom:1,peter:1,mike:1,chris:1,leo:1,oscar:1,harry:1,charlie:1,freddie:1,theo:1,dad:1,father:1,brother:1,son:1,husband:1,king:1,prince:1,actor:1,waiter:1,grandfather:1,grandpa:1,uncle:1};
+  var n=String(name||'').toLowerCase().replace(/[^a-z]/g,'');
+  if(FEM[n])return 'female'; if(MALE[n])return 'male'; return null;
+};
+window.__edDlgVoices=function(lines){
+  var speakers=[],known={},age={};
+  (lines||[]).forEach(function(l){if(l&&speakers.indexOf(l[0])<0)speakers.push(l[0]);});
+  speakers.forEach(function(sp){var v=window.__edNameVoice(sp);if(v)known[sp]=v;});
+  function other(sp){return speakers.filter(function(x){return x!==sp;})[0];}
+  (lines||[]).forEach(function(l){
+    if(!l)return; var sp=l[0],t=String(l[1]||''),m;
+    m=t.match(/\bmy name is ([A-Za-z]+)/i)||t.match(/\bthis is ([A-Za-z]+)[.,!]/i)||t.match(/\bbook (?:it )?under the name ([A-Za-z]+)/i)||t.match(/\bI am ([A-Za-z]+)[.,!]/i)||t.match(/\bI'm ([A-Za-z]+)[.,!]/i);
+    if(m){var v=window.__edNameVoice(m[1]);if(v)known[sp]=v;}
+    m=t.match(/\b(Mr|Mrs|Miss|Ms)\.?\s+([A-Za-z]+)/);
+    if(m&&other(sp))known[other(sp)]=(m[1]==='Mr')?'male':'female';
+    if(/\b(sir)\b/i.test(t)&&other(sp))known[other(sp)]='male';
+    if(/\b(madam|ma'am)\b/i.test(t)&&other(sp))known[other(sp)]='female';
+    m=t.match(/(?:^|[,!]\s*)(Mum|Mom|Dad)\b/i)||t.match(/\b(Mum|Mom|Dad)[,!?]/i);
+    if(m&&other(sp))known[other(sp)]=(m[1].toLowerCase()==='dad')?'male':'female';
+    /* addressed by bare known name: "Hi, Sara." / "Where are you from, Sara?" / "Yes, Sami." / "Thank you, Layla." */
+    m=t.match(/(?:^|[,!]\s*)([A-Z][a-z]+)(?=[,.!?])/g);
+    if(m&&other(sp))m.forEach(function(hit){
+      var name=hit.replace(/[^A-Za-z]/g,'');
+      if(/^(Hello|Hi|Yes|No|Thank|Thanks|Good|Great|Perfect|Welcome|Excuse|Look|Teacher|Please|Of|On|In|At|It|That|This|What|Where|When|How|Why|Who|Can|Could|Would|Do|Does|Are|Is|I|My|Your|The|A|An|And|But|So|Well|Now|Today|Tomorrow|Yesterday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$/.test(name))return;
+      var v=window.__edNameVoice(name);if(v&&!known[other(sp)])known[other(sp)]=v;
+    });
+  });
+  /* Age category from context (Mohammed 2026-12-29): child speaking
+     to Mum/Dad or in a school scene, youth student/part-time worker,
+     elder addressed as Grandfather/Grandmother. Adult otherwise. */
+  var allText=(lines||[]).map(function(l){return String(l[1]||'');}).join(' ');
+  var schoolScene=/\b(teacher|school bag|homework|after school|sand castle|drawing|pencil|eraser|new student|football today|red ball)\b/i.test(allText);
+  (lines||[]).forEach(function(l){
+    if(!l)return; var sp=l[0],t=String(l[1]||''),m;
+    m=t.match(/(?:^|[,!]\s*)(Grandfather|Grandpa|Grandmother|Grandma)\b/i);
+    if(m&&other(sp)){age[other(sp)]='elder';known[other(sp)]=/mother|ma$/i.test(m[1])?'female':'male';if(!age[sp])age[sp]='youth';}
+    if(/(?:^|[,!]\s*)(Mum|Mom|Dad)\b/i.test(t)||/\b(Mum|Mom|Dad)[,!?]/i.test(t))age[sp]='child';
+    if(/\bI am (twelve|thirteen|eleven|ten|nine|eight|1[0-3]|[5-9]) years old\b/i.test(t))age[sp]='child';
+    if(/\b(accepted by a university|part-time|I'm a student, so I'm free|I am a student, so I am free)\b/i.test(t))age[sp]='youth';
+    var addressedAdult=(lines||[]).some(function(l){return l[0]!==sp&&/(?:^|[,!]\s*)(Mum|Mom|Dad|teacher)\b/i.test(String(l[1]||''));});
+    if(schoolScene&&known[sp]&&!addressedAdult)age[sp]=age[sp]||'child';
+    if(/join the football club/i.test(allText))known[sp]=known[sp]||(sp==='A'?'male':known[sp]);
+    if(/looking for a waiter/i.test(allText)&&sp==='A'){age[sp]='youth';known[sp]='male';}
+  });
+  if(schoolScene)speakers.forEach(function(sp){
+    /* the named schoolchild's peer is a child too; a teacher/shopkeeper
+       addressed as teacher or serving stays adult */
+    var addressedTeacher=(lines||[]).some(function(l){return l[0]!==sp&&/(?:^|[,!]\s*)(Mum|Mom|Dad|teacher)\b/i.test(String(l[1]||''));});
+    if(!age[sp]&&!addressedTeacher&&speakers.some(function(x){return age[x]==='child';}))age[sp]='child';
+  });
+  var out={};
+  speakers.forEach(function(sp,i){
+    var g=known[sp];
+    if(!g){var o=other(sp);
+      if(speakers.length===2&&o&&known[o]&&!age[sp])g=(known[o]==='female')?'male':'female';
+      else g=(sp==='B'||i>0)?'male':'female';}
+    out[sp]=age[sp]?(age[sp]+'-'+g):g;
+  });
+  return out;
+};
+window.__edDlgVoice=function(lines,ln){
+  if(ln&&ln[2])return ln[2];
+  try{return window.__edDlgVoices(lines)[ln[0]]||'female';}catch(e){return ln&&ln[0]==='B'?'male':'female';}
+};
 function edTtsChunks(text){
   const clean=String(text||'').replace(/\s+/g,' ').trim();
   if(!clean)return [];
@@ -7753,12 +7828,12 @@ const sv=()=>{if(!S.listen)S.listen={};return S.listen;};
 let lvl='A1',cur=null,tok=0,plays=0,showTxt=false,ans={};
 function stopL(){tok++;try{if(typeof edStopAudio==='function')edStopAudio();}catch(x){}try{speechSynthesis.cancel();}catch(x){}}
 function play(lines,slow){
-  stopL();try{if(window.__edAM)window.__edAM.registerPassage(lines.map(l=>({text:String(l[1]||''),voice:l[2]||(l[0]==='B'?'male':'female')})));}catch(e){}const my=tok;plays++;
-  try{lines.forEach(l=>{if(window.__edPrefetchAudio)window.__edPrefetchAudio(String(l[1]||''),S.accent==='UK'?'en-GB':'en-US',slow?.495:.9,l[2]||(l[0]==='B'?'male':'female'));});}catch(e){}
+  stopL();try{if(window.__edAM)window.__edAM.registerPassage(lines.map(l=>({text:String(l[1]||''),voice:window.__edDlgVoice(lines,l)})));}catch(e){}const my=tok;plays++;
+  try{lines.forEach(l=>{if(window.__edPrefetchAudio)window.__edPrefetchAudio(String(l[1]||''),S.accent==='UK'?'en-GB':'en-US',slow?.495:.9,window.__edDlgVoice(lines,l));});}catch(e){}
   const go=async i=>{
     if(my!==tok||i>=lines.length)return;
     const text=String(lines[i][1]||'');const lang=S.accent==='UK'?'en-GB':'en-US';
-    const voice=lines[i][2]||(lines[i][0]==='B'?'male':'female');
+    const voice=window.__edDlgVoice(lines,lines[i]);
     const ok=await onlineSpeakFallback(text,slow?.495:.9,{lang:lang,voice:voice,noBrowser:true,quiet:true});
     if(!ok&&my===tok&&typeof edVoiceToast==='function')edVoiceToast();
     if(my===tok)setTimeout(()=>go(i+1),250);
@@ -16612,6 +16687,7 @@ function edLineVoice(l,ln){
  if(ln[2])return ln[2];
  var m=ED_LINE_VOICES[l.id];
  if(m&&m[ln[0]])return m[ln[0]];
+ if(window.__edDlgVoice)return window.__edDlgVoice(l.lines||[ln],ln);
  return ln[0]==='B'?'male':'female';
 }
 var CURR_DATA=window.__edLazyArray("ed-curr-data");
@@ -19727,7 +19803,7 @@ function renderExt(ex,host,prev,cb){
  var playBtn=host.querySelector('#ext-play');
  try{
   if(window.__edPrefetchAudio){
-   if(isListen)(p.lines||[]).forEach(function(ln){window.__edPrefetchAudio(ln[1],'en-US',0.9,ln[0]==='B'?'male':'female');});
+   if(isListen)(p.lines||[]).forEach(function(ln){window.__edPrefetchAudio(ln[1],'en-US',0.9,window.__edDlgVoice(p.lines,ln));});
    else window.__edPrefetchAudio(p.text,'en-US',0.9,'female');
   }
  }catch(e){}
@@ -19762,7 +19838,7 @@ function renderExt(ex,host,prev,cb){
    var ln=lines[i],ok=false;
    try{
     if(typeof onlineSpeakFallback==='function'){
-     ok=await onlineSpeakFallback(ln[1],0.9,{voice:ln[0]==='B'?'male':'female',lang:'en-US',noBrowser:true,quiet:true});
+     ok=await onlineSpeakFallback(ln[1],0.9,{voice:window.__edDlgVoice(lines,ln),lang:'en-US',noBrowser:true,quiet:true});
     }
    }catch(e){ok=false;}
    if(my!==playSeq||!host.isConnected)return;
@@ -19796,7 +19872,7 @@ function renderExt(ex,host,prev,cb){
     if(window.__edSyncAll){
      extPlayer=window.__edSyncAll.createPlayer({
       parts:(p.lines||[]).map(function(ln,li){
-       return {text:ln[1],voice:ln[0]==='B'?'male':'female',
+       return {text:ln[1],voice:window.__edDlgVoice(p.lines,ln),
         els:Array.prototype.slice.call(t.querySelectorAll('.edSyncW[data-sync-line="'+li+'"]'))};
       }),
       playBtn:t.querySelector('#ext-replay'),restartBtn:t.querySelector('#ext-replay-restart'),
