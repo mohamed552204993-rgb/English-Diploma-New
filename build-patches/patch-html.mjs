@@ -13866,17 +13866,21 @@ window.__edFriendsPlusUI={refreshBadge:refreshBadge,myCode:fetchMyCode};
 
 /* ===== Audio packs 2026-12-28: download current-level + general +
    placement voices for offline playback =====
-   Additive layer. The pack manifest is fetched at runtime from the
-   GitHub Release (audio-packs-2026.12.28.1) so fingerprints/sizes are
-   never baked into the app: regenerating missing clips and re-uploading
-   the packs + manifest updates students with no app rebuild.
+   Additive layer. The pack manifest is fetched at runtime from
+   audio-packs/expected-summary.json on main (raw.githubusercontent,
+   CORS *) so fingerprints/sizes are never baked into the app.
+   The packs themselves live on the GitHub Release
+   (audio-packs-2026.12.28.1), whose assets send no CORS headers:
+   in the Android app they download through the native bridge
+   (NativeFile.downloadPack: Range resume, real cancel, progress);
+   on the web the box shows sizes and says downloading is in the app.
    Home box shows ONLY: current level pack (from student progress;
    the next level's pack appears on advancing), «الصوتيات العامة» and
    «صوتيات اختبار تحديد المستوى». A completed pack disappears and
    returns only when its fingerprint changes (update: existing sound
    clips are reused, only new ones are written).
-   Download is Range-resumable with the partial file kept in Cache
-   Storage; the .edpack is verified (size + pack_sha256 + header
+   Download is Range-resumable (native partial file in the app cache;
+   Cache Storage on the local-test override path); the .edpack is verified (size + pack_sha256 + header
    fingerprint/count/sizes) then unpacked automatically into the
    existing english-diploma-audio-v1 cache under the exact tts keys
    the player already uses, skipping clips already present. Pack
@@ -13911,19 +13915,38 @@ html[data-theme="dark"] .edApErr,body.dark .edApErr{color:#fca5a5}
 'use strict';
 if(window.__edAudioPacks)return;
 var RELEASE_BASE='https://github.com/mohamed552204993-rgb/English-Diploma-New/releases/download/audio-packs-2026.12.28.1/';
+/* manifest lives on main via raw.githubusercontent (CORS *); Release
+   assets themselves send no CORS headers, so packs download through
+   the native bridge in the Android app, never via in-page fetch */
+var MANIFEST_URL='https://raw.githubusercontent.com/mohamed552204993-rgb/English-Diploma-New/main/audio-packs/expected-summary.json';
 var AUDIO_CACHE='english-diploma-audio-v1';
 var META_CACHE='english-diploma-audio-meta-v1';
 var PARTIAL_CACHE='english-diploma-audio-packs-partial-v1';
 var LEVELS=['A1','A2','B1','B2','C1','C2'];
 var manifest=null,manifestErr=false,manifestLoading=false;
 var busy={},partialInfo={},lastSig='';
-function base(){
+function overrideBase(){
  try{
   var o=window.__edAudioPacksBase||localStorage.getItem('ed-audio-packs-base');
   if(o)return String(o).replace(/\/?$/,'/');
  }catch(e){}
- return RELEASE_BASE;
+ return null;
 }
+function manifestUrl(){
+ var o=overrideBase();
+ return o?o+'packs-manifest-summary.json':MANIFEST_URL;
+}
+function packUrl(meta){
+ var o=overrideBase();
+ return (o||RELEASE_BASE)+meta.file;
+}
+function nativeFile(){
+ try{
+  var nf=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.NativeFile;
+  return (nf&&typeof nf.downloadPack==='function')?nf:null;
+ }catch(e){return null;}
+}
+function canDownload(){return !!nativeFile()||!!overrideBase();}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
  return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function toast2(t){try{if(typeof toast==='function')toast(t);}catch(e){}}
@@ -13970,7 +13993,7 @@ async function loadManifest(force){
  var cached=lsGet('ed-audio-packs-manifest-v1',null);
  if(cached&&cached.packs&&!manifest){manifest=cached;render(true);}
  try{
-  var r=await fetch(base()+'packs-manifest-summary.json',{cache:'no-store'});
+  var r=await fetch(manifestUrl(),{cache:'no-store'});
   if(!r.ok)throw new Error('http '+r.status);
   var j=await r.json();
   if(!j||!Array.isArray(j.packs))throw new Error('bad manifest');
@@ -13987,7 +14010,21 @@ function partialKey(meta){
   String(meta.fingerprint||'').slice(0,16);
 }
 async function refreshPartials(){
- if(!manifest||!window.caches)return;
+ if(!manifest)return;
+ var nf=nativeFile();
+ if(nf&&nf.packStatus){
+  try{
+   var nids=[currentLevel(),'general','placement'];
+   for(var j=0;j<nids.length;j++){
+    var nm=packMeta(nids[j]);if(!nm)continue;
+    var st=await nf.packStatus({filename:nm.file});
+    var nb=(st&&st.bytes)||0;
+    partialInfo[nids[j]]=nb>0&&nb<nm.pack_bytes?nb:0;
+   }
+  }catch(e){}
+  return;
+ }
+ if(!window.caches)return;
  try{
   var c=await caches.open(PARTIAL_CACHE);
   var ids=[currentLevel(),'general','placement'];
@@ -14045,6 +14082,8 @@ function paintRow(id){
    '% — أكمل متى شئت، لن يبدأ من الصفر.';
   else if(b.phase==='error')st.innerHTML='<span class="edApErr">⚠️ '+
    esc(b.msg||'تعذّر التنزيل')+'</span>';
+  else if(b.phase==='app')st.textContent=
+   '📱 تنزيل الحزم متاح من تطبيق أندرويد — الأصوات تعمل هنا عند أول تشغيل.';
  }
  if(btn){
   if(b.phase==='download'||b.phase==='verify'||b.phase==='unpack'){
@@ -14052,6 +14091,7 @@ function paintRow(id){
    btn.disabled=b.phase!=='download';
   }else if(b.phase==='paused'){btn.textContent='▶️ استئناف التنزيل';btn.disabled=false;}
   else if(b.phase==='error'){btn.textContent='🔁 إعادة المحاولة';btn.disabled=false;}
+  else if(b.phase==='app'){btn.textContent='📱 من التطبيق';btn.disabled=false;}
  }
 }
 async function unpack(meta,buf){
@@ -14112,6 +14152,83 @@ async function unpack(meta,buf){
  return {put:put,skipped:skipped,files:files.length,
   missing:(header.missing_files||[]).length};
 }
+async function finishPack(id,meta,buf){
+ setBusy(id,{phase:'verify',received:meta.pack_bytes,total:meta.pack_bytes});
+ var sha=await sha256Hex(buf);
+ if(sha&&meta.pack_sha256&&sha!==meta.pack_sha256)
+  throw new Error('sha256 mismatch');
+ var out=await unpack(meta,buf);
+ var inst=installed();
+ inst[id]={fingerprint:meta.fingerprint,version:meta.version,
+  file_count:meta.file_count,at:Date.now()};
+ lsSet('ed-audio-packs-v1',inst);
+ await dropPartial(meta);
+ var nf=nativeFile();
+ if(nf&&nf.deletePackFile)try{await nf.deletePackFile({filename:meta.file});}catch(e){}
+ delete busy[id];
+ toast2('✅ اكتمل تنزيل '+meta.title_ar+' — الأصوات تعمل الآن دون نت');
+ render(true);
+ return out;
+}
+async function readNativePack(nf,meta,uri){
+ if(uri&&window.Capacitor&&Capacitor.convertFileSrc){
+  try{
+   var r=await fetch(Capacitor.convertFileSrc(uri));
+   if(r.ok){var ab=await r.arrayBuffer();
+    if(ab.byteLength===meta.pack_bytes)return ab;}
+  }catch(e){}
+ }
+ /* fallback: base64 chunks over the bridge */
+ var parts=[],off=0;
+ while(off<meta.pack_bytes){
+  var c=await nf.readPackChunk({filename:meta.file,offset:off,length:4194304});
+  if(!c||!c.bytes)throw new Error('readPackChunk empty');
+  var bin=atob(c.data),u=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+  parts.push(u);off+=c.bytes;
+ }
+ return await new Blob(parts).arrayBuffer();
+}
+async function nativeDownload(id,meta){
+ var nf=nativeFile();
+ busy[id]={phase:'download',received:partialInfo[id]||0,
+  total:meta.pack_bytes,native:true};
+ render(true);
+ var handle=null;
+ try{
+  if(nf.addListener){
+   handle=await nf.addListener('audioPackProgress',function(ev){
+    if(ev&&ev.filename===meta.file&&busy[id]&&busy[id].phase==='download')
+     setBusy(id,{received:ev.bytes||0,total:ev.total||meta.pack_bytes});
+   });
+  }
+  var res=await nf.downloadPack({url:packUrl(meta),filename:meta.file,
+   expectedBytes:meta.pack_bytes});
+  if(handle&&handle.remove)handle.remove();
+  if(!res||res.bytes!==meta.pack_bytes)
+   throw new Error('size '+((res&&res.bytes)||0)+'/'+meta.pack_bytes);
+  var buf=await readNativePack(nf,meta,res.uri);
+  if(buf.byteLength!==meta.pack_bytes)
+   throw new Error('read size '+buf.byteLength+'/'+meta.pack_bytes);
+  return await finishPack(id,meta,buf);
+ }catch(e){
+  if(handle&&handle.remove)try{handle.remove();}catch(x){}
+  var have=0;
+  try{var st=await nf.packStatus({filename:meta.file});
+   have=(st&&st.bytes)||0;}catch(x){}
+  partialInfo[id]=have>0&&have<meta.pack_bytes?have:0;
+  var msg=String((e&&e.message)||e||'');
+  if(/CANCELLED/.test(msg)){
+   busy[id]={phase:'paused',received:have,total:meta.pack_bytes,native:true};
+  }else{
+   busy[id]={phase:'error',received:have,total:meta.pack_bytes,native:true,
+    msg:have>0?'انقطع التنزيل، الجزء المنزّل محفوظ — أعد المحاولة ليُستأنف من حيث وقف.':
+     'تعذّر بدء التنزيل، تأكد من الاتصال ثم أعد المحاولة.'};
+  }
+  render(true);
+  return null;
+ }
+}
 async function downloadPack(id){
  var meta=packMeta(id);if(!meta)return;
  if(busy[id]&&(busy[id].phase==='download'||busy[id].phase==='unpack'||
@@ -14122,6 +14239,12 @@ async function downloadPack(id){
  }
  try{if(navigator.storage&&navigator.storage.persist)
   navigator.storage.persist();}catch(e){}
+ if(nativeFile())return nativeDownload(id,meta);
+ if(!overrideBase()){
+  busy[id]={phase:'app',received:0,total:meta.pack_bytes};
+  toast2('📱 تنزيل حزم الصوتيات متاح من تطبيق أندرويد');
+  render(true);return null;
+ }
  var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
  busy[id]={phase:'download',received:0,total:meta.pack_bytes,ctrl:ctrl};
  render(true);
@@ -14136,12 +14259,12 @@ async function downloadPack(id){
   setBusy(id,{received:received});
   var headers={};
   if(received>0)headers['Range']='bytes='+received+'-';
-  var res=await fetch(base()+meta.file,
+  var res=await fetch(packUrl(meta),
    {headers:headers,signal:ctrl?ctrl.signal:undefined});
   if(res.status===416&&received>0){
    /* server says range beyond end: partial is stale, restart clean */
    chunks=[];received=0;await dropPartial(meta);
-   res=await fetch(base()+meta.file,{signal:ctrl?ctrl.signal:undefined});
+   res=await fetch(packUrl(meta),{signal:ctrl?ctrl.signal:undefined});
   }
   if(!res.ok&&res.status!==206)throw new Error('http '+res.status);
   if(received>0&&res.status===200){chunks=[];received=0;}
@@ -14194,12 +14317,21 @@ async function downloadPack(id){
 }
 function pausePack(id){
  var b=busy[id];
- if(b&&b.phase==='download'&&b.ctrl)b.ctrl.abort();
+ if(!b||b.phase!=='download')return;
+ if(b.native){
+  var nf=nativeFile(),meta=packMeta(id);
+  if(nf&&nf.cancelPackDownload&&meta)
+   nf.cancelPackDownload({filename:meta.file});
+ }else if(b.ctrl)b.ctrl.abort();
 }
 function rowHtml(p){
  var m=p.meta,b=busy[p.id],part=partialInfo[p.id]||0;
  var status,btn;
  if(b){status='';btn='…';}
+ else if(!canDownload()){
+  status='📱 تنزيل الحزم متاح من تطبيق أندرويد';
+  btn='📱 من التطبيق';
+ }
  else if(part>0){
   status='⏸️ منزّل جزئياً '+Math.floor(part/m.pack_bytes*100)+'% — يُستأنف من حيث وقف';
   btn='▶️ استئناف التنزيل';
@@ -14229,7 +14361,8 @@ function boxHtml(){
  if(!vis.length)return '';
  return '<h3>⬇️ تنزيل الصوتيات</h3>'+
   '<div class="edApSub">نزّل أصوات مستواك الحالي لتعمل الدروس دون نت. '+
-  'الحزمة تختفي بعد اكتمالها وترجع فقط عند وجود تحديث.</div>'+
+  'الحزمة تختفي بعد اكتمالها وترجع فقط عند وجود تحديث.'+
+  (canDownload()?'':' تنزيل الحزم نفسه يتم من تطبيق أندرويد.')+'</div>'+
   vis.map(rowHtml).join('');
 }
 function render(force){
@@ -14306,7 +14439,9 @@ window.__edAudioPacks={download:downloadPack,pause:pausePack,
  refresh:function(){return loadManifest(true);},
  currentLevel:currentLevel,visible:visiblePacks,
  installed:installed,state:function(){return{manifest:!!manifest,
-  manifestErr:manifestErr,busy:Object.keys(busy),level:currentLevel()};}};
+  manifestErr:manifestErr,busy:Object.keys(busy),level:currentLevel(),
+  native:!!nativeFile(),canDownload:canDownload(),
+  manifestUrl:manifestUrl()};}};
 })();
 </` + 'script>';
   html=html.replace('</body>',block+'\n</body>');
