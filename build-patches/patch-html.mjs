@@ -15074,7 +15074,7 @@ window.__edSmartNotif={plan:plan,sync:sync,openRoute:openRoute,maybePrompt:maybe
    last always the mixed challenge; 167 count hidden from students;
    completed lessons migrate to completed nodes; B1-C2 untouched. ===== */
 {
-  const edPath = String.raw`<style id="english-diploma-path-a1a2-css">
+  const edPath = String.raw`<style id="english-diploma-path-all-css">
 .edp-page{max-width:760px;margin-inline:auto;box-sizing:border-box;padding:14px 14px 30px;color:var(--ink,#0f172a)}
 .edp-head{display:flex;align-items:center;gap:12px;margin-bottom:8px}
 .edp-back{width:44px;height:44px;min-width:44px;border-radius:14px;border:1px solid #99f6e4;background:#ecfdf5;color:#0f766e;font-size:1.5rem;cursor:pointer}
@@ -15085,6 +15085,7 @@ window.__edSmartNotif={plan:plan,sync:sync,openRoute:openRoute,maybePrompt:maybe
 .edp-divider b{font-size:1.1rem}.edp-divider p{color:#475569;margin:6px 0 10px;line-height:1.8}
 .edp-skip,.edp-exam{display:block;width:100%;max-width:430px;margin:10px auto;padding:14px;min-height:52px;border-radius:16px;font:800 1rem inherit;cursor:pointer}
 .edp-skip{background:#fff;border:2px solid #0f766e;color:#0f766e}
+.edp-lockmsg{font-weight:800;color:#b45309}
 .edp-exam{background:linear-gradient(90deg,#047857,#0f766e);border:0;color:#fff}
 .edp-unit{border-radius:18px;padding:14px 16px;margin:22px 0 6px;color:#fff;box-shadow:0 6px 18px rgba(15,23,42,.15)}
 .edp-unit b{font-size:1.08rem;display:block}.edp-unit small{opacity:.92;line-height:1.7}
@@ -15130,12 +15131,17 @@ html[data-theme="dark"] .edp-mbtn,body.dark .edp-mbtn{background:#1e293b;color:#
 html[data-theme="dark"] .edp-skip,body.dark .edp-skip{background:#0f172a}
 @media(max-width:380px){.edp-node{width:64px;height:64px}.edp-label{max-width:32%}.edp-label b{font-size:.85rem}.edp-row{height:98px}}
 </style>
-<script id="english-diploma-path-a1a2">
+<script id="english-diploma-path-all">
 (function(){
 'use strict';
 if(window.__edPath)return;
+var ORDER=['A1','A2','B1','B2','C1','C2'];
 var LEVELS={A1:{sec:1,name:'Beginner',desc:'تبدأ من الصفر: الحروف والتحية والعائلة والأرقام والروتين اليومي.'},
-            A2:{sec:2,name:'Elementary',desc:'الماضي والمدينة والتسوق والخطط والسفر والقصص.'}};
+            A2:{sec:2,name:'Elementary',desc:'الماضي والمدينة والتسوق والخطط والسفر والقصص.'},
+            B1:{sec:3,name:'Intermediate',desc:'تتحدث بثقة عن تجاربك وخططك وآرائك في مواقف الحياة اليومية والعمل.'},
+            B2:{sec:4,name:'Upper-Intermediate',desc:'تناقش وتجادل وتفهم النصوص والأحاديث المعقدة بطلاقة متزايدة.'},
+            C1:{sec:5,name:'Advanced',desc:'تعبّر بدقة ومرونة في الدراسة والعمل والمواضيع المتخصصة.'},
+            C2:{sec:6,name:'Proficiency',desc:'إتقان شبه كامل: فهم دقيق وتعبير راقٍ في كل السياقات.'}};
 var COLORS=['#047857','#0e7490','#b45309','#7c3aed','#be185d','#0369a1','#15803d','#a16207'];
 var ICONS={
  explain:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
@@ -15157,7 +15163,10 @@ function starsHtml(n){var h='<span class="edp-stars">';for(var i=1;i<=3;i++)h+='
 /* ---------- node generation: size varies by lesson, never a fixed template ---------- */
 function nodeTypes(L,exCount){
   var n;
-  if(L.level==='A2')n=exCount>=24?7:6;          /* A2 lessons run heavier */
+  var li=ORDER.indexOf(L.level);
+  if(li>=3)n=7;                                   /* B2-C2: fullest path */
+  else if(li===2)n=exCount>=22?7:6;               /* B1 heavier than A2 */
+  else if(L.level==='A2')n=exCount>=24?7:6;       /* A2 lessons run heavier */
   else n=exCount>=26?7:(exCount>=21?6:5);
   var mid5=[['listen','chat','review'],['listen','write','game'],['listen','chat','write'],['listen','game','review']];
   var mid6=[['listen','chat','review','write'],['listen','chat','game','write'],['listen','review','game','chat']];
@@ -15290,9 +15299,46 @@ function buildNodes(L){
   /* challenge mixes everything: top it up with generated questions
      until it is a real final test, never a short one */
   var synthKinds=['meaning','gap','reverse'];
-  for(var ci=0;ch.steps.length<15&&ci<12;ci++){
+  var li2=ORDER.indexOf(L.level);
+  var chMin=15+Math.max(0,li2-1)*2;               /* B1 17 ... C2 23 */
+  for(var ci=0;ch.steps.length<chMin&&ci<24;ci++){
     var sx=ci%4===3?synthListen(L,25+ci*2):synthMc(L,25+ci*2,synthKinds[ci%3]);
     if(sx)ch.steps.push({kind:'ex',ex:sx});
+  }
+  /* higher levels run deeper: extra generated questions inside
+     every practice node (same node count, more inside each) */
+  var extra=Math.max(0,ORDER.indexOf(L.level)-1); /* B1 +1 ... C2 +4 */
+  if(extra>0){
+    nodes.forEach(function(nd,ni){
+      if(nd.type==='explain'||nd.type==='challenge')return;
+      for(var ei=0;ei<extra;ei++){
+        var kinds=['meaning','gap','reverse'];
+        var sx2=ei%3===2?synthListen(L,31+ni*7+ei*3):synthMc(L,31+ni*7+ei*3,kinds[ei%3]);
+        if(sx2)nd.steps.push({kind:'ex',ex:sx2});
+      }
+    });
+    addSynth(exNode,[synthMc(L,41,'reverse')]);
+    if(extra>=3)addSynth(exNode,[synthMc(L,43,'meaning')]);
+  }
+  /* ===== professional fluency depth B1-C2 (Mohammed 2026-12-29):
+     longer free conversation in real situations, longer listening at
+     natural speed, paragraph/essay writing, idioms + discourse
+     connectors, pronunciation/rhythm shadowing, integrated challenge.
+     Graded B1 intermediate -> C2 mastery. No new voice generation:
+     listening/shadowing play the lesson's own stored example
+     sentences one by one. ===== */
+  var pli=ORDER.indexOf(L.level);
+  if(pli>=2){
+    if(byType.listen)byType.listen.steps.push({kind:'pro',mode:'longListen'});
+    if(byType.chat)byType.chat.steps.push({kind:'pro',mode:'freeTalk'});
+    if(byType.review)byType.review.steps.push({kind:'pro',mode:'idioms'});
+    if(byType.write)byType.write.steps.push({kind:'pro',mode:'essay'});
+    if(byType.game)byType.game.steps.push({kind:'pro',mode:'rhythm'});
+    ch.steps.push({kind:'pro',mode:'integrated'});
+    if(pli>=4){ /* C1/C2: second, harder round */
+      if(byType.chat)byType.chat.steps.push({kind:'pro',mode:'debate'});
+      if(byType.write)byType.write.steps.push({kind:'pro',mode:'essay2'});
+    }
   }
   /* a node must never be empty: borrow a vocab activity */
   nodes.forEach(function(nd){
@@ -15313,7 +15359,7 @@ function ensureState(){
   S.path=S.path||{};S.path.nodes=S.path.nodes||{};
   /* migration: a lesson completed under the old system completes all its nodes */
   var changed=false;
-  ['A1','A2'].forEach(function(lv){
+  ORDER.forEach(function(lv){
     nodesOfLevel(lv).forEach(function(nd){
       var done=Number(S.done&&S.done[nd.lessonId]);
       if(done>=0.6&&!S.path.nodes[nd.id]){
@@ -15326,6 +15372,27 @@ function ensureState(){
 }
 function nodeDone(nd){var r=S.path&&S.path.nodes&&S.path.nodes[nd.id];return !!(r&&Number(r.score)>=0.6);}
 function nodeScore(nd){var r=S.path&&S.path.nodes&&S.path.nodes[nd.id];return r?Number(r.score)||0:0;}
+/* ---------- level lock (Mohammed 2026-12-29): a level opens only by
+   completing the previous level or passing its comprehensive skip
+   test. Skip/placement/comprehensive passes are documented in
+   S.exams['L'+lv] and mark lessons done, so both routes count.
+   Progress already genuinely earned stays; nothing re-locks. --- */
+function levelComplete(lv){
+  var ls=LESSONS.filter(function(l){return l.level===lv;});
+  if(ls.length&&ls.every(function(l){return Number(S.done&&S.done[l.id])>=0.6;}))return true;
+  if(Number(S.exams&&S.exams['L'+lv])>=0.85)return true;
+  return false;
+}
+function levelUnlocked(lv){
+  var i=ORDER.indexOf(lv);
+  if(i<=0)return true;
+  if(S.placed&&ORDER.indexOf(S.placed)>=i)return true;
+  return levelComplete(ORDER[i-1]);
+}
+function lockMsg(lv){
+  var prev=ORDER[ORDER.indexOf(lv)-1];
+  return '🔒 مستوى '+lv+' مقفل: أكمل مستوى '+prev+' أولاً، أو اجتز اختبار تخطي '+prev+' الشامل لفتحه.';
+}
 
 /* ---------- stratified skip test: listening + conversation + writing + everything ---------- */
 function stratifiedSkip(lv){
@@ -15371,13 +15438,11 @@ function renderPath(lv){
   html+='<div class="edp-head"><button type="button" class="edp-back" id="edpBack" aria-label="رجوع">›</button>'+
     '<div><h1>القسم '+meta.sec+' · '+lv+' '+meta.name+'</h1><small>التقدّم '+pct+'%</small></div></div>';
   html+='<div class="edp-pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'"><i style="width:'+pct+'%"></i></div>';
-  if(lv==='A2'){
-    var a1Done=LESSONS.filter(function(l){return l.level==='A1';}).every(function(l){return Number(S.done[l.id])>=0.6;});
-    html+='<div class="edp-divider"><b>التالي: القسم 2 · A2</b><p>'+esc(meta.desc)+'</p>'+
-      (a1Done?'':'<button type="button" class="edp-skip" id="edpJump">القفز إلى هنا؟</button>')+'</div>';
-  }else{
-    html+='<div class="edp-divider"><b>القسم 1 · A1</b><p>'+esc(meta.desc)+'</p></div>';
-  }
+  var lvLocked=!levelUnlocked(lv);
+  var prevLv=meta.sec>1?ORDER[meta.sec-2]:null;
+  html+='<div class="edp-divider"><b>'+(meta.sec>1?'التالي: ':'')+'القسم '+meta.sec+' · '+lv+'</b><p>'+esc(meta.desc)+'</p>'+
+    (lvLocked?'<p class="edp-lockmsg">'+esc(lockMsg(lv))+'</p>'+
+      '<button type="button" class="edp-skip" id="edpJump">القفز إلى هنا؟</button>':'')+'</div>';
   var curr=(typeof CURR!=='undefined')?CURR.filter(function(c){return c.level===lv;})[0]:null;
   var units=curr?curr.units:[];
   var nodeIndex={};nodes.forEach(function(nd,i){nodeIndex[nd.id]=i;});
@@ -15394,13 +15459,13 @@ function renderPath(lv){
     uNodes.forEach(function(nd){
       var gi=nodeIndex[nd.id];
       var done=nodeDone(nd);
-      var unlocked=done||gi===firstOpen||(gi>0&&nodeDone(nodes[gi-1]))||
-        (gi===0&&typeof lessonOpen==='function'&&lessonOpen(nd.lesson));
+      var unlocked=done||(!lvLocked&&(gi===firstOpen||(gi>0&&nodeDone(nodes[gi-1]))||
+        (gi===0&&typeof lessonOpen==='function'&&lessonOpen(nd.lesson))));
       var state=done?'done':(unlocked?(gi===firstOpen?'current':'open'):'locked');
       var x=xs[row%4];row++;
       var labelSide=x<50?'right':'left';
       html+='<div class="edp-row">'+
-        '<button type="button" class="edp-node '+state+'" data-edp-node="'+esc(nd.id)+'" '+(state==='locked'?'disabled aria-disabled="true"':'')+
+        '<button type="button" class="edp-node '+state+'" data-edp-node="'+esc(nd.id)+'" '+(state==='locked'?'aria-disabled="true"':'')+
         ' style="left:'+x+'%" aria-label="'+esc(nd.title+' · '+nd.lesson.ar+(state==='locked'?' · مقفل':''))+'">'+
         (state==='current'?'<span class="edp-start">ابدأ</span>':'')+
         (state==='locked'?ICONS.lock:ICONS[nd.type])+
@@ -15421,7 +15486,7 @@ function renderPath(lv){
     window.scrollTo(0,0);
   };
   var jump=document.getElementById('edpJump');
-  if(jump)jump.onclick=function(){stratifiedSkip('A1');};
+  if(jump)jump.onclick=function(){stratifiedSkip(prevLv);};
   document.getElementById('edpSkip').onclick=function(){stratifiedSkip(lv);};
   document.getElementById('edpExam').onclick=function(){
     try{startExam('L',lv,false);}catch(e){}
@@ -15429,7 +15494,13 @@ function renderPath(lv){
   page.querySelectorAll('[data-edp-node]').forEach(function(b){
     b.onclick=function(){
       var nd=nodes.filter(function(x){return x.id===b.getAttribute('data-edp-node');})[0];
-      if(nd)openNode(nd,lv);
+      if(!nd)return;
+      if(b.classList.contains('locked')){
+        var msg=lvLocked?lockMsg(lv):'🔒 أكمل العقدة السابقة أولاً لفتح هذه العقدة.';
+        try{toast(msg);}catch(e){alert(msg);}
+        return;
+      }
+      openNode(nd,lv);
     };
   });
   window.scrollTo(0,0);
@@ -15444,6 +15515,10 @@ function vocabSlice(L,from,to){
 }
 function openNode(nd,lv){
   ensureState();
+  if(!levelUnlocked(lv)&&!nodeDone(nd)){
+    try{toast(lockMsg(lv));}catch(e){}
+    renderPath(lv);return;
+  }
   activity={node:nd,lv:lv,i:0,ok:0,graded:0,answered:false};
   try{S.last=nd.lessonId;save();}catch(e){}
   origAutoNext=window.__edAutoNext;
@@ -15487,6 +15562,7 @@ function renderStep(){
   else if(step.kind==='flash')stepFlash(host,L,step);
   else if(step.kind==='match')stepMatch(host,L,step);
   else if(step.kind==='reviewQuick')stepReviewQuick(host,L);
+  else if(step.kind==='pro')stepPro(host,L,step);
   else if(step.kind==='ex')stepEx(host,step.ex);
   else contBtn(host);
 }
@@ -15639,6 +15715,114 @@ function stepReviewQuick(host,L){
   });
   contBtn(host,'ابدأ التحدي');
 }
+
+/* ---------- professional fluency tasks B1-C2 ---------- */
+var PRO={
+ B1:{talk:60,words:60,conn:['first','then','because','but','so','for example','in my opinion'],
+     idioms:[['a piece of cake','سهل جداً'],['once in a while','بين الحين والآخر'],['on time','في الموعد'],['take care of','يعتني بـ']]},
+ B2:{talk:90,words:90,conn:['however','although','therefore','in addition','on the other hand','as a result','in fact'],
+     idioms:[['break the ice','يكسر الجليد في بداية الحديث'],['in the long run','على المدى الطويل'],['make up your mind','يحسم قراره'],['keep an eye on','يراقب بعناية']]},
+ C1:{talk:120,words:130,conn:['nevertheless','consequently','moreover','whereas','in contrast','to a large extent','arguably'],
+     idioms:[['a blessing in disguise','نعمة في ثوب محنة'],['hit the nail on the head','أصاب كبد الحقيقة'],['by and large','عموماً'],['take into account','يأخذ بعين الاعتبار']]},
+ C2:{talk:180,words:170,conn:['notwithstanding','hence','conversely','insofar as','by the same token','all things considered','in essence'],
+     idioms:[['the tip of the iceberg','قمة جبل الجليد'],['a double-edged sword','سلاح ذو حدين'],['read between the lines','يقرأ ما بين السطور'],['leave no stone unturned','لا يترك وسيلة إلا جرّبها']]}
+};
+function stepPro(host,L,step){
+  var cfg=PRO[L.level]||PRO.B1,li=ORDER.indexOf(L.level);
+  var topic=esc(L.ar||L.en||'');
+  var conn=cfg.conn.map(function(c){return '<span class="edp-vcard" style="display:inline-block;margin:3px"><b dir="ltr">'+esc(c)+'</b></span>';}).join('');
+  function gate(label){
+    var c=contBtn(host,label||'متابعة');c.disabled=true;c.style.opacity=.45;
+    return function(){c.disabled=false;c.style.opacity=1;};
+  }
+  if(step.mode==='longListen'){
+    var sents=(L.vocab||[]).filter(function(w){return w.ex;}).slice(0,4+li);
+    host.innerHTML='<div class="edp-card"><h3>🎧 استماع مطوّل بسرعة طبيعية</h3>'+
+      '<p>استمع إلى القطعة كاملة دون إيقاف، ودوّن الفكرة الرئيسة وثلاث تفاصيل. القطعة من جمل درس «'+topic+'» بأصوات التطبيق الطبيعية.</p>'+
+      '<button type="button" class="edp-flash" id="edpProPlay">▶ تشغيل القطعة كاملة<small>'+sents.length+' جمل متصلة</small></button>'+
+      '<textarea id="edpProNote" rows="3" style="width:100%;margin-top:10px" placeholder="الفكرة الرئيسة والتفاصيل التي سمعتها..."></textarea></div>';
+    var unlock=gate('سمعت القطعة — متابعة');
+    document.getElementById('edpProPlay').onclick=function(){
+      var i=0;unlock();
+      (function next(){if(i>=sents.length)return;try{speak(sents[i++].ex);}catch(e){}
+        setTimeout(next,3400);})();
+    };
+    return;
+  }
+  if(step.mode==='freeTalk'||step.mode==='debate'){
+    var debate=step.mode==='debate';
+    host.innerHTML='<div class="edp-card"><h3>'+(debate?'🎙️ مناظرة ودفاع عن رأي':'🎙️ محادثة حرة بموقف حقيقي')+'</h3>'+
+      '<p>'+(debate
+        ?'دافع عن رأيك في موضوع «'+topic+'» ضد رأي مخالف: اعرض حجتك، ردّ على الاعتراض، واختم بخلاصة مقنعة.'
+        :'تخيّل أنك تشرح موضوع «'+topic+'» لزميل في العمل أو صديق أجنبي: عرّف به، اذكر مثالاً من حياتك، وقارن بين خيارين.')+'</p>'+
+      '<p><b>الهدف:</b> تحدّث بلا توقف '+cfg.talk+' ثانية على الأقل، واستخدم روابط خطاب مثل:</p><div>'+conn+'</div>'+
+      '<p id="edpProTimer" style="font-size:1.6rem;font-weight:900;text-align:center">0:'+(cfg.talk%60<10?'0':'')+(cfg.talk%60)+'</p>'+
+      '<button type="button" class="edp-flash" id="edpProStart">ابدأ التحدث بصوت عالٍ</button>'+
+      '<label style="display:block;margin-top:10px"><input type="checkbox" id="edpProDone"> تحدثت بصوت عالٍ للمدة المطلوبة</label></div>';
+    var unlock2=gate('أنهيت المحادثة — متابعة');
+    document.getElementById('edpProDone').onchange=function(){if(this.checked)unlock2();};
+    document.getElementById('edpProStart').onclick=function(){
+      var left=cfg.talk,el=document.getElementById('edpProTimer');
+      var iv=setInterval(function(){left--;if(left<=0){clearInterval(iv);el.textContent='⏰ انتهى الوقت — أحسنت!';unlock2();return;}
+        el.textContent=Math.floor(left/60)+':'+(left%60<10?'0':'')+(left%60);},1000);
+    };
+    return;
+  }
+  if(step.mode==='essay'||step.mode==='essay2'){
+    var target=cfg.words+(step.mode==='essay2'?40:0);
+    host.innerHTML='<div class="edp-card"><h3>✍️ '+(step.mode==='essay2'?'مقال قصير بحجج مضادة':'كتابة فقرة متماسكة')+'</h3>'+
+      '<p>اكتب عن «'+topic+'» في نحو <b>'+target+' كلمة</b>: مقدمة، فكرتان مدعومتان بأمثلة'+(step.mode==='essay2'?'، رأي مخالف والرد عليه':'')+'، وخاتمة. استخدم روابط الخطاب:</p><div>'+conn+'</div>'+
+      '<textarea id="edpProEssay" dir="ltr" rows="8" style="width:100%;margin-top:10px;text-align:left" placeholder="Write here..."></textarea>'+
+      '<p id="edpProCount">0 / '+target+' كلمة</p></div>';
+    var unlock3=gate('أنهيت الكتابة — متابعة');
+    var ta=document.getElementById('edpProEssay');
+    ta.oninput=function(){
+      var n=ta.value.trim()?ta.value.trim().split(/\s+/).length:0;
+      document.getElementById('edpProCount').textContent=n+' / '+target+' كلمة';
+      if(n>=Math.round(target*0.6))unlock3();
+    };
+    return;
+  }
+  if(step.mode==='idioms'){
+    var pool=cfg.idioms;
+    host.innerHTML='<div class="edp-card"><h3>💬 تعبيرات اصطلاحية وروابط خطاب</h3>'+
+      '<p>تعبيرات مستوى '+L.level+' — اضغط لتسمعها، ثم كوّن جملة من عندك بكل تعبير بصوت عالٍ:</p>'+
+      pool.map(function(p,i){return '<button type="button" class="edp-vcard" data-idiom="'+i+'" style="display:block;width:100%;margin:8px 0;text-align:right"><b dir="ltr" style="text-align:left">'+esc(p[0])+'</b><small>'+esc(p[1])+'</small></button>';}).join('')+
+      '<p><b>روابط خطاب هذا المستوى:</b></p><div>'+conn+'</div></div>';
+    host.querySelectorAll('[data-idiom]').forEach(function(b){
+      b.onclick=function(){try{speak(pool[+b.getAttribute('data-idiom')][0]);}catch(e){}};
+    });
+    contBtn(host,'كوّنت جُملاً بها — متابعة');
+    return;
+  }
+  if(step.mode==='rhythm'){
+    var sents2=(L.vocab||[]).filter(function(w){return w.ex;}).slice(0,3);
+    host.innerHTML='<div class="edp-card"><h3>🎵 نطق وإيقاع — محاكاة (Shadowing)</h3>'+
+      '<p>استمع لكل جملة ثم ردّدها فوراً بنفس الإيقاع والتنغيم، ثلاث مرات، دون قراءة بطيئة:</p>'+
+      sents2.map(function(w,i){return '<button type="button" class="edp-vcard" data-rhy="'+i+'" style="display:block;width:100%;margin:8px 0;text-align:left" dir="ltr"><b>'+esc(w.ex)+'</b><small>اضغط للاستماع ثم ردّد</small></button>';}).join('')+
+      '<label style="display:block;margin-top:10px"><input type="checkbox" id="edpProDone"> ردّدت الجمل بإيقاعها الطبيعي</label></div>';
+    host.querySelectorAll('[data-rhy]').forEach(function(b){
+      b.onclick=function(){try{speak(sents2[+b.getAttribute('data-rhy')].ex);}catch(e){}};
+    });
+    var unlock4=gate('متابعة');
+    document.getElementById('edpProDone').onchange=function(){if(this.checked)unlock4();};
+    return;
+  }
+  /* integrated challenge */
+  host.innerHTML='<div class="edp-card"><h3>🏆 تحدٍّ شامل متكامل</h3>'+
+    '<p>قبل إنهاء الدرس، اجمع مهاراتك في موضوع «'+topic+'»:</p>'+
+    '<label style="display:block;margin:8px 0"><input type="checkbox" class="edpProChk"> لخّصت الدرس بصوت عالٍ في دقيقة</label>'+
+    '<label style="display:block;margin:8px 0"><input type="checkbox" class="edpProChk"> استخدمت تعبيراً اصطلاحياً ورابط خطاب من هذا المستوى</label>'+
+    '<label style="display:block;margin:8px 0"><input type="checkbox" class="edpProChk"> كتبت أو قلت جملة جديدة من عندي بكلمات الدرس</label></div>';
+  var unlock5=gate('أكملت التحدي الشامل');
+  host.querySelectorAll('.edpProChk').forEach(function(c){
+    c.onchange=function(){
+      var all=[].every.call(host.querySelectorAll('.edpProChk'),function(x){return x.checked;});
+      if(all)unlock5();
+    };
+  });
+}
+
 function stepEx(host,ex){
   var fired=false;
   try{
@@ -15727,7 +15911,7 @@ function install(){
   var swapping=false;
   function swapIfNeeded(){
     if(swapping||activity)return;
-    var m=document.querySelector('[data-edr-map="A1"],[data-edr-map="A2"]');
+    var m=document.querySelector('[data-edr-map="A1"],[data-edr-map="A2"],[data-edr-map="B1"],[data-edr-map="B2"],[data-edr-map="C1"],[data-edr-map="C2"]');
     if(m&&!document.querySelector('[data-edp-map]')){
       swapping=true;
       try{renderPath(m.getAttribute('data-edr-map'));}catch(e){}
@@ -15746,7 +15930,7 @@ function install(){
     });},
     counts:function(){
       var o={};
-      ['A1','A2'].forEach(function(lv){
+      ORDER.forEach(function(lv){
         var ns=nodesOfLevel(lv),by={};
         ns.forEach(function(nd){by[nd.type]=(by[nd.type]||0)+1;});
         o[lv]={nodes:ns.length,byType:by,
@@ -15756,7 +15940,9 @@ function install(){
       });
       return o;
     },
-    stratifiedSkip:stratifiedSkip
+    stratifiedSkip:stratifiedSkip,
+    levelUnlocked:levelUnlocked,
+    levelComplete:levelComplete
   };
   return true;
 }
@@ -15767,18 +15953,18 @@ if(!install()){
 })();
 </script>
 `;
-  const pathPattern = /<style id="english-diploma-path-a1a2-css">[\s\S]*?<script id="english-diploma-path-a1a2">[\s\S]*?<\/script>/;
+  const pathPattern = /<style id="english-diploma-path-all-css">[\s\S]*?<script id="english-diploma-path-all">[\s\S]*?<\/script>/;
   if (pathPattern.test(html)) html = html.replace(pathPattern, edPath);
   else {
     const at = html.lastIndexOf('</body>');
-    if (at < 0) throw new Error('PATH-A1A2: </body> not found');
+    if (at < 0) throw new Error('PATH-ALL: </body> not found');
     html = html.slice(0, at) + edPath + '\n' + html.slice(at);
   }
-  console.log('PATH-A1A2: winding node path A1/A2, variable nodes, explain first, challenge last, progress migration, stratified skip test.');
+  console.log('PATH-ALL: winding node path A1-C2 with sequential level lock, variable nodes, explain first, challenge last, progress migration, stratified skip test.');
   try{
     var swP=fs.readFileSync('www/sw.js','utf8');
     fs.writeFileSync('www/sw.js',swP.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v25'),'utf8');
-  }catch(e){console.warn('PATH-A1A2 sw bump: '+(e&&e.message));}
+  }catch(e){console.warn('PATH-ALL sw bump: '+(e&&e.message));}
 }
 
 
@@ -16236,7 +16422,7 @@ window.__edDedupeTopUI={transform:transform};
   console.log('DEDUPE-TOP: home four + community/friends removed from training; community icon beside friends on top.');
   try{
     var swD=fs.readFileSync('www/sw.js','utf8');
-    fs.writeFileSync('www/sw.js',swD.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v29'),'utf8');
+    fs.writeFileSync('www/sw.js',swD.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v30'),'utf8');
   }catch(e){console.warn('DEDUPE-TOP sw bump: '+(e&&e.message));}
 })();
 
