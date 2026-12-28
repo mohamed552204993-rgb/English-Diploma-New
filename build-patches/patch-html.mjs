@@ -6111,7 +6111,7 @@ function streak(){
  if((st.minutes[today()]||0)<st.daily)d.setDate(d.getDate()-1);
  for(var i=0;i<365;i++){
   var k=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-  if((st.minutes[k]||0)>=st.daily){n++;d.setDate(d.getDate()-1);}else break;
+  if((st.minutes[k]||0)>=st.daily||(st.freeze&&st.freeze.used&&st.freeze.used[k])){n++;d.setDate(d.getDate()-1);}else break;
  }
  return n;
 }
@@ -13215,6 +13215,320 @@ window.__edTr={scan:scan,translate:translateText,dictSize:function(){buildDict()
   }catch(e){console.warn('TRANSLATION sw bump: '+(e&&e.message));}
   console.log('TRANSLATION-PRO: meaning-based Arabic (copula/possessive/dual/agreement/idioms), existing Arabic first, cached AI for low-confidence.');
   console.log('TRANSLATION: per-sentence «ترجم» buttons in curriculum, bundled dictionary, cached, mock/CEFR/placement/options excluded.');
+})();
+
+
+/* UI ORDER 1.0.318 (2026-12-28) + streak freeze.
+   One final presentation layer: variables + unified rules only.
+   No lesson/test content, logic, prices or rules are changed here;
+   the only new behaviour is the streak-freeze card/logic below. */
+(function(){
+  var block = String.raw`<style id="english-diploma-ui318">
+:root{
+ --ff-ar:'IBM Plex Sans Arabic',system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;
+ --ff-en:'IBM Plex Sans Arabic',system-ui,-apple-system,'Segoe UI',sans-serif;
+ --t-xs:12px;--t-sm:13px;--t-md:15px;--t-lg:17px;--t-xl:20px;--t-h1:24px;--t-display:30px;
+ --ui-line:#E1E6F0;--ui-card:#fff;--ui-ink:#172033;--ui-muted:#566178;
+ --ui-shadow:0 1px 2px rgba(16,27,51,.06);
+ --ui-shadow-float:0 8px 24px rgba(16,27,51,.16);
+}
+html[data-theme="dark"]{--ui-line:#26314a;--ui-card:#131c30;--ui-ink:#eef2f8;--ui-muted:#a7b2c6;
+ --ui-shadow:0 1px 2px rgba(0,0,0,.35);--ui-shadow-float:0 8px 24px rgba(0,0,0,.5)}
+body,button,input,select,textarea{font-family:var(--ff-ar)}
+/* 2) one type scale, three weights */
+#page{font-size:var(--t-md);line-height:1.65}
+#page h1{font-size:var(--t-h1);font-weight:700;line-height:1.35}
+#page h2{font-size:var(--t-lg);font-weight:700;line-height:1.45}
+#page h3{font-size:var(--t-md);font-weight:600;line-height:1.5}
+#page small,#page .small{font-size:var(--t-xs);line-height:1.5}
+#page button{font-weight:600}
+#page b,#page strong{font-weight:700}
+.edr-lv{font-size:var(--t-display)!important;font-weight:700;font-variant-numeric:tabular-nums}
+/* 3) one page container on every tab */
+#page .dsPage{width:100%;max-width:480px;margin-inline:auto;padding:12px 16px 24px;
+ background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important}
+#page .card,#page .pcard,#page .edr-card,#page .edlb-card{padding:16px;border-radius:16px;
+ border:1px solid var(--ui-line);box-shadow:var(--ui-shadow)}
+/* 4) home contrast: stars + current node, light and dark */
+body.edr-home .edr-stars,body.edr-home .edr-cardstars{color:#64748B;font-size:14px;letter-spacing:2px}
+html[data-theme="dark"] body.edr-home .edr-stars,
+html[data-theme="dark"] body.edr-home .edr-cardstars{color:#94a3b8}
+body.edr-home .edr-node.current{background:var(--accent,#0F766E);color:#fff;
+ border:3px solid #99f6e4}
+body.edr-home .edr-node.locked{color:var(--ui-ink)}
+/* 5) one header, same height/place on all four tabs */
+#dsTop{display:flex!important;align-items:center;gap:8px;height:56px!important;min-height:56px;max-height:56px;box-sizing:border-box!important;
+ padding:6px 16px;box-sizing:border-box}
+#dsTop .ibtn{width:44px;height:44px;min-width:44px;border-radius:12px;
+ border:1px solid var(--ui-line);display:inline-flex;align-items:center;justify-content:center}
+#dsTop .ibtn svg{width:24px;height:24px}
+#dsTop .ttl{font-size:var(--t-lg);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+#dsTop .brand span{display:none}
+#dsTop .brand img{width:32px;height:32px}
+#edHud{padding-inline:16px;box-sizing:border-box}
+body.edr-home #dsTop{display:flex!important}
+body.edr-home #dsTop .ttl{display:block!important}
+#page{padding-inline:0!important}
+#edPhaseAActions{display:none!important}
+/* 6) page title once: header carries it, in-content duplicate hidden by JS class */
+.ed-ui-dup-title{display:none!important}
+#page .sec{font-size:var(--t-lg);font-weight:700;margin:24px 0 8px;color:var(--ui-ink)}
+/* 7) lesson screen: one breadcrumb line, back target */
+#page .crumb{display:flex;align-items:center;gap:8px;min-height:44px;
+ font-size:var(--t-md);font-weight:700;white-space:nowrap;overflow:hidden}
+#page .crumb [data-edr-lesson-title]{display:none}
+#page .edr-lesson-back{min-width:44px;min-height:44px;display:inline-flex;align-items:center;flex:none;white-space:nowrap;
+ gap:6px;font-size:var(--t-md);font-weight:600}
+#page .edr-lesson-back svg{width:20px;height:20px;flex:none}
+/* 8) training cards: one pattern, colour only as a small icon chip */
+body[data-tab="practice"] #page .card,body[data-tab="practice"] #page .pcard{
+ background:var(--ui-card)!important;background-image:none!important;color:var(--ui-ink)}
+body[data-tab="practice"] #page .fnd-banner{background:var(--ui-card)!important;
+ background-image:none!important;border:1px solid var(--ui-line);border-radius:16px;
+ box-shadow:var(--ui-shadow);min-height:96px}
+#page .pgrid{align-items:stretch}
+#page .pcard{height:100%;box-sizing:border-box}
+#page .pcard .ico,#page .card .ico{width:40px;height:40px;border-radius:12px;
+ display:inline-flex;align-items:center;justify-content:center}
+#page .pcard .ico svg,#page .card .ico svg{width:24px;height:24px}
+/* 9) home cards: one pattern; mini pair equal; XP chip one line */
+body.edr-home #page .edr-card{background:var(--ui-card);color:var(--ui-ink)}
+#edHomeMiniRow{display:flex;gap:12px;align-items:stretch}
+#edHomeMiniRow>*{flex:1 1 0;min-height:104px;border-radius:16px;padding:16px;background:var(--ui-card)!important;background-image:none!important;color:var(--ui-ink);
+ border:1px solid var(--ui-line);box-shadow:var(--ui-shadow);box-sizing:border-box}
+.edr-xp,.edr-xp2{white-space:nowrap;font-variant-numeric:tabular-nums}
+/* 10) leaderboard: fixed countdown, equal podium/league cards */
+.edlb-count{font-variant-numeric:tabular-nums;min-height:52px;display:flex;
+ align-items:center;justify-content:center;text-align:center;line-height:1.5}
+.edlb-podium{display:flex;align-items:stretch;gap:12px}
+.edlb-pod{flex:1 1 0;height:auto!important;border-radius:16px;border:1px solid var(--ui-line);
+ background:var(--ui-card);box-shadow:var(--ui-shadow)}
+.edlb-league,.edlb-card{border-radius:16px}
+/* 11) profile: unified identity + section titles + cards */
+#page .av{width:48px;height:48px;border-radius:50%;display:inline-flex;align-items:center;
+ justify-content:center;font-size:var(--t-xl);font-weight:700}
+body[data-tab="profile"] #page .card{border-radius:16px;padding:16px}
+/* 12) icon sizes: 16 inline, 20 buttons, 24 header/cards; nav stays 23 */
+#page svg.ic{width:20px;height:20px;stroke-width:1.8}
+#page small svg.ic,#page .small svg.ic{width:16px;height:16px}
+#dsNav svg{width:23px;height:23px}
+/* 13) radii + shadows from one list */
+#page button{border-radius:12px}
+#page .edr-node{border-radius:50%}
+#page input,#page select,#page textarea{border-radius:12px;border:1px solid var(--ui-line)}
+.dsov>div,.ed-sheet{border-radius:24px 24px 0 0;box-shadow:var(--ui-shadow-float)}
+/* 14) small text floor + tabular numbers */
+#page [class*="badge"],#page [class*="chip"]{font-size:max(var(--t-xs),12px)}
+#edEnergy,#edGems,.edlb-count,.edr-xp,.edr-xp2{font-variant-numeric:tabular-nums}
+/* 15) home top block: brand 48px, greeting on the scale, EN a 44px button */
+.edr-brand{min-height:48px;display:flex;align-items:center;gap:12px}
+.edr-brand img{width:44px;height:44px}
+.edr-brand b{font-size:var(--t-lg);font-weight:700;white-space:nowrap}
+.edr-brand small{font-size:var(--t-xs);color:var(--ui-muted);white-space:nowrap;
+ overflow:hidden;text-overflow:ellipsis;display:block;max-width:190px}
+.edr-greet h1{font-size:var(--t-h1);font-weight:700;margin:4px 0}
+.edr-greet small{font-size:var(--t-sm);color:var(--ui-muted)}
+.edr-greet p{font-size:var(--t-sm);color:var(--ui-muted);margin:0}
+#edPhaseAActions button{width:44px;height:44px;border-radius:12px;
+ border:1px solid var(--ui-line)}
+/* 16) dark via variables (above) + one transition, no layout motion */
+#dsNav button,#dsTop .ibtn,#page button{transition:background-color 160ms ease-out,color 160ms ease-out,border-color 160ms ease-out}
+/* streak freeze card */
+#edFreezeCard{border:1px solid var(--ui-line);border-radius:16px;padding:16px;
+ background:var(--ui-card);color:var(--ui-ink);box-shadow:var(--ui-shadow);margin:12px 0}
+#edFreezeCard h3{margin:0 0 6px;font-size:var(--t-md);font-weight:700}
+#edFreezeCard p{margin:0 0 10px;font-size:var(--t-sm);color:var(--ui-muted);line-height:1.7}
+#edFreezeBuy{min-height:44px;padding:10px 16px;border-radius:12px;border:0;
+ background:var(--accent,#0F766E);color:#fff;font-weight:700;cursor:pointer}
+#edFreezeBuy[disabled]{opacity:.55;cursor:default}
+</style>
+<script id="english-diploma-ui318">
+(function(){
+"use strict";
+if(window.__edUi318)return; window.__edUi318=true;
+var FREEZE_PRICE=20, FREEZE_MAX=5;
+function $(s,r){return (r||document).querySelector(s);}
+function plan(){try{if(typeof S==='undefined')return null;
+ if(!S.plan||typeof S.plan!=='object')S.plan={};
+ if(!S.plan.minutes)S.plan.minutes={};
+ if(!S.plan.freeze||typeof S.plan.freeze!=='object')
+  S.plan.freeze={count:0,used:{},proMonth:'',proGranted:0,lastUsed:''};
+ return S.plan;}catch(e){return null;}}
+function persist(){try{if(typeof save==='function')save();}catch(e){}}
+function keyOf(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function todayKey(){return keyOf(new Date());}
+function monthKey(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');}
+function sess(){try{var j=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');
+ if(j&&j.access_token)return j;
+ for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);
+  if(k&&k.indexOf('auth-token')>=0){var v=JSON.parse(localStorage.getItem(k)||'null');
+   if(v&&v.access_token)return v;}}
+ return null;}catch(e){return null;}}
+function sessUid(){try{var s=sess();if(!s)return null;
+ var part=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+ while(part.length%4)part+='=';return JSON.parse(atob(part)).sub||null;}catch(e){return null;}}
+function isPro(){try{var uid=sessUid();if(!uid)return false;
+ var j=JSON.parse(localStorage.getItem('dipl-en-pro')||'null');
+ return !!(j&&j.pro&&j.uid===uid&&(!j.exp||Date.parse(j.exp)>Date.now()));}catch(e){return false;}}
+/* Pro: 2 freezes granted once per calendar month (capped at FREEZE_MAX held). */
+function grantProMonthly(){
+ var st=plan();if(!st||!isPro())return 0;
+ var f=st.freeze,m=monthKey();
+ if(f.proMonth===m)return 0;
+ var add=Math.min(2,Math.max(0,FREEZE_MAX-(f.count||0)));
+ f.count=(f.count||0)+add;f.proMonth=m;f.proGranted=(f.proGranted||0)+add;
+ persist();return add;
+}
+/* A missed day inside the current streak is covered automatically:
+   walk back from yesterday; a day below goal consumes one freeze
+   (recorded by date, so it is never charged twice), then the walk
+   continues. Two missed days in a row still break the streak. */
+function applyFreeze(){
+ var st=plan();if(!st)return {used:0};
+ grantProMonthly();
+ var f=st.freeze,used=0;
+ var d=new Date();d.setDate(d.getDate()-1);
+ for(var i=0;i<365;i++){
+  var k=keyOf(d);
+  if((st.minutes[k]||0)>=(st.daily||50)){d.setDate(d.getDate()-1);continue;}
+  if(f.used[k]){d.setDate(d.getDate()-1);continue;}
+  /* first uncovered missed day: only cover it if the day before it
+     met the goal (a real streak existed) and a freeze is held */
+  var prev=new Date(d);prev.setDate(prev.getDate()-1);
+  if((st.minutes[keyOf(prev)]||0)>=(st.daily||50)&&(f.count||0)>0){
+   f.count--;f.used[k]=1;f.lastUsed=k;used++;persist();
+   try{if(typeof toast==='function')
+    toast('🧊 استُخدمت حماية سلسلة عن يوم '+k+' — سلسلتك محفوظة');}catch(e){}
+   d.setDate(d.getDate()-1);continue;
+  }
+  break;
+ }
+ return {used:used,count:f.count||0};
+}
+function freezeState(){var st=plan();if(!st)return{count:0,pro:isPro()};
+ grantProMonthly();return{count:st.freeze.count||0,pro:isPro(),
+  lastUsed:st.freeze.lastUsed||''};}
+async function buyFreeze(){
+ var st=plan();if(!st)return{ok:false,error:'no_state'};
+ var f=st.freeze;
+ if((f.count||0)>=FREEZE_MAX)return{ok:false,error:'full'};
+ var s=sess();
+ if(s){
+  try{
+   var cfg=(window.SUPABASE_CONFIG&&window.SUPABASE_CONFIG.url)||'https://seerwlfzfbiunhghynch.supabase.co';
+   var key=(window.SUPABASE_CONFIG&&(window.SUPABASE_CONFIG.key||window.SUPABASE_CONFIG.anonKey||window.SUPABASE_CONFIG.publishableKey))||'';
+   var r=await fetch(cfg.replace(/\/$/,'')+'/rest/v1/rpc/ed_buy_streak_freeze',{
+    method:'POST',headers:{'Content-Type':'application/json',apikey:key,
+     Authorization:'Bearer '+s.access_token},
+    body:JSON.stringify({p_event_key:'freeze:'+Date.now().toString(36)+Math.random().toString(36).slice(2,10)})});
+   var j=await r.json().catch(function(){return null;});
+   if(!r.ok||!j)return{ok:false,error:'server'};
+   if(j.ok&&!j.duplicate){f.count=(f.count||0)+1;persist();
+    return{ok:true,count:f.count,gems:j.gems};}
+   return{ok:false,error:j.error||'server',gems:j.gems};
+  }catch(e){return{ok:false,error:'network'};}
+ }
+ /* guest: local wallet, same price */
+ try{
+  var w=JSON.parse(localStorage.getItem('dipl-en-wallet-v1')||'null');
+  if(!w||typeof w.gems!=='number')return{ok:false,error:'no_gems'};
+  if(w.gems<FREEZE_PRICE)return{ok:false,error:'no_gems',gems:w.gems};
+  w.gems-=FREEZE_PRICE;localStorage.setItem('dipl-en-wallet-v1',JSON.stringify(w));
+  f.count=(f.count||0)+1;persist();
+  return{ok:true,count:f.count,gems:w.gems};
+ }catch(e){return{ok:false,error:'no_gems'};}
+}
+function freezeCard(){
+ var st=freezeState();
+ var html='<h3>🧊 حماية السلسلة: '+st.count+' / '+FREEZE_MAX+'</h3>'+
+  '<p>إذا غبت يوماً واحداً عن هدفك اليومي، تُستخدم حماية تلقائياً وما تنكسر سلسلة أيامك. '+
+  (st.pro?'اشتراكك الاحترافي يعطيك حمايتين كل شهر.':'المشترك الاحترافي ياخذ حمايتين كل شهر، وتقدر تشتري حماية بـ'+FREEZE_PRICE+' جوهرة.')+
+  (st.lastUsed?' آخر حماية استُخدمت عن يوم '+st.lastUsed+'.':'')+'</p>';
+ if(st.count<FREEZE_MAX)
+  html+='<button type="button" id="edFreezeBuy">شراء حماية بـ'+FREEZE_PRICE+' 💎</button>';
+ else html+='<p>عندك الحد الأقصى من الحمايات.</p>';
+ return html;
+}
+function renderFreeze(){
+ /* card lives inside the study-plan sheet when open, and on profile */
+ var host=$('#edPlanCard');
+ var card=$('#edFreezeCard');
+ if(host){
+  if(!card){card=document.createElement('div');card.id='edFreezeCard';host.appendChild(card);}
+  card.innerHTML=freezeCard();
+ }else if(document.body.getAttribute('data-tab')==='profile'){
+  var page=$('#page .dsPage')||$('#page');if(!page)return;
+  if(!card||card.parentNode!==page){
+   if(card)card.remove();
+   card=document.createElement('div');card.id='edFreezeCard';page.appendChild(card);}
+  var sig=freezeCard();
+  if(card.dataset.sig!==sig){card.dataset.sig=sig;card.innerHTML=sig;}
+ }else if(card&&card.parentNode&&card.parentNode.id!=='edPlanCard'){card.remove();return;}
+ var btn=$('#edFreezeBuy');
+ if(btn&&!btn.dataset.bound){btn.dataset.bound='1';
+  btn.onclick=async function(){btn.disabled=true;
+   var r=await buyFreeze();
+   try{if(typeof toast==='function')toast(r.ok?'🧊 صارت عندك حماية سلسلة جديدة':
+    r.error==='no_gems'?'جواهرك لا تكفي — الحماية بـ'+FREEZE_PRICE+' جوهرة':
+    r.error==='full'?'عندك الحد الأقصى من الحمايات':'تعذّر الشراء، حاول مرة ثانية');}catch(e){}
+   var c=$('#edFreezeCard');if(c)c.dataset.sig='';
+   renderFreeze();};}
+}
+/* --- presentation decorations (idempotent) --- */
+function decorate(){
+ try{
+  /* 6) hide in-content h1 that duplicates the header title */
+  var ttl=$('#dsTop .ttl');
+  var tab=document.body.getAttribute('data-tab');
+  document.querySelectorAll('#page h1').forEach(function(h){
+   var t=(h.textContent||'').trim();
+   var dup=ttl&&t&&t===ttl.textContent.trim();
+   var practiceDup=(tab==='practice'&&(t==='التدرّب'||t==='التدريب'));
+   h.classList.toggle('ed-ui-dup-title',!!(dup||practiceDup));
+  });
+  /* 7) lesson back button: SVG arrow instead of the › character */
+  document.querySelectorAll('.edr-lesson-back').forEach(function(b){
+   if(b.dataset.ui318)return;b.dataset.ui318='1';
+   b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span>رجوع لخريطة الدروس</span>';
+  });
+  /* 7) header shows level + lesson while inside a lesson */
+  var crumbTitle=document.querySelector('#page .crumb [data-edr-lesson-title]');
+  if(ttl&&document.body.getAttribute('data-view')==='lesson'&&crumbTitle){
+   var lt=crumbTitle.textContent.trim();if(ttl.textContent!==lt)ttl.textContent=lt;}
+  /* 11) avatar letter from the displayed name, else a neutral icon */
+  document.querySelectorAll('#page .av').forEach(function(av){
+   var nameEl=av.parentElement&&av.parentElement.querySelector('h1,h2,b,strong');
+   var name=nameEl?(nameEl.textContent||'').trim():'';
+   var letter=name?name.charAt(0):'';
+   if(letter&&av.textContent.trim()!==letter)av.textContent=letter;
+  });
+ }catch(e){}
+}
+var timer=0;
+function schedule(){clearTimeout(timer);timer=setTimeout(function(){
+ try{applyFreeze();decorate();renderFreeze();}catch(e){}},200);}
+try{var mo=new MutationObserver(function(muts){
+ for(var i=0;i<muts.length;i++){var t=muts[i].target;
+  if(t&&t.closest&&t.closest('#edFreezeCard'))continue;
+  schedule();return;}});
+ mo.observe(document.body,{childList:true,subtree:true,
+  attributes:true,attributeFilter:['data-tab','data-view']});}catch(e){}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule);
+else schedule();
+window.__edFreeze={state:freezeState,apply:applyFreeze,buy:buyFreeze,
+ price:FREEZE_PRICE,max:FREEZE_MAX,grantProMonthly:grantProMonthly};
+})();
+</script>`;
+  if(!html.includes('english-diploma-ui318')){
+    html=html.replace('</body>',block+'\n</body>');
+  }
+  try{
+    var swUi=fs.readFileSync('www/sw.js','utf8');
+    fs.writeFileSync('www/sw.js',
+      swUi.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v22'),'utf8');
+  }catch(e){console.warn('UI318 sw bump: '+(e&&e.message));}
+  console.log('UI318: one Arabic font, type scale 12-30, one container/header, unified cards/icons/radii, dark via variables.');
+  console.log('STREAK-FREEZE: missed day auto-covered, pro 2/month, buy one for 20 gems (max 5 held).');
 })();
 
 fs.writeFileSync(file, html, 'utf8');
