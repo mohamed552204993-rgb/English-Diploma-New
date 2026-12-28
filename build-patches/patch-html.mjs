@@ -14984,6 +14984,12 @@ window.__edSmartNotif={plan:plan,sync:sync,openRoute:openRoute,
 }
 
 
+  /* SMART-NOTIFICATIONS shell bump so web copies pick up the layer. */
+  try{
+    var swN=fs.readFileSync('www/sw.js','utf8');
+    fs.writeFileSync('www/sw.js',swN.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v24'),'utf8');
+  }catch(e){console.warn('SMART-NOTIF sw bump: '+(e&&e.message));}
+
 fs.writeFileSync(file, html, 'utf8');
 
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
