@@ -24191,7 +24191,17 @@ function aiImprove(text,cb){
  }).catch(function(){cb(null);});
 }
 /* ---------- DOM enhancement ---------- */
-var CSS='.ed-tr-wrap{display:block;flex-basis:100%;margin:4px 0 8px;text-align:start}'+
+/* Stacking fix (2026-12-28): the wrap is inserted as a sibling inside
+   flex dialogue rows (speaker + line + play button). With flex-basis:100%
+   in a nowrap row it squeezed the line <p flex:1> to min-content, so each
+   word landed on its own line. Force such rows to wrap and put the
+   translation last (order:99) so it drops to its own full-width line
+   under the sentence while speaker/play stay on the first line. */
+var CSS='.ed-tr-wrap{display:block;flex-basis:100%;order:99;margin:4px 0 8px;text-align:start}'+
+'#edCurrOv *:has(>.ed-tr-wrap),#page *:has(>.ed-tr-wrap){flex-wrap:wrap!important}'+
+/* keep the dialogue play button compact so the line itself fits one
+   line at 360px instead of wrapping its last word */
+'#edCurrOv div:has(>p>.edSyncW)>.dsbtn,#page div:has(>p>.edSyncW)>.dsbtn{flex:none;min-width:44px;padding-inline:8px}'+
 '.ed-tr-btn{font:inherit;font-size:.8rem;font-weight:700;border:1px solid rgba(13,148,136,.55);color:#0f766e;'+
 'background:rgba(13,148,136,.08);border-radius:99px;padding:3px 12px;cursor:pointer;line-height:1.6}'+
 '.ed-tr-btn:active{transform:scale(.97)}'+
