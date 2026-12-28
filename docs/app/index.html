@@ -26718,6 +26718,15 @@ window.__edAudioPacks={download:downloadPack,pause:pausePack,
 #edSnBox .nset{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0}
 #edSnBox input[type="time"],#edSnBox select{font:inherit;padding:4px 8px;border:1px solid var(--line,#d6deea);border-radius:8px;background:var(--paper,#fff);color:var(--ink,#17212f)}
 #edSnBox input[type="checkbox"]{width:20px;height:20px;flex:none}
+#edSnPrompt{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(10,18,32,.55);padding:20px}
+#edSnPrompt .edSnCard{background:var(--paper,#fff);color:var(--ink,#17212f);border-radius:20px;padding:24px 20px;max-width:380px;width:100%;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.3)}
+#edSnPrompt .edSnBell{font-size:44px;line-height:1;margin-bottom:10px}
+#edSnPrompt h2{margin:0 0 8px;font-size:1.25rem}
+#edSnPrompt p{margin:0 0 18px;color:var(--muted,#5a687b);line-height:1.7;font-size:.95rem}
+#edSnPrompt .edSnBtns{display:flex;flex-direction:column;gap:10px}
+#edSnPrompt button{font:inherit;font-weight:800;border-radius:14px;padding:13px;border:0;cursor:pointer;min-height:48px}
+#edSnPrompt .edSnYes{background:#16a34a;color:#fff}
+#edSnPrompt .edSnNo{background:transparent;color:var(--muted,#5a687b);border:1px solid var(--line,#d6deea)}
 </style>
 <script id="english-diploma-smart-notifications">
 (function(){
@@ -27108,6 +27117,73 @@ function injectUI(){
  });
 }
 
+
+/* ---------- one-time prompt after first login ---------- */
+function sessionUid(){
+ try{
+  var s=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');
+  if(!s||!s.access_token)return null;
+  var part=String(s.access_token).split('.')[1];
+  if(part){
+   var json=atob(part.replace(/-/g,'+').replace(/_/g,'/'));
+   var payload=JSON.parse(json);
+   if(payload&&payload.sub)return String(payload.sub);
+  }
+  return 'signed-in';
+ }catch(e){return null;}
+}
+function promptAnswered(uid){
+ var cfg=readState().smartNotif||{};
+ if(cfg.prompted)return true;
+ if(cfg.enabled!=null)return true; /* already chose in settings */
+ try{
+  var local=localStorage.getItem('ed-sn-prompted');
+  if(local&&(local===uid||local==='1'))return true;
+ }catch(e){}
+ return false;
+}
+var promptShown=false;
+function answerPrompt(yes,uid){
+ var cfg=readState().smartNotif||{};
+ cfg.prompted=true;cfg.promptAnswer=yes?'yes':'no';cfg.enabled=!!yes;
+ writeCfg(cfg);
+ try{localStorage.setItem('ed-sn-prompted',uid||'1');}catch(e){}
+ var el=document.getElementById('edSnPrompt');if(el)el.remove();
+ promptShown=false;lastSig='';
+ if(yes&&!isNative(plugin())&&'Notification' in window
+    &&Notification.permission==='default'){
+  try{Notification.requestPermission();}catch(e){}
+ }
+ setTimeout(function(){sync(!!yes);},60);
+}
+function maybePrompt(){
+ if(promptShown||document.getElementById('edSnPrompt'))return;
+ var uid=sessionUid();if(!uid)return; /* guest: never */
+ if(document.body.getAttribute('data-tab')!=='home')return;
+ var view=document.body.getAttribute('data-view')||'';
+ if(view==='lesson'||view==='exam'||view==='test'||view==='quiz')return;
+ var st=readState();
+ if(st.remind&&st.remind.on)return; /* already opted into reminders */
+ if(promptAnswered(uid))return;
+ promptShown=true;
+ var en=effective().lang==='en';
+ var ov=document.createElement('div');
+ ov.id='edSnPrompt';ov.setAttribute('role','dialog');
+ ov.setAttribute('aria-modal','true');
+ ov.innerHTML='<div class="edSnCard"><div class="edSnBell">🔔</div>'
+  +'<h2>'+(en?'Enable notifications?':'تفعيل الإشعارات؟')+'</h2>'
+  +'<p>'+(en
+    ?'We can remind you to study, protect your streak and tell you about friends and the weekly competition — at most twice a day, never during sleep hours. You can change this anytime in notification settings.'
+    :'نقدر نذكّرك بالمذاكرة، ونحمي سلسلتك، ونعلمك بجديد الأصدقاء ومنافسة الأسبوع — بحد أقصى مرتين يومياً، ولا شيء وقت النوم. وتقدر تغيّر هذا في أي وقت من إعدادات الإشعارات.')+'</p>'
+  +'<div class="edSnBtns">'
+  +'<button type="button" class="edSnYes">'+(en?'Enable notifications':'فعّل الإشعارات')+'</button>'
+  +'<button type="button" class="edSnNo">'+(en?'No, thanks':'لا، شكراً')+'</button>'
+  +'</div></div>';
+ document.body.appendChild(ov);
+ ov.querySelector('.edSnYes').addEventListener('click',function(){answerPrompt(true,uid);});
+ ov.querySelector('.edSnNo').addEventListener('click',function(){answerPrompt(false,uid);});
+}
+
 /* ---------- wiring ---------- */
 try{
  var p0=plugin();
@@ -27126,17 +27202,18 @@ document.addEventListener('change',function(e){
  }
 },true);
 document.addEventListener('visibilitychange',function(){
- if(!document.hidden){sync(false);injectUI();}});
+ if(!document.hidden){sync(false);injectUI();maybePrompt();}});
 document.addEventListener('langchange',function(){
  var b=document.getElementById('edSnBox');if(b)b.remove();injectUI();});
 try{
- var mo=new MutationObserver(function(){injectUI();});
+ var mo=new MutationObserver(function(){injectUI();maybePrompt();});
  mo.observe(document.body,{childList:true,subtree:true});
 }catch(e){}
 injectUI();
 sync(false);
-setInterval(function(){webTick();sync(false);injectUI();},60000);
-window.__edSmartNotif={plan:plan,sync:sync,openRoute:openRoute,
+setTimeout(maybePrompt,900);
+setInterval(function(){webTick();sync(false);injectUI();maybePrompt();},60000);
+window.__edSmartNotif={plan:plan,sync:sync,openRoute:openRoute,maybePrompt:maybePrompt,
  effective:effective,gatherInput:gatherInput,types:TYPES.slice(),
  channel:CHANNEL,oldIds:OLD_IDS.slice()};
 })();
