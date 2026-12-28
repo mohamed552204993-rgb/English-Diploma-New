@@ -1,0 +1,47 @@
+name: Build and publish audio packs
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'audio-packs/**'
+      - '.github/workflows/audio-packs.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: audio-packs-release
+  cancel-in-progress: false
+
+jobs:
+  packs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Build packs from Supabase Storage and verify fingerprints
+        run: python3 audio-packs/build_packs_ci.py
+
+      - name: Publish GitHub Release with packs and manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="audio-packs-2026.12.28.1"
+          ls -lh audio-packs/dist
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" audio-packs/dist/* --clobber
+          else
+            gh release create "$TAG" audio-packs/dist/* \
+              --title "Audio packs 2026.12.28.1" \
+              --notes "Diploma English offline audio packs (A1-C2, general, placement) plus packs-manifest-summary.json. Built in GitHub Actions from Supabase Storage tts-audio; every pack fingerprint and SHA-256 verified against the manifest before publishing."
+          fi
+          echo "Release assets:"
+          gh release view "$TAG" --json assets \
+            --jq '.assets[] | "\(.name) \(.size)"'
+          COUNT=$(gh release view "$TAG" --json assets --jq '.assets | length')
+          test "$COUNT" = "9"
