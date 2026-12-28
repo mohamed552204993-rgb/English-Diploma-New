@@ -15783,6 +15783,273 @@ window.__edSocialAlignUI={install:install,normProfile:normProfile};
 })();
 
 
+
+/* ===== Home + Training compact icons (Mohammed 2026-12-29) =====
+   Home: the four large boxes (audio packs, study plan, cumulative
+   review, error notebook) are removed and replaced by one row of
+   small circular icons under the greeting, above the level card.
+   Pressing an icon opens the same function: plan/review/error call
+   the original boxes' own handlers (captured before removal, the
+   boxes are re-created by their layers on intervals and removed
+   again here), audio toggles the original packs box in a panel
+   under the row. Training: every large card becomes a small icon
+   tile in one grid, same button element and handler, pro/count
+   badges preserved. Nothing else changes. */
+(function(){
+  if(html.includes('english-diploma-home-icons'))return;
+  const block = String.raw`<style id="english-diploma-home-icons-css">
+body[data-tab="home"] #edHomeMiniRow,body[data-tab="home"] #edPhaseAWrong,
+body[data-tab="home"] .edr-page>#edAudioPacks{display:none!important}
+body[data-tab="practice"] .fnd-banner{display:none!important}
+#edHomeIcons{display:flex;gap:8px;margin:2px 0 12px}
+.edhi-btn{flex:1 1 0;min-width:0;background:none;border:0;padding:2px 0 0;cursor:pointer;
+ font-family:inherit;color:var(--ink,#14202b);display:flex;flex-direction:column;align-items:center;gap:5px}
+.edhi-ico{position:relative;width:54px;height:54px;border-radius:50%;display:flex;align-items:center;
+ justify-content:center;background:var(--c,#0f766e);color:#fff;box-shadow:0 3px 0 rgba(0,0,0,.18)}
+.edhi-ico svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;
+ stroke-linecap:round;stroke-linejoin:round}
+.edhi-lab{font-size:11.5px;font-weight:700;line-height:1.35;text-align:center;min-height:31px;width:100%;overflow-wrap:break-word}
+.edhi-badge{position:absolute;top:-4px;inset-inline-end:-4px;min-width:20px;height:20px;padding:0 5px;
+ border-radius:999px;background:#dc2626;color:#fff;font-size:11px;font-weight:800;
+ display:flex;align-items:center;justify-content:center;border:2px solid var(--bg,#fff)}
+.edhi-badge:empty{display:none}
+#edHomeIconPanel{margin:0 0 12px}
+#edHomeIconPanel[hidden]{display:none!important}
+#edHomeIconPanel #edAudioPacks{margin:0}
+.edhi-empty{padding:12px 14px;border:1px solid var(--line,#d6deea);border-radius:16px;
+ background:var(--paper-2,#fff);color:var(--ink,#14202b);font-size:.92rem}
+#edTrainingIcons{display:grid;grid-template-columns:repeat(4,1fr);gap:14px 6px;margin:6px 0 18px}
+.edhi-tile{position:relative;background:none;border:0;padding:2px 0 0;cursor:pointer;font-family:inherit;
+ color:var(--ink,#14202b);display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0}
+.edhi-tile .edhi-ico{width:58px;height:58px}
+.edhi-tile .edhi-lab{min-height:31px}
+.edhi-pro{position:absolute;top:-3px;inset-inline-start:calc(50% - 34px);background:#b45309;color:#fff;
+ font-size:9.5px;font-weight:800;border-radius:999px;padding:1px 6px;line-height:1.5;z-index:2}
+.edhi-count{position:absolute;top:-4px;inset-inline-end:calc(50% - 34px);min-width:20px;height:20px;
+ padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:11px;font-weight:800;
+ display:flex;align-items:center;justify-content:center;border:2px solid var(--bg,#fff);z-index:2}
+.edhi-count:empty{display:none}
+@media(max-width:360px){.edhi-ico{width:50px;height:50px}.edhi-tile .edhi-ico{width:54px;height:54px}
+ .edhi-lab{font-size:11px}}
+</style>
+<script id="english-diploma-home-icons">
+(function(){
+if(window.__edHomeIcons)return;
+var handlers={},wrongCount=0,audioOpen=false,busy=false;
+var ICONS={
+ audio:'<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+ plan:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+ review:'<svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>',
+ errors:'<svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/></svg>'};
+var HOME=[
+ {key:'audio',label:'تنزيل الصوتيات',color:'#0369a1'},
+ {key:'plan',label:'خطة دراستي',color:'#2563eb'},
+ {key:'review',label:'المراجعة التراكمية',color:'#0f766e'},
+ {key:'errors',label:'دفتر أخطائي',color:'#b91c1c'}];
+function en(){try{return document.documentElement.lang==='en';}catch(e){return false;}}
+function capture(id,key){
+ var el=document.getElementById(id);
+ if(el&&typeof el.onclick==='function')handlers[key]=el.onclick;
+ return el;
+}
+function openErrors(){
+ if(handlers.errors){handlers.errors();return;}
+ var eb=0;try{eb=window.__edErrBook?window.__edErrBook.count():0;}catch(e){}
+ if(eb>0&&window.__edIsPro!==true&&window.__edProGate&&window.__edProGate.upgrade){
+  window.__edProGate.upgrade();return;}
+ if(window.__edErrBook&&window.__edErrBook.open)window.__edErrBook.open();
+}
+function homeTransform(){
+ var page=document.querySelector('#page .edr-page');
+ if(document.body.getAttribute('data-tab')!=='home'||!page){
+  var r=document.getElementById('edHomeIcons');if(r)r.remove();
+  var pn=document.getElementById('edHomeIconPanel');if(pn)pn.remove();
+  return;
+ }
+ var greet=page.querySelector('.edr-greet');
+ var card=page.querySelector('.edr-card');
+ if(!greet||!card)return;
+ /* capture original handlers, then delete the large boxes */
+ capture('edSrsHome','review');
+ capture('edPlanHome','plan');
+ var wrong=capture('edPhaseAWrong','errors');
+ if(wrong){
+  var m=(wrong.textContent||'').match(/\((\d+)\)/);
+  if(m)wrongCount=Number(m[1])||0;
+ }else{
+  try{wrongCount=window.__edErrBook?window.__edErrBook.count():wrongCount;}catch(e){}
+ }
+ var mini=document.getElementById('edHomeMiniRow');if(mini)mini.remove();
+ ['edSrsHome','edPlanHome','edPhaseAWrong'].forEach(function(id){
+  var x=document.getElementById(id);if(x)x.remove();});
+ var row=document.getElementById('edHomeIcons');
+ if(!row){
+  row=document.createElement('div');row.id='edHomeIcons';
+  row.setAttribute('role','navigation');row.setAttribute('aria-label','أدواتي');
+  HOME.forEach(function(it){
+   var b=document.createElement('button');
+   b.type='button';b.className='edhi-btn';b.setAttribute('data-edhi',it.key);
+   b.setAttribute('aria-label',it.label);
+   b.innerHTML='<span class="edhi-ico" style="--c:'+it.color+'">'+ICONS[it.key]+
+    (it.key==='errors'?'<span class="edhi-badge" data-edhi-badge></span>':'')+
+    '</span><span class="edhi-lab">'+it.label+'</span>';
+   b.onclick=function(){
+    if(it.key==='audio'){
+     audioOpen=!audioOpen;
+     var panel=document.getElementById('edHomeIconPanel');
+     if(panel)panel.hidden=!audioOpen;
+     homeTransform();
+    }else if(it.key==='errors')openErrors();
+    else if(handlers[it.key])handlers[it.key]();
+   };
+   row.appendChild(b);
+  });
+ }
+ if(row.parentNode!==page||row.previousElementSibling!==greet)
+  page.insertBefore(row,greet.nextSibling);
+ var panel=document.getElementById('edHomeIconPanel');
+ if(!panel){panel=document.createElement('div');panel.id='edHomeIconPanel';}
+ panel.hidden=!audioOpen;
+ if(panel.parentNode!==page||panel.previousElementSibling!==row)
+  page.insertBefore(panel,row.nextSibling);
+ var box=document.getElementById('edAudioPacks');
+ if(box&&box.parentNode!==panel)panel.appendChild(box);
+ var empty=panel.querySelector('.edhi-empty');
+ if(!box&&audioOpen&&!empty){
+  empty=document.createElement('div');empty.className='edhi-empty';
+  empty.textContent='كل حزم الصوتيات منزّلة على جهازك، وترجع هنا فقط عند وجود تحديث.';
+  panel.appendChild(empty);
+ }
+ if(box&&empty)empty.remove();
+ var badge=row.querySelector('[data-edhi-badge]');
+ if(badge)badge.textContent=wrongCount>0?String(wrongCount):'';
+}
+var TRAIN_LABELS=[
+ ['المرحلة التأسيسية','التأسيسية','#65a30d'],
+ ['دفتر أخطائي','دفتر أخطائي','#b91c1c'],
+ ['اختبار محاكاة','اختبار محاكاة','#b45309'],
+ ['مجتمع','مجتمع ديبلوما','#0369a1'],
+ ['الأصدقاء','الأصدقاء','#7c3aed'],
+ ['القراءة','القراءة','#0f766e'],
+ ['الاستماع','الاستماع','#0284c7'],
+ ['المحادثة','المحادثة','#db2777'],
+ ['الكتابة','الكتابة','#ea580c'],
+ ['القاموس','القاموس','#4f46e5'],
+ ['استوديو النطق','استوديو النطق','#0891b2'],
+ ['المفردات','المفردات','#65a30d'],
+ ['المراجعة اليومية','المراجعة اليومية','#0d9488'],
+ ['الاختبارات','الاختبارات','#b45309'],
+ ['بطاقات المراجعة','بطاقات المراجعة','#7c3aed'],
+ ['مدرّس الذكاء','مدرّس الذكاء','#9333ea'],
+ ['مركز المذاكرة','مركز المذاكرة','#2563eb'],
+ ['التخصصات','التخصصات','#475569']];
+var TRAIN_ICONS={
+ 'التأسيسية':'<svg viewBox="0 0 24 24"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg>',
+ 'دفتر أخطائي':ICONS.errors,
+ 'اختبار محاكاة':'<svg viewBox="0 0 24 24"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></svg>',
+ 'مجتمع ديبلوما':'<svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+ 'الأصدقاء':'<svg viewBox="0 0 24 24"><path d="M2 21a8 8 0 0 1 13.292-6"/><circle cx="10" cy="8" r="5"/><path d="M16 19h6"/><path d="M19 16v6"/></svg>'};
+function trainInfo(text){
+ for(var i=0;i<TRAIN_LABELS.length;i++)
+  if(text.indexOf(TRAIN_LABELS[i][0])>=0)
+   return {label:TRAIN_LABELS[i][1],color:TRAIN_LABELS[i][2]};
+ return {label:text.split('·')[0].trim().slice(0,22),color:'#0f766e'};
+}
+function trainingTransform(){
+ if(document.body.getAttribute('data-tab')!=='practice')return;
+ var root=document.getElementById('page');
+ var page=root?root.querySelector('.dsPage'):null;
+ if(!root||!page)return;
+ var cards=[].slice.call(root.querySelectorAll(
+  'button.card,button.pcard,button.li,button.fnd-banner'))
+  .filter(function(c){return !c.classList.contains('edhi-tile');});
+ var grid=document.getElementById('edTrainingIcons');
+ if(!cards.length&&grid&&grid.parentNode===page)return;
+ if(!cards.length&&!grid)return;
+ if(!grid){grid=document.createElement('div');grid.id='edTrainingIcons';grid.className='pgrid p3';}
+ if(grid.parentNode!==page){
+  var heads=[page.querySelector('.dsh')].filter(Boolean);if(!heads.length)heads=[].slice.call(page.querySelectorAll('h1,h2,h3,p,div')).filter(function(e){
+   return e.children.length===0&&(e.textContent||'').indexOf('نمِّ مهاراتك')>=0;});
+  var anchor=heads[0]||null;
+  while(anchor&&anchor.parentNode&&anchor.parentNode!==page)anchor=anchor.parentNode;
+  if(anchor&&anchor.parentNode===page)page.insertBefore(grid,anchor.nextSibling);
+  else page.insertBefore(grid,page.firstChild);
+ }
+ cards.forEach(function(c){
+  var text=(c.textContent||'').trim().replace(/\s+/g,' ');
+  var info=trainInfo(text);
+  var svg=c.querySelector('svg');
+  var icon=TRAIN_ICONS[info.label]||(svg?svg.outerHTML:ICONS.review);
+  var pro=text.indexOf('احترافي')>=0;
+  var badges=[].slice.call(c.querySelectorAll('[data-vs-badge],[data-soc-badge]'));
+  c.className='edhi-tile';c.removeAttribute('style');
+  c.setAttribute('data-edhi-tile',info.label);
+  c.setAttribute('aria-label',info.label);
+  c.innerHTML=(pro?'<span class="edhi-pro">احترافي</span>':'')+
+   '<span class="edhi-ico" style="--c:'+info.color+'">'+icon+'</span>'+
+   '<span class="edhi-lab">'+info.label+'</span>';
+  badges.forEach(function(b){
+   b.className='edhi-count';c.appendChild(b);});
+  if(info.label==='دفتر أخطائي'){
+   var n=0;try{n=window.__edErrBook?window.__edErrBook.count():0;}catch(e){}
+   if(n>0){
+    var s=document.createElement('span');s.className='edhi-count';
+    s.textContent=String(n);c.appendChild(s);
+   }
+  }
+  var dup=grid.querySelector('[data-edhi-tile="'+info.label+'"]');
+  if(dup&&dup!==c)dup.remove();
+  grid.appendChild(c);
+ });
+ /* stable order matching the original card order */
+ var order=TRAIN_LABELS.map(function(x){return x[1];});
+ var tiles=[].slice.call(grid.querySelectorAll('.edhi-tile'));
+ var sorted=tiles.slice().sort(function(a,b){
+  return order.indexOf(a.getAttribute('data-edhi-tile'))-
+         order.indexOf(b.getAttribute('data-edhi-tile'));});
+ if(sorted.some(function(t,i){return t!==tiles[i];}))
+  sorted.forEach(function(t){grid.appendChild(t);});
+ /* remove now-empty wrappers and the orphan specialisations heading */
+ [].slice.call(page.querySelectorAll('.pgrid:not(#edTrainingIcons),.list')).forEach(function(w){
+  if(!w.querySelector('button'))w.remove();});
+ [].slice.call(page.querySelectorAll('h1,h2,h3,p,div')).forEach(function(e){
+  if(e.children.length===0&&(e.textContent||'').trim()==='مسارات متخصصة')e.remove();});
+ [].slice.call(page.querySelectorAll('.sec')).forEach(function(e){
+  if(!(e.textContent||'').trim())e.remove();});
+ /* keep grid directly under the training heading */
+ var dsh=page.querySelector('.dsh');
+ if(dsh&&grid.previousElementSibling!==dsh)
+  page.insertBefore(grid,dsh.nextSibling);
+}
+function transform(){
+ if(busy)return;busy=true;
+ try{homeTransform();trainingTransform();}catch(e){}
+ busy=false;
+}
+var scheduled=false;
+function schedule(){
+ if(scheduled)return;scheduled=true;
+ setTimeout(function(){scheduled=false;transform();},0);
+}
+try{new MutationObserver(schedule).observe(document.body,
+ {childList:true,subtree:true,attributes:true,attributeFilter:['data-tab']});}catch(e){}
+setInterval(transform,900);
+transform();
+window.__edHomeIcons={transform:transform,
+ state:function(){return{wrongCount:wrongCount,audioOpen:audioOpen,
+  handlers:Object.keys(handlers)};}};
+})();
+</` + 'script>';
+  const at = html.lastIndexOf('</body>');
+  if (at < 0) throw new Error('HOME-ICONS: </body> not found');
+  html = html.slice(0, at) + block + '\n' + html.slice(at);
+  console.log('HOME-ICONS: home four boxes -> icon row; training cards -> icon grid.');
+  try{
+    var swH=fs.readFileSync('www/sw.js','utf8');
+    fs.writeFileSync('www/sw.js',swH.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v28'),'utf8');
+  }catch(e){console.warn('HOME-ICONS sw bump: '+(e&&e.message));}
+})();
+
 fs.writeFileSync(file, html, 'utf8');
 
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
