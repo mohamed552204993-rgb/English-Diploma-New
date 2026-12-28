@@ -15067,6 +15067,586 @@ window.__edSmartNotif={plan:plan,sync:sync,openRoute:openRoute,maybePrompt:maybe
     fs.writeFileSync('www/sw.js',swN.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v24'),'utf8');
   }catch(e){console.warn('SMART-NOTIF sw bump: '+(e&&e.message));}
 
+/* ===== PATH A1/A2 (Mohammed 2026-12-29): winding node path for A1/A2 only.
+   Node count varies by lesson size; first node always lesson explanation,
+   last always the mixed challenge; 167 count hidden from students;
+   completed lessons migrate to completed nodes; B1-C2 untouched. ===== */
+{
+  const edPath = String.raw`<style id="english-diploma-path-a1a2-css">
+.edp-page{max-width:760px;margin-inline:auto;box-sizing:border-box;padding:14px 14px 30px;color:var(--ink,#0f172a)}
+.edp-head{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.edp-back{width:44px;height:44px;min-width:44px;border-radius:14px;border:1px solid #99f6e4;background:#ecfdf5;color:#0f766e;font-size:1.5rem;cursor:pointer}
+.edp-head h1{margin:0;font-size:1.35rem}.edp-head small{color:#64748b;font-weight:700}
+.edp-pbar{height:10px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:8px 0 14px}
+.edp-pbar i{display:block;height:100%;background:linear-gradient(90deg,#047857,#14b8a6);border-radius:999px;transition:width .5s}
+.edp-divider{text-align:center;margin:18px 0 6px;padding:16px;border:2px dashed #99f6e4;border-radius:18px;background:#f0fdfa}
+.edp-divider b{font-size:1.1rem}.edp-divider p{color:#475569;margin:6px 0 10px;line-height:1.8}
+.edp-skip,.edp-exam{display:block;width:100%;max-width:430px;margin:10px auto;padding:14px;min-height:52px;border-radius:16px;font:800 1rem inherit;cursor:pointer}
+.edp-skip{background:#fff;border:2px solid #0f766e;color:#0f766e}
+.edp-exam{background:linear-gradient(90deg,#047857,#0f766e);border:0;color:#fff}
+.edp-unit{border-radius:18px;padding:14px 16px;margin:22px 0 6px;color:#fff;box-shadow:0 6px 18px rgba(15,23,42,.15)}
+.edp-unit b{font-size:1.08rem;display:block}.edp-unit small{opacity:.92;line-height:1.7}
+.edp-unit .edp-ubar{height:8px;background:rgba(255,255,255,.35);border-radius:999px;margin-top:10px;overflow:hidden}
+.edp-unit .edp-ubar i{display:block;height:100%;background:#fff;border-radius:999px}
+.edp-path{position:relative;max-width:430px;margin:0 auto}
+.edp-row{position:relative;height:104px}
+.edp-node{position:absolute;top:50%;transform:translate(-50%,-50%);width:72px;height:72px;border-radius:50%!important;border:3px solid #99f6e4;background:#fff;color:#0f766e;cursor:pointer;box-shadow:0 6px 0 rgba(15,118,110,.25);z-index:2;display:flex;align-items:center;justify-content:center}
+.edp-node svg{width:32px;height:32px}
+.edp-node.done{background:linear-gradient(145deg,#047857,#14b8a6);color:#fff;border-color:#5eead4}
+.edp-node.current{background:linear-gradient(145deg,#f59e0b,#f97316);color:#fff;border-color:#fcd34d;box-shadow:0 6px 0 rgba(180,83,9,.35),0 0 0 8px rgba(245,158,11,.18);animation:edpPulse 1.8s ease-in-out infinite}
+.edp-node.locked{background:#e2e8f0;color:#94a3b8;border-color:#e2e8f0;box-shadow:0 6px 0 rgba(100,116,139,.25);cursor:not-allowed}
+@keyframes edpPulse{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.07)}}
+.edp-badge{position:absolute;inset-inline-end:-5px;bottom:-5px;min-width:26px;height:26px;border-radius:999px;background:#fff;color:#047857;display:flex;align-items:center;justify-content:center;font-size:.8rem;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,.2);padding:0 4px}
+.edp-start{position:absolute;top:-16px;inset-inline-start:50%;transform:translateX(50%);background:#fff;color:#b45309;border:2px solid #fcd34d;border-radius:999px;padding:2px 12px;font-weight:800;font-size:.85rem;white-space:nowrap;z-index:3}
+[dir="ltr"] .edp-start{transform:translateX(-50%)}
+.edp-label{position:absolute;top:50%;transform:translateY(-50%);max-width:36%;line-height:1.35;overflow-wrap:break-word}
+.edp-label b{display:block;font-size:.92rem}.edp-label small{color:#64748b;display:block}
+.edp-stars{color:#cbd5e1;letter-spacing:1px}.edp-stars .on{color:#f59e0b}
+.edp-act{max-width:640px;margin-inline:auto;padding:14px 14px 30px;box-sizing:border-box}
+.edp-card{background:var(--card,#fff);border:1px solid rgba(100,116,139,.18);border-radius:18px;padding:16px;margin:12px 0;line-height:1.9}
+.edp-vgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.edp-vcard{border:1px solid #ccfbf1;background:#f0fdfa;border-radius:14px;padding:12px;text-align:center;cursor:pointer;font:inherit;color:inherit;min-height:64px}
+.edp-vcard b{display:block;font-size:1.05rem}.edp-vcard small{color:#475569}
+.edp-flash{width:100%;min-height:150px;border-radius:18px;border:2px solid #99f6e4;background:linear-gradient(145deg,#ecfdf5,#fff);font:800 1.4rem inherit;cursor:pointer;color:#0f766e;padding:18px}
+.edp-flash small{display:block;font-size:1rem;color:#475569;margin-top:8px;font-weight:700}
+.edp-match{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.edp-mbtn{padding:14px 10px;min-height:56px;border-radius:14px;border:2px solid #cbd5e1;background:#fff;font:700 1rem inherit;cursor:pointer;color:inherit}
+.edp-mbtn.sel{border-color:#f59e0b;background:#fffbeb}
+.edp-mbtn.ok{border-color:#059669;background:#ecfdf5;color:#047857}
+.edp-mbtn.bad{border-color:#dc2626;background:#fef2f2}
+.edp-cont{display:block;width:100%;margin:16px 0 6px;padding:14px;min-height:52px;border:0;border-radius:16px;background:linear-gradient(90deg,#047857,#0f766e);color:#fff;font:800 1.05rem inherit;cursor:pointer}
+.edp-sum{text-align:center;padding:26px 16px}.edp-sum .big{font-size:2.6rem;font-weight:800}
+html[data-theme="dark"] .edp-page,body.dark .edp-page{color:#e2e8f0}
+html[data-theme="dark"] .edp-divider,body.dark .edp-divider{background:#0b2e2a}
+html[data-theme="dark"] .edp-divider p,body.dark .edp-divider p{color:#cbd5e1}
+html[data-theme="dark"] .edp-label small,body.dark .edp-label small{color:#94a3b8}
+html[data-theme="dark"] .edp-card,body.dark .edp-card{background:#1e293b}
+html[data-theme="dark"] .edp-vcard,body.dark .edp-vcard{background:#0b2e2a;color:#e2e8f0}
+html[data-theme="dark"] .edp-mbtn,body.dark .edp-mbtn{background:#1e293b;color:#e2e8f0}
+html[data-theme="dark"] .edp-skip,body.dark .edp-skip{background:#0f172a}
+@media(max-width:380px){.edp-node{width:64px;height:64px}.edp-label{max-width:32%}.edp-label b{font-size:.85rem}.edp-row{height:98px}}
+</style>
+<script id="english-diploma-path-a1a2">
+(function(){
+'use strict';
+if(window.__edPath)return;
+var LEVELS={A1:{sec:1,name:'Beginner',desc:'تبدأ من الصفر: الحروف والتحية والعائلة والأرقام والروتين اليومي.'},
+            A2:{sec:2,name:'Elementary',desc:'الماضي والمدينة والتسوق والخطط والسفر والقصص.'}};
+var COLORS=['#047857','#0e7490','#b45309','#7c3aed','#be185d','#0369a1','#15803d','#a16207'];
+var ICONS={
+ explain:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+ listen:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>',
+ chat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+ review:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>',
+ write:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>',
+ game:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+ challenge:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
+ lock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'};
+var TITLES={explain:'شرح الدرس',listen:'استماع',chat:'محادثة',review:'مراجعة',write:'كتابة',game:'لعبة',challenge:'التحدي'};
+function esc(s){return String(s==null?'':s).replace(/[&<>\"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function ready(){try{return typeof LESSONS!=='undefined'&&typeof S!=='undefined'&&window.__edRedesign&&typeof lessonExercises==='function'&&typeof renderEx==='function';}catch(e){return false;}}
+function hash(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h;}
+function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t;}return a;}
+function stars(r){return r>=.9?3:r>=.7?2:r>=.6?1:0;}
+function starsHtml(n){var h='<span class="edp-stars">';for(var i=1;i<=3;i++)h+='<span class="'+(i<=n?'on':'')+'">★</span>';return h+'</span>';}
+
+/* ---------- node generation: size varies by lesson, never a fixed template ---------- */
+function nodeTypes(L,exCount){
+  var n;
+  if(L.level==='A2')n=exCount>=24?7:6;          /* A2 lessons run heavier */
+  else n=exCount>=26?7:(exCount>=21?6:5);
+  var mid5=[['listen','chat','review'],['listen','write','game'],['listen','chat','write'],['listen','game','review']];
+  var mid6=[['listen','chat','review','write'],['listen','chat','game','write'],['listen','review','game','chat']];
+  var mid=n===7?['listen','chat','review','write','game']:(n===6?mid6[hash(L.id)%3]:mid5[hash(L.id)%4]);
+  return ['explain'].concat(mid,['challenge']);
+}
+function buildNodes(L){
+  var exs=[];
+  try{exs=lessonExercises(L).map(function(x){var c={};for(var k in x)c[k]=x[k];c._ord=null;c._bank=null;c._lid=L.id;return c;});}catch(e){}
+  var q={mc:[],listen:[],speak:[],write:[],order:[],ext:[],other:[]};
+  exs.forEach(function(x){
+    if(x.t==='mc')q.mc.push(x);
+    else if(x.t==='listen')q.listen.push(x);
+    else if(x.t==='speak'||x.t==='produce')q.speak.push(x);
+    else if(x.t==='type'||x.t==='dict'||x.t==='writing')q.write.push(x);
+    else if(x.t==='order')q.order.push(x);
+    else if(x.t==='extended')q.ext.push(x);
+    else q.other.push(x);
+  });
+  var types=nodeTypes(L,exs.length);
+  var take=function(arr,n){return arr.splice(0,n);};
+  var nodes=types.map(function(type,i){
+    return {id:L.id+'#'+type+'#'+i,lessonId:L.id,level:L.level,type:type,title:TITLES[type],steps:[]};
+  });
+  var byType={};nodes.forEach(function(nd){byType[nd.type]=nd;});
+  var addEx=function(nd,list){list.forEach(function(x){nd.steps.push({kind:'ex',ex:x});});};
+  /* explain: real explanation steps + vocab + one check */
+  var exNode=byType.explain;
+  exNode.steps.push({kind:'explain'});
+  exNode.steps.push({kind:'vocab',from:0,to:6});
+  addEx(exNode,take(q.mc,1));
+  if(byType.listen){
+    if(q.ext.length)addEx(byType.listen,take(q.ext,1));
+    addEx(byType.listen,take(q.listen,1));
+    byType.listen.steps.push({kind:'vocabListen',from:6,to:9});
+    addEx(byType.listen,take(q.mc,1));
+  }
+  if(byType.chat){addEx(byType.chat,take(q.speak,2));addEx(byType.chat,take(q.mc,1));}
+  if(byType.review){byType.review.steps.push({kind:'flash',from:0,to:6});addEx(byType.review,take(q.mc,2));}
+  if(byType.write){addEx(byType.write,take(q.write,2));addEx(byType.write,take(q.order,1));}
+  if(byType.game){byType.game.steps.push({kind:'match',from:6,to:11});addEx(byType.game,take(q.order,1));addEx(byType.game,take(q.mc,1));}
+  var ch=byType.challenge;
+  ch.steps.push({kind:'reviewQuick'});
+  ['mc','listen','speak','write','order','ext','other'].forEach(function(k){addEx(ch,q[k]);q[k]=[];});
+  /* a node must never be empty: borrow a vocab activity */
+  nodes.forEach(function(nd){
+    if(!nd.steps.length)nd.steps.push({kind:'vocabListen',from:0,to:3});
+  });
+  return nodes;
+}
+var cache={};
+function nodesOfLevel(lv){
+  if(cache[lv])return cache[lv];
+  var out=[];
+  LESSONS.filter(function(l){return l.level===lv;}).forEach(function(L){
+    buildNodes(L).forEach(function(nd){nd.lesson=L;out.push(nd);});
+  });
+  cache[lv]=out;return out;
+}
+function ensureState(){
+  S.path=S.path||{};S.path.nodes=S.path.nodes||{};
+  /* migration: a lesson completed under the old system completes all its nodes */
+  var changed=false;
+  ['A1','A2'].forEach(function(lv){
+    nodesOfLevel(lv).forEach(function(nd){
+      var done=Number(S.done&&S.done[nd.lessonId]);
+      if(done>=0.6&&!S.path.nodes[nd.id]){
+        S.path.nodes[nd.id]={score:done,stars:stars(done),migrated:true,at:Date.now()};
+        changed=true;
+      }
+    });
+  });
+  if(changed&&typeof save==='function')save();
+}
+function nodeDone(nd){var r=S.path&&S.path.nodes&&S.path.nodes[nd.id];return !!(r&&Number(r.score)>=0.6);}
+function nodeScore(nd){var r=S.path&&S.path.nodes&&S.path.nodes[nd.id];return r?Number(r.score)||0:0;}
+
+/* ---------- stratified skip test: listening + conversation + writing + everything ---------- */
+function stratifiedSkip(lv){
+  var lessons=LESSONS.filter(function(l){return l.level===lv;});
+  var all=[];
+  try{all=pool(lessons);}catch(e){}
+  var buckets={listen:[],speak:[],write:[],order:[],mc:[],other:[]};
+  all.forEach(function(x){
+    if(x.t==='listen')buckets.listen.push(x);
+    else if(x.t==='speak'||x.t==='produce')buckets.speak.push(x);
+    else if(x.t==='type'||x.t==='dict'||x.t==='writing')buckets.write.push(x);
+    else if(x.t==='order')buckets.order.push(x);
+    else if(x.t==='mc')buckets.mc.push(x);
+    else buckets.other.push(x);
+  });
+  var want={listen:6,speak:4,write:5,order:4,mc:11,other:0},qs=[],used={};
+  Object.keys(want).forEach(function(k){
+    shuffle(buckets[k]).slice(0,want[k]).forEach(function(x){x._ord=null;qs.push(x);used[qs.length]=1;});
+  });
+  if(qs.length<30){
+    shuffle(all).forEach(function(x){if(qs.length<30&&qs.indexOf(x)<0){x._ord=null;qs.push(x);}});
+  }
+  qs=shuffle(qs).slice(0,30);
+  R.exam={kind:'L',id:lv,skip:true,key:'L'+lv,title:'اختبار تخطي للمستوى '+lv,
+          qs:qs,i:0,ok:0,bad:{},thr:0.85,done:false,lessons:lessons};
+  R.view='exam';render();window.scrollTo(0,0);
+}
+
+/* ---------- path map ---------- */
+var origShowMap=null,origAutoNext=null,activity=null;
+function renderPath(lv){
+  ensureState();
+  var page=document.getElementById('page');if(!page)return;
+  document.body.classList.remove('edr-home');document.body.classList.add('edr-map');
+  document.body.setAttribute('data-tab','learn');document.body.setAttribute('data-view','own');
+  var nodes=nodesOfLevel(lv);
+  var doneN=nodes.filter(nodeDone).length;
+  var pct=nodes.length?Math.round(100*doneN/nodes.length):0;
+  var firstOpen=-1;
+  nodes.forEach(function(nd,i){if(firstOpen<0&&!nodeDone(nd))firstOpen=i;});
+  var meta=LEVELS[lv];
+  var html='<div class="edp-page" data-edp-map="'+lv+'" data-edr-map="'+lv+'">';
+  html+='<div class="edp-head"><button type="button" class="edp-back" id="edpBack" aria-label="رجوع">›</button>'+
+    '<div><h1>القسم '+meta.sec+' · '+lv+' '+meta.name+'</h1><small>التقدّم '+pct+'%</small></div></div>';
+  html+='<div class="edp-pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'"><i style="width:'+pct+'%"></i></div>';
+  if(lv==='A2'){
+    var a1Done=LESSONS.filter(function(l){return l.level==='A1';}).every(function(l){return Number(S.done[l.id])>=0.6;});
+    html+='<div class="edp-divider"><b>التالي: القسم 2 · A2</b><p>'+esc(meta.desc)+'</p>'+
+      (a1Done?'':'<button type="button" class="edp-skip" id="edpJump">القفز إلى هنا؟</button>')+'</div>';
+  }else{
+    html+='<div class="edp-divider"><b>القسم 1 · A1</b><p>'+esc(meta.desc)+'</p></div>';
+  }
+  var curr=(typeof CURR!=='undefined')?CURR.filter(function(c){return c.level===lv;})[0]:null;
+  var units=curr?curr.units:[];
+  var nodeIndex={};nodes.forEach(function(nd,i){nodeIndex[nd.id]=i;});
+  var xs=[50,68,50,32],row=0;
+  units.forEach(function(u,ui){
+    var uNodes=nodes.filter(function(nd){return nd.lesson.unit&&nd.lesson.unit.no===u.no;});
+    if(!uNodes.length)return;
+    var uDone=uNodes.filter(nodeDone).length;
+    var uPct=Math.round(100*uDone/uNodes.length);
+    html+='<div class="edp-unit" style="background:'+COLORS[ui%COLORS.length]+'"><b>'+esc(u.ar||u.en||'')+'</b>'+
+      (u.desc?'<small>'+esc(u.desc)+'</small>':'')+
+      '<div class="edp-ubar"><i style="width:'+uPct+'%"></i></div></div>';
+    html+='<div class="edp-path">';
+    uNodes.forEach(function(nd){
+      var gi=nodeIndex[nd.id];
+      var done=nodeDone(nd);
+      var unlocked=done||gi===firstOpen||(gi>0&&nodeDone(nodes[gi-1]))||
+        (gi===0&&typeof lessonOpen==='function'&&lessonOpen(nd.lesson));
+      var state=done?'done':(unlocked?(gi===firstOpen?'current':'open'):'locked');
+      var x=xs[row%4];row++;
+      var labelSide=x<50?'right':'left';
+      html+='<div class="edp-row">'+
+        '<button type="button" class="edp-node '+state+'" data-edp-node="'+esc(nd.id)+'" '+(state==='locked'?'disabled aria-disabled="true"':'')+
+        ' style="left:'+x+'%" aria-label="'+esc(nd.title+' · '+nd.lesson.ar+(state==='locked'?' · مقفل':''))+'">'+
+        (state==='current'?'<span class="edp-start">ابدأ</span>':'')+
+        (state==='locked'?ICONS.lock:ICONS[nd.type])+
+        (done?'<span class="edp-badge">✓</span>':'')+'</button>'+
+        '<div class="edp-label" style="'+(labelSide==='right'?('left:calc('+x+'% + 52px)'):('right:calc('+(100-x)+'% + 52px)'))+'">'+
+        '<b>'+esc(nd.title)+'</b><small>'+esc(nd.lesson.ar)+'</small>'+
+        (done?starsHtml(stars(nodeScore(nd))):'')+'</div></div>';
+    });
+    html+='</div>';
+  });
+  html+='<button type="button" class="edp-skip" id="edpSkip">اختبار تخطي '+lv+' — شامل: استماع ومحادثة وكتابة وكل شيء</button>';
+  html+='<button type="button" class="edp-exam" id="edpExam">الاختبار الشامل للمستوى '+lv+'</button>';
+  html+='<p class="note" style="text-align:center;margin:8px 16px 20px">كل عقدة نشاط قصير مغلق: شرح أولاً ثم طرق مختلفة لتعلّم الفكرة نفسها، وآخر عقدة في كل درس هي التحدي المدموج. اجتياز اختبار التخطي يفتح القسم التالي.</p>';
+  html+='</div>';
+  page.innerHTML=html;
+  document.getElementById('edpBack').onclick=function(){
+    document.body.classList.remove('edr-map');
+    try{window.__edRedesign.renderHome();}catch(e){}
+    window.scrollTo(0,0);
+  };
+  var jump=document.getElementById('edpJump');
+  if(jump)jump.onclick=function(){stratifiedSkip('A1');};
+  document.getElementById('edpSkip').onclick=function(){stratifiedSkip(lv);};
+  document.getElementById('edpExam').onclick=function(){
+    try{startExam('L',lv,false);}catch(e){}
+  };
+  page.querySelectorAll('[data-edp-node]').forEach(function(b){
+    b.onclick=function(){
+      var nd=nodes.filter(function(x){return x.id===b.getAttribute('data-edp-node');})[0];
+      if(nd)openNode(nd,lv);
+    };
+  });
+  window.scrollTo(0,0);
+  try{if(window.__edRedesign&&window.__edRedesign.applyNav)window.__edRedesign.applyNav();}catch(e){}
+}
+
+/* ---------- node activity ---------- */
+function vocabSlice(L,from,to){
+  var v=L.vocab||[];var out=v.slice(from,to);
+  if(out.length<3)out=v.slice(0,Math.min(6,v.length));
+  return out;
+}
+function openNode(nd,lv){
+  ensureState();
+  activity={node:nd,lv:lv,i:0,ok:0,graded:0,answered:false};
+  try{S.last=nd.lessonId;save();}catch(e){}
+  origAutoNext=window.__edAutoNext;
+  window.__edAutoNext=function(){advance();return true;};
+  renderStep();
+}
+function closeActivity(){
+  if(origAutoNext)window.__edAutoNext=origAutoNext;
+  activity=null;
+}
+function advance(){
+  if(!activity)return;
+  activity.i++;activity.answered=false;
+  if(activity.i>=activity.node.steps.length)finishNode();
+  else renderStep();
+  window.scrollTo(0,0);
+}
+function contBtn(host,label){
+  var b=document.createElement('button');
+  b.type='button';b.className='edp-cont';b.textContent=label||'متابعة';
+  b.onclick=function(){if(b.disabled)return;b.disabled=true;advance();};
+  host.appendChild(b);return b;
+}
+function renderStep(){
+  var page=document.getElementById('page');if(!page||!activity)return;
+  var nd=activity.node,L=nd.lesson,step=nd.steps[activity.i];
+  var pct=Math.round(100*activity.i/nd.steps.length);
+  page.innerHTML='<div class="edp-act" data-edp-activity="'+esc(nd.id)+'" data-edr-map="'+activity.lv+'">'+
+    '<div class="edp-head"><button type="button" class="edp-back" id="edpActBack" aria-label="رجوع للمسار">›</button>'+
+    '<div><h1>'+esc(nd.title)+'</h1><small>'+esc(L.level+' · '+L.ar)+'</small></div></div>'+
+    '<div class="edp-pbar"><i style="width:'+pct+'%"></i></div>'+
+    '<div id="edpStep"></div></div>';
+  document.getElementById('edpActBack').onclick=function(){
+    var lv=activity.lv;closeActivity();renderPath(lv);
+  };
+  var host=document.getElementById('edpStep');
+  if(step.kind==='explain')stepExplain(host,L);
+  else if(step.kind==='vocab')stepVocab(host,L,step);
+  else if(step.kind==='vocabListen')stepVocabListen(host,L,step);
+  else if(step.kind==='flash')stepFlash(host,L,step);
+  else if(step.kind==='match')stepMatch(host,L,step);
+  else if(step.kind==='reviewQuick')stepReviewQuick(host,L);
+  else if(step.kind==='ex')stepEx(host,step.ex);
+  else contBtn(host);
+}
+function stepExplain(host,L){
+  var html='<div class="edp-card"><h2>'+esc(L.ar)+'</h2><div dir="ltr" style="text-align:left;opacity:.75">'+esc(L.en||'')+'</div>';
+  if(L.steps&&L.steps.length){
+    L.steps.slice(0,4).forEach(function(st){
+      html+='<h3>'+esc(st.h||'')+'</h3><div>'+(st.b||'')+'</div>';
+    });
+  }else if(L.tip){html+='<div>'+L.tip+'</div>';}
+  html+='<p><b>تذكّر:</b> الفكرة الواحدة تتعلّمها هنا بعدة طرق — اسمعها، تحدّث بها، اكتبها، ثم واجهها في التحدي.</p></div>';
+  host.innerHTML=html;
+  host.querySelectorAll('b,strong').forEach(function(el){
+    var t=el.textContent.trim();
+    if(/^[A-Za-z][A-Za-z ,.'-]{1,60}$/.test(t)){
+      el.style.cursor='pointer';el.title='استمع';
+      el.onclick=function(){try{speak(t);}catch(e){}};
+    }
+  });
+  contBtn(host,'فهمت — متابعة');
+}
+function stepVocab(host,L,step){
+  var v=vocabSlice(L,step.from,step.to);
+  host.innerHTML='<div class="edp-card"><h3>كلمات الدرس — اضغط لتسمع</h3><div class="edp-vgrid">'+
+    v.map(function(w,i){return '<button type="button" class="edp-vcard" data-v="'+i+'"><b dir="ltr">'+esc(w.en)+'</b><small>'+esc(w.ar)+'</small>'+(w.ex?'<small dir="ltr" style="display:block">'+esc(w.ex)+'</small>':'')+'</button>';}).join('')+
+    '</div></div>';
+  host.querySelectorAll('[data-v]').forEach(function(b){
+    b.onclick=function(){try{speak(v[+b.getAttribute('data-v')].en);}catch(e){}};
+  });
+  contBtn(host);
+}
+function stepVocabListen(host,L,step){
+  var v=vocabSlice(L,step.from,step.to);
+  var idx=0;
+  function draw(){
+    if(idx>=v.length){advance();return;}
+    var w=v[idx];
+    var others=shuffle((L.vocab||[]).filter(function(x){return x.ar!==w.ar;})).slice(0,2);
+    var opts=shuffle([w].concat(others));
+    host.innerHTML='<div class="edp-card"><h3>استمع واختر المعنى</h3>'+
+      '<button type="button" class="edp-flash" id="edpHear">استمع<small>اضغط لسماع الكلمة بصوت الدرس</small></button>'+
+      '<div style="display:grid;gap:10px;margin-top:12px">'+
+      opts.map(function(o,i){return '<button type="button" class="edp-mbtn" data-o="'+i+'">'+esc(o.ar)+'</button>';}).join('')+
+      '</div><p id="edpFb"></p></div>';
+    document.getElementById('edpHear').onclick=function(){try{speak(w.en);}catch(e){}};
+    try{speak(w.en);}catch(e){}
+    var done=false;
+    host.querySelectorAll('[data-o]').forEach(function(b){
+      b.onclick=function(){
+        if(done)return;done=true;
+        var ok=opts[+b.getAttribute('data-o')].ar===w.ar;
+        activity.graded++;if(ok)activity.ok++;
+        b.classList.add(ok?'ok':'bad');
+        document.getElementById('edpFb').textContent=ok?'أحسنت!':'المعنى الصحيح: '+w.ar;
+        var c=contBtn(host);c.onclick=function(){idx++;draw();window.scrollTo(0,0);};
+      };
+    });
+  }
+  draw();
+}
+function stepFlash(host,L,step){
+  var v=vocabSlice(L,step.from,step.to),idx=0,flipped=false;
+  function draw(){
+    if(idx>=v.length){advance();return;}
+    var w=v[idx];
+    host.innerHTML='<div class="edp-card"><h3>بطاقات مراجعة — اضغط البطاقة لقلبها</h3>'+
+      '<button type="button" class="edp-flash" id="edpCard">'+(flipped?esc(w.ar):'<span dir="ltr">'+esc(w.en)+'</span>')+
+      '<small>'+(flipped?(w.ex?esc(w.ex):''):'اضغط لترى المعنى وتسمع النطق')+'</small></button></div>';
+    document.getElementById('edpCard').onclick=function(){
+      if(!flipped){flipped=true;try{speak(w.en);}catch(e){}draw();}
+    };
+    if(flipped){
+      var c=contBtn(host,'التالي');
+      c.onclick=function(){idx++;flipped=false;draw();window.scrollTo(0,0);};
+    }
+  }
+  draw();
+}
+function stepMatch(host,L,step){
+  var v=vocabSlice(L,step.from,step.to).slice(0,5);
+  var left=shuffle(v),right=shuffle(v),sel=null,matched=0,wrong=0;
+  host.innerHTML='<div class="edp-card"><h3>لعبة المطابقة — صِل الكلمة بمعناها</h3><div class="edp-match">'+
+    '<div style="display:grid;gap:10px">'+left.map(function(w,i){return '<button type="button" class="edp-mbtn" dir="ltr" data-l="'+i+'">'+esc(w.en)+'</button>';}).join('')+'</div>'+
+    '<div style="display:grid;gap:10px">'+right.map(function(w,i){return '<button type="button" class="edp-mbtn" data-r="'+i+'">'+esc(w.ar)+'</button>';}).join('')+'</div>'+
+    '</div><p id="edpFb"></p></div>';
+  host.querySelectorAll('[data-l]').forEach(function(b){
+    b.onclick=function(){
+      if(b.classList.contains('ok'))return;
+      host.querySelectorAll('[data-l]').forEach(function(x){x.classList.remove('sel');});
+      b.classList.add('sel');sel=left[+b.getAttribute('data-l')];
+      try{speak(sel.en);}catch(e){}
+    };
+  });
+  host.querySelectorAll('[data-r]').forEach(function(b){
+    b.onclick=function(){
+      if(!sel||b.classList.contains('ok'))return;
+      var w=right[+b.getAttribute('data-r')];
+      if(w.ar===sel.ar){
+        b.classList.add('ok');
+        host.querySelectorAll('[data-l]').forEach(function(x){
+          if(left[+x.getAttribute('data-l')].en===sel.en){x.classList.add('ok');x.classList.remove('sel');}
+        });
+        matched++;sel=null;
+        if(matched>=v.length){
+          activity.graded++;if(wrong===0)activity.ok++;
+          document.getElementById('edpFb').textContent=wrong===0?'مطابقة كاملة دون خطأ!':'أكملت المطابقة. راجع الكلمات التي أخطأت فيها.';
+          contBtn(host);
+        }
+      }else{
+        wrong++;b.classList.add('bad');
+        setTimeout(function(){b.classList.remove('bad');},700);
+      }
+    };
+  });
+}
+function stepReviewQuick(host,L){
+  var v=vocabSlice(L,0,6);
+  host.innerHTML='<div class="edp-card"><h3>مراجعة سريعة قبل التحدي</h3><div class="edp-vgrid">'+
+    v.map(function(w,i){return '<button type="button" class="edp-vcard" data-v="'+i+'"><b dir="ltr">'+esc(w.en)+'</b><small>'+esc(w.ar)+'</small></button>';}).join('')+
+    '</div><p>التحدي يخلط كل ما مررت به في هذا الدرس: استماع ومحادثة وكتابة وقواعد.</p></div>';
+  host.querySelectorAll('[data-v]').forEach(function(b){
+    b.onclick=function(){try{speak(v[+b.getAttribute('data-v')].en);}catch(e){}};
+  });
+  contBtn(host,'ابدأ التحدي');
+}
+function stepEx(host,ex){
+  var fired=false;
+  try{
+    renderEx(ex,host,null,function(res){
+      if(fired)return;fired=true;
+      if(res&&!res.skipped&&!res.skippedTask){
+        activity.graded++;if(res.ok)activity.ok++;
+      }else if(res&&(res.skipped||res.skippedTask)){
+        /* speaking/writing/extended skip: completable, not graded, no energy loss */
+      }
+      try{if(typeof noteAns==='function'&&res&&!res.skipped)noteAns(ex,res.ok,activity.node.lessonId);}catch(e){}
+      /* if the shared continue layer did not add its button, add ours */
+      setTimeout(function(){
+        if(activity&&!host.querySelector('[data-ed-continue]')&&!host.querySelector('.edp-cont')){
+          contBtn(host);
+        }
+      },350);
+    });
+  }catch(e){
+    host.innerHTML='<div class="edp-card">تعذّر عرض هذا النشاط.</div>';
+    contBtn(host);
+  }
+}
+function finishNode(){
+  var nd=activity.node,lv=activity.lv;
+  var score=activity.graded?activity.ok/activity.graded:1;
+  /* explanation node is learning, not a gate: completing it passes */
+  if(nd.type==='explain')score=Math.max(score,0.6);
+  var pass=score>=0.6;
+  var prev=S.path.nodes[nd.id];
+  var firstPass=pass&&!(prev&&Number(prev.score)>=0.6);
+  if(pass){
+    S.path.nodes[nd.id]={score:Math.max(score,prev?Number(prev.score)||0:0),
+      stars:stars(Math.max(score,prev?Number(prev.score)||0:0)),at:Date.now()};
+    if(firstPass&&typeof addXP==='function')addXP(nd.type==='challenge'?10:5);
+    /* completing every node of a lesson completes the lesson itself */
+    var lessonNodes=nodesOfLevel(lv).filter(function(x){return x.lessonId===nd.lessonId;});
+    if(lessonNodes.every(nodeDone)){
+      var avg=lessonNodes.reduce(function(a,x){return a+nodeScore(x);},0)/lessonNodes.length;
+      var prevDone=Number(S.done[nd.lessonId])||0;
+      if(avg>=0.6&&prevDone<0.6){
+        S.done[nd.lessonId]=avg;
+        try{today().lessons++;}catch(e){}
+        if(typeof addXP==='function')addXP(10+stars(avg)*5);
+      }else if(avg>prevDone){S.done[nd.lessonId]=avg;}
+    }
+  }
+  if(typeof save==='function')save();
+  var page=document.getElementById('page');
+  page.innerHTML='<div class="edp-act" data-edr-map="'+lv+'"><div class="edp-card edp-sum" data-edp-result="'+(pass?'pass':'fail')+'">'+
+    '<h2>'+(pass?'أحسنت! أكملت العقدة':'قريب! حاول مرة أخرى')+'</h2>'+
+    '<div class="big">'+Math.round(score*100)+'%</div>'+starsHtml(stars(score))+
+    '<p>'+(pass?'فُتحت العقدة التالية في المسار.':'يلزم 60% على الأقل لفتح العقدة التالية. راجع الشرح وحاول مجدداً.')+'</p>'+
+    '<button type="button" class="edp-cont" id="edpToPath">رجوع للمسار</button>'+
+    (pass?'':'<button type="button" class="edp-skip" id="edpRetry">إعادة العقدة</button>')+
+    '</div></div>';
+  document.getElementById('edpToPath').onclick=function(){closeActivity();renderPath(lv);};
+  var rt=document.getElementById('edpRetry');
+  if(rt)rt.onclick=function(){openNode(nd,lv);};
+  window.scrollTo(0,0);
+}
+
+/* ---------- install ---------- */
+function install(){
+  if(!ready())return false;
+  ensureState();
+  origShowMap=window.__edRedesign.showMap;
+  window.__edRedesign.showMap=function(lv){
+    if(LEVELS[lv]){try{origShowMap.call(window.__edRedesign,lv);}catch(e){}renderPath(lv);return;}
+    return origShowMap.apply(this,arguments);
+  };
+  /* the redesign layer also calls its own internal showMap (level tap,
+     lesson back); watch for its A1/A2 map and swap in the path */
+  var swapping=false;
+  function swapIfNeeded(){
+    if(swapping||activity)return;
+    var m=document.querySelector('[data-edr-map="A1"],[data-edr-map="A2"]');
+    if(m&&!document.querySelector('[data-edp-map]')){
+      swapping=true;
+      try{renderPath(m.getAttribute('data-edr-map'));}catch(e){}
+      swapping=false;
+    }
+  }
+  try{
+    new MutationObserver(function(){swapIfNeeded();})
+      .observe(document.getElementById('page')||document.body,{childList:true,subtree:false});
+  }catch(e){}
+  setInterval(swapIfNeeded,700);
+  window.__edPath={
+    renderPath:renderPath,
+    nodesOfLevel:function(lv){return nodesOfLevel(lv).map(function(nd){
+      return {id:nd.id,lessonId:nd.lessonId,type:nd.type,steps:nd.steps.length,done:nodeDone(nd)};
+    });},
+    counts:function(){
+      var o={};
+      ['A1','A2'].forEach(function(lv){
+        var ns=nodesOfLevel(lv),by={};
+        ns.forEach(function(nd){by[nd.type]=(by[nd.type]||0)+1;});
+        o[lv]={nodes:ns.length,byType:by,
+          perLesson:LESSONS.filter(function(l){return l.level===lv;}).map(function(L){
+            return ns.filter(function(nd){return nd.lessonId===L.id;}).length;
+          })};
+      });
+      return o;
+    },
+    stratifiedSkip:stratifiedSkip
+  };
+  return true;
+}
+if(!install()){
+  var tries=0;
+  var iv=setInterval(function(){if(install()||++tries>60)clearInterval(iv);},250);
+}
+})();
+</script>
+`;
+  const pathPattern = /<style id="english-diploma-path-a1a2-css">[\s\S]*?<script id="english-diploma-path-a1a2">[\s\S]*?<\/script>/;
+  if (pathPattern.test(html)) html = html.replace(pathPattern, edPath);
+  else {
+    const at = html.lastIndexOf('</body>');
+    if (at < 0) throw new Error('PATH-A1A2: </body> not found');
+    html = html.slice(0, at) + edPath + '\n' + html.slice(at);
+  }
+  console.log('PATH-A1A2: winding node path A1/A2, variable nodes, explain first, challenge last, progress migration, stratified skip test.');
+  try{
+    var swP=fs.readFileSync('www/sw.js','utf8');
+    fs.writeFileSync('www/sw.js',swP.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v25'),'utf8');
+  }catch(e){console.warn('PATH-A1A2 sw bump: '+(e&&e.message));}
+}
+
+
 fs.writeFileSync(file, html, 'utf8');
 
 console.log('Applied natural-voice-only audio, first-tap microphone permission flow, icon links, and Google auth return.');
