@@ -15113,7 +15113,9 @@ window.__edSmartNotif={plan:plan,sync:sync,openRoute:openRoute,maybePrompt:maybe
 .edp-mbtn{padding:14px 10px;min-height:56px;border-radius:14px;border:2px solid #cbd5e1;background:#fff;font:700 1rem inherit;cursor:pointer;color:inherit}
 .edp-mbtn.sel{border-color:#f59e0b;background:#fffbeb}
 .edp-mbtn.ok{border-color:#059669;background:#ecfdf5;color:#047857}
-.edp-mbtn.bad{border-color:#dc2626;background:#fef2f2}
+.edp-mbtn.bad{border-color:#dc2626;background:#fef2f2;color:#b91c1c}
+.edp-mbtn.reveal{border-color:#059669;background:#ecfdf5;color:#047857;box-shadow:0 0 0 3px rgba(5,150,105,.25)}
+.edp-mbtn:disabled{opacity:1;cursor:default}
 .edp-cont{display:block;width:100%;margin:16px 0 6px;padding:14px;min-height:52px;border:0;border-radius:16px;background:linear-gradient(90deg,#047857,#0f766e);color:#fff;font:800 1.05rem inherit;cursor:pointer}
 .edp-sum{text-align:center;padding:26px 16px}.edp-sum .big{font-size:2.6rem;font-weight:800}
 html[data-theme="dark"] .edp-page,body.dark .edp-page{color:#e2e8f0}
@@ -15443,7 +15445,12 @@ function stepVocabListen(host,L,step){
         if(done)return;done=true;
         var ok=opts[+b.getAttribute('data-o')].ar===w.ar;
         activity.graded++;if(ok)activity.ok++;
-        b.classList.add(ok?'ok':'bad');
+        /* feedback: chosen red when wrong, correct always green */
+        host.querySelectorAll('[data-o]').forEach(function(x){
+          x.disabled=true;
+          if(opts[+x.getAttribute('data-o')].ar===w.ar)x.classList.add('ok');
+          else if(x===b)x.classList.add('bad');
+        });
         document.getElementById('edpFb').textContent=ok?'أحسنت!':'المعنى الصحيح: '+w.ar;
         var c=contBtn(host);c.onclick=function(){idx++;draw();window.scrollTo(0,0);};
       };
@@ -15501,7 +15508,14 @@ function stepMatch(host,L,step){
         }
       }else{
         wrong++;b.classList.add('bad');
-        setTimeout(function(){b.classList.remove('bad');},700);
+        /* show the correct match in green alongside the red choice */
+        var corr=null;
+        host.querySelectorAll('[data-r]').forEach(function(x){
+          if(right[+x.getAttribute('data-r')].ar===sel.ar)corr=x;
+        });
+        if(corr)corr.classList.add('reveal');
+        document.getElementById('edpFb').textContent='ليست هذه. المعنى الصحيح ملوّن بالأخضر.';
+        setTimeout(function(){b.classList.remove('bad');if(corr)corr.classList.remove('reveal');},1200);
       }
     };
   });
@@ -15527,6 +15541,18 @@ function stepEx(host,ex){
         /* speaking/writing/extended skip: completable, not graded, no energy loss */
       }
       try{if(typeof noteAns==='function'&&res&&!res.skipped)noteAns(ex,res.ok,activity.node.lessonId);}catch(e){}
+      /* safety net for every shared question type in a node (listen/chat/
+         write/challenge): chosen red when wrong, correct always green.
+         Deferred because renderMC locks after invoking this callback. */
+      setTimeout(function(){
+        if(ex&&ex.o&&ex.a!=null){
+          host.querySelectorAll('.opt[data-i]').forEach(function(x){
+            var i=+x.getAttribute('data-i');
+            if(i===ex.a){x.classList.remove('wrong');x.classList.add('right');}
+            else if(res&&res.pick!=null&&i===res.pick&&!res.ok){x.classList.remove('right');x.classList.add('wrong');}
+          });
+        }
+      },0);
       /* if the shared continue layer did not add its button, add ours */
       setTimeout(function(){
         if(activity&&!host.querySelector('[data-ed-continue]')&&!host.querySelector('.edp-cont')){
