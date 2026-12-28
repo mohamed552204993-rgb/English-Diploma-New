@@ -27308,6 +27308,65 @@ function nodeTypes(L,exCount){
   var mid=n===7?['listen','chat','review','write','game']:(n===6?mid6[hash(L.id)%3]:mid5[hash(L.id)%4]);
   return ['explain'].concat(mid,['challenge']);
 }
+/* synthetic depth: extra questions generated from the lesson's own
+   vocabulary (Mohammed allowed added content 2026-12-28); same shapes
+   as lessonExercises so renderEx/energy/error-notebook work unchanged,
+   stored voices via speak() for the same curriculum words. */
+function synthPool(L){
+  var v=(L.vocab||[]).filter(function(w){return w&&w.en&&w.ar;});
+  return v;
+}
+function distractors(v,w,field,n,seed){
+  var out=[],seen={};seen[w[field]]=1;
+  for(var i=0;i<v.length&&out.length<n;i++){
+    var c=v[(seed+i*7)%v.length];
+    if(c&&!seen[c[field]]){seen[c[field]]=1;out.push(c[field]);}
+  }
+  return out;
+}
+function synthMc(L,idx,kind){
+  var v=synthPool(L);if(v.length<4)return null;
+  var w=v[idx%v.length],seed=hash(L.id)+idx*13;
+  if(kind==='gap'&&w.ex){
+    var re=new RegExp('\\b'+w.en.replace(/[.*+?^()|[\]\\]/g,'\\$&')+'\\b','i');
+    if(re.test(w.ex)){
+      var o=[w.en].concat(distractors(v,w,'en',3,seed));
+      return {t:'mc',q:'أكمل الجملة: <span class="en" dir="ltr">'+esc(w.ex.replace(re,'___'))+'</span>',
+        o:o,a:0,say:w.ex,why:esc(w.en)+' = '+esc(w.ar),_lid:L.id,_synth:1};
+    }
+    kind='meaning';
+  }
+  if(kind==='reverse'){
+    var o2=[w.en].concat(distractors(v,w,'en',3,seed));
+    return {t:'mc',q:'ما الكلمة الإنجليزية لـ «'+esc(w.ar)+'»؟',o:o2,a:0,say:w.en,
+      why:esc(w.en)+' = '+esc(w.ar),_lid:L.id,_synth:1};
+  }
+  var o3=[w.ar].concat(distractors(v,w,'ar',3,seed));
+  return {t:'mc',q:'ما معنى <span class="en">'+esc(w.en)+'</span>؟',o:o3,a:0,say:w.en,
+    why:w.ex?'<span class="en" dir="ltr">'+esc(w.ex)+'</span>':esc(w.en)+' = '+esc(w.ar),
+    _lid:L.id,_synth:1};
+}
+function synthListen(L,idx){
+  var v=synthPool(L);if(v.length<4)return null;
+  var w=v[idx%v.length];
+  return {t:'listen',say:w.en,o:[w.en].concat(distractors(v,w,'en',3,hash(L.id)+idx*11)),
+    a:0,why:esc(w.en)+' = '+esc(w.ar),_lid:L.id,_synth:1};
+}
+function synthType(L,idx){
+  var v=synthPool(L).filter(function(w){return /^[A-Za-z][A-Za-z '-]*$/.test(w.en);});
+  if(!v.length)return null;
+  var w=v[idx%v.length];
+  return {t:'type',q:'اكتب بالإنجليزية: <b>'+esc(w.ar)+'</b>',s:w.en,
+    why:w.ex?'<span class="en" dir="ltr">'+esc(w.ex)+'</span>':esc(w.en)+' = '+esc(w.ar),
+    _lid:L.id,_synth:1};
+}
+function synthSpeak(L,idx){
+  var v=synthPool(L).filter(function(w){return w.ex&&w.ex.length>8;});
+  if(!v.length)return null;
+  var w=v[idx%v.length];
+  return {t:'speak',s:w.ex,why:esc(w.en)+' = '+esc(w.ar),_lid:L.id,_synth:1};
+}
+function addSynth(nd,list){list.forEach(function(x){if(x)nd.steps.push({kind:'ex',ex:x});});}
 function buildNodes(L){
   var exs=[];
   try{exs=lessonExercises(L).map(function(x){var c={};for(var k in x)c[k]=x[k];c._ord=null;c._bank=null;c._lid=L.id;return c;});}catch(e){}
@@ -27328,24 +27387,57 @@ function buildNodes(L){
   });
   var byType={};nodes.forEach(function(nd){byType[nd.type]=nd;});
   var addEx=function(nd,list){list.forEach(function(x){nd.steps.push({kind:'ex',ex:x});});};
-  /* explain: real explanation steps + vocab + one check */
+  /* deep nodes (Mohammed 2026-12-29: a node must take ~3-5 minutes,
+     not half a minute): same node count/distribution, far more inside
+     each node — full explanation, examples, more vocab, and extra
+     questions generated from the lesson's own vocabulary. */
   var exNode=byType.explain;
   exNode.steps.push({kind:'explain'});
-  exNode.steps.push({kind:'vocab',from:0,to:6});
+  exNode.steps.push({kind:'examples'});
+  exNode.steps.push({kind:'vocab',from:0,to:9});
   addEx(exNode,take(q.mc,1));
+  addSynth(exNode,[synthMc(L,3,'meaning'),synthMc(L,7,'gap')]);
   if(byType.listen){
     if(q.ext.length)addEx(byType.listen,take(q.ext,1));
-    addEx(byType.listen,take(q.listen,1));
-    byType.listen.steps.push({kind:'vocabListen',from:6,to:9});
+    addEx(byType.listen,take(q.listen,2));
+    addSynth(byType.listen,[synthListen(L,9),synthListen(L,13)]);
+    byType.listen.steps.push({kind:'vocabListen',from:6,to:12});
     addEx(byType.listen,take(q.mc,1));
+    addSynth(byType.listen,[synthMc(L,11,'reverse')]);
   }
-  if(byType.chat){addEx(byType.chat,take(q.speak,2));addEx(byType.chat,take(q.mc,1));}
-  if(byType.review){byType.review.steps.push({kind:'flash',from:0,to:6});addEx(byType.review,take(q.mc,2));}
-  if(byType.write){addEx(byType.write,take(q.write,2));addEx(byType.write,take(q.order,1));}
-  if(byType.game){byType.game.steps.push({kind:'match',from:6,to:11});addEx(byType.game,take(q.order,1));addEx(byType.game,take(q.mc,1));}
+  if(byType.chat){
+    addEx(byType.chat,take(q.speak,2));
+    addSynth(byType.chat,[synthSpeak(L,4),synthSpeak(L,10)]);
+    addEx(byType.chat,take(q.mc,1));
+    addSynth(byType.chat,[synthMc(L,15,'gap')]);
+  }
+  if(byType.review){
+    byType.review.steps.push({kind:'flash',from:0,to:10});
+    addEx(byType.review,take(q.mc,2));
+    addSynth(byType.review,[synthMc(L,5,'reverse'),synthMc(L,17,'meaning'),synthListen(L,19)]);
+  }
+  if(byType.write){
+    addEx(byType.write,take(q.write,2));
+    addEx(byType.write,take(q.order,2));
+    addSynth(byType.write,[synthType(L,2),synthType(L,8),synthType(L,14)]);
+  }
+  if(byType.game){
+    byType.game.steps.push({kind:'match',from:0,to:5});
+    byType.game.steps.push({kind:'match',from:5,to:10});
+    addEx(byType.game,take(q.order,1));
+    addEx(byType.game,take(q.mc,1));
+    addSynth(byType.game,[synthMc(L,21,'meaning'),synthListen(L,23)]);
+  }
   var ch=byType.challenge;
   ch.steps.push({kind:'reviewQuick'});
   ['mc','listen','speak','write','order','ext','other'].forEach(function(k){addEx(ch,q[k]);q[k]=[];});
+  /* challenge mixes everything: top it up with generated questions
+     until it is a real final test, never a short one */
+  var synthKinds=['meaning','gap','reverse'];
+  for(var ci=0;ch.steps.length<15&&ci<12;ci++){
+    var sx=ci%4===3?synthListen(L,25+ci*2):synthMc(L,25+ci*2,synthKinds[ci%3]);
+    if(sx)ch.steps.push({kind:'ex',ex:sx});
+  }
   /* a node must never be empty: borrow a vocab activity */
   nodes.forEach(function(nd){
     if(!nd.steps.length)nd.steps.push({kind:'vocabListen',from:0,to:3});
@@ -27533,6 +27625,7 @@ function renderStep(){
   };
   var host=document.getElementById('edpStep');
   if(step.kind==='explain')stepExplain(host,L);
+  else if(step.kind==='examples')stepExamples(host,L);
   else if(step.kind==='vocab')stepVocab(host,L,step);
   else if(step.kind==='vocabListen')stepVocabListen(host,L,step);
   else if(step.kind==='flash')stepFlash(host,L,step);
@@ -27544,7 +27637,7 @@ function renderStep(){
 function stepExplain(host,L){
   var html='<div class="edp-card"><h2>'+esc(L.ar)+'</h2><div dir="ltr" style="text-align:left;opacity:.75">'+esc(L.en||'')+'</div>';
   if(L.steps&&L.steps.length){
-    L.steps.slice(0,4).forEach(function(st){
+    L.steps.forEach(function(st){
       html+='<h3>'+esc(st.h||'')+'</h3><div>'+(st.b||'')+'</div>';
     });
   }else if(L.tip){html+='<div>'+L.tip+'</div>';}
@@ -27558,6 +27651,21 @@ function stepExplain(host,L){
     }
   });
   contBtn(host,'فهمت — متابعة');
+}
+function stepExamples(host,L){
+  var v=(L.vocab||[]).filter(function(w){return w.ex;}).slice(0,6);
+  if(!v.length){stepVocab(host,L,{from:0,to:6});return;}
+  host.innerHTML='<div class="edp-card"><h3>أمثلة من الدرس — اضغط الجملة لتسمعها</h3>'+
+    v.map(function(w,i){
+      return '<button type="button" class="edp-vcard" data-x="'+i+'" style="display:block;width:100%;margin:8px 0;text-align:right">'+
+       '<b dir="ltr" style="text-align:left">'+esc(w.ex)+'</b>'+
+       '<small>'+esc(w.en)+' = '+esc(w.ar)+'</small></button>';
+    }).join('')+
+    '<p>لاحظ كيف تُستخدم كلمات الدرس داخل جمل حقيقية، وردّد كل جملة بصوتك بعد سماعها.</p></div>';
+  host.querySelectorAll('[data-x]').forEach(function(b){
+    b.onclick=function(){try{speak(v[+b.getAttribute('data-x')].ex);}catch(e){}};
+  });
+  contBtn(host);
 }
 function stepVocab(host,L,step){
   var v=vocabSlice(L,step.from,step.to);
@@ -27666,7 +27774,7 @@ function stepMatch(host,L,step){
   });
 }
 function stepReviewQuick(host,L){
-  var v=vocabSlice(L,0,6);
+  var v=vocabSlice(L,0,9);
   host.innerHTML='<div class="edp-card"><h3>مراجعة سريعة قبل التحدي</h3><div class="edp-vgrid">'+
     v.map(function(w,i){return '<button type="button" class="edp-vcard" data-v="'+i+'"><b dir="ltr">'+esc(w.en)+'</b><small>'+esc(w.ar)+'</small></button>';}).join('')+
     '</div><p>التحدي يخلط كل ما مررت به في هذا الدرس: استماع ومحادثة وكتابة وقواعد.</p></div>';
@@ -27778,7 +27886,7 @@ function install(){
   window.__edPath={
     renderPath:renderPath,
     nodesOfLevel:function(lv){return nodesOfLevel(lv).map(function(nd){
-      return {id:nd.id,lessonId:nd.lessonId,type:nd.type,steps:nd.steps.length,done:nodeDone(nd)};
+      return {id:nd.id,lessonId:nd.lessonId,type:nd.type,steps:nd.steps.length,kinds:nd.steps.map(function(st){return st.kind+(st.ex?':'+st.ex.t:'');}),done:nodeDone(nd)};
     });},
     counts:function(){
       var o={};
@@ -28121,6 +28229,68 @@ transform();
 window.__edHomeIcons={transform:transform,
  state:function(){return{wrongCount:wrongCount,audioOpen:audioOpen,
   handlers:Object.keys(handlers)};}};
+})();
+</script>
+<style id="english-diploma-dedupe-top-css">
+#edCommunityTopBtn{position:relative}
+</style>
+<script id="english-diploma-dedupe-top">
+(function(){
+'use strict';
+if(window.__edDedupeTop)return;window.__edDedupeTop=true;
+var REMOVE={'دفتر أخطائي':1,'مجتمع ديبلوما':1,'الأصدقاء':1,
+ 'تنزيل الصوتيات':1,'خطة دراستي':1,'المراجعة التراكمية':1,'مراجعة أخطائي':1};
+function cleanTraining(){
+  if(document.body.getAttribute('data-tab')!=='practice')return;
+  document.querySelectorAll('#edTrainingIcons .edhi-tile').forEach(function(t){
+    if(REMOVE[t.getAttribute('data-edhi-tile')])t.remove();
+  });
+}
+function injectCommunity(){
+  try{
+    var friends=document.getElementById('edFpHomeBtn');
+    if(!friends||!friends.parentNode)return;
+    var existing=document.getElementById('edCommunityTopBtn');
+    if(existing&&existing.parentNode===friends.parentNode){
+      if(existing.nextElementSibling!==friends)
+        friends.parentNode.insertBefore(existing,friends);
+      return;
+    }
+    if(existing)existing.remove();
+    var b=document.createElement('button');
+    b.type='button';b.id='edCommunityTopBtn';
+    b.className=friends.className;
+    b.setAttribute('aria-label','مجتمع ديبلوما');b.title='مجتمع ديبلوما';
+    b.style.cssText=friends.style.cssText;
+    b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '+
+     'aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>'+
+     '<circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/>'+
+     '<path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
+    b.onclick=function(){
+      if(window.__edVoiceShare&&window.__edVoiceShare.open)
+        window.__edVoiceShare.open();
+      else if(typeof toast==='function')
+        toast('سجّل الدخول أولاً، فمجتمع ديبلوما للطلاب المسجلين.');
+    };
+    friends.parentNode.insertBefore(b,friends);
+  }catch(e){}
+}
+var busy=false;
+function transform(){
+  if(busy)return;busy=true;
+  try{cleanTraining();injectCommunity();}catch(e){}
+  busy=false;
+}
+var scheduled=false;
+function schedule(){
+  if(scheduled)return;scheduled=true;
+  setTimeout(function(){scheduled=false;transform();},0);
+}
+try{new MutationObserver(schedule).observe(document.body,
+ {childList:true,subtree:true,attributes:true,attributeFilter:['data-tab']});}catch(e){}
+setInterval(transform,900);
+transform();
+window.__edDedupeTopUI={transform:transform};
 })();
 </script>
 </body></html>
