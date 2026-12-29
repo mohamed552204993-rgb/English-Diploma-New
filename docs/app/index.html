@@ -16203,7 +16203,7 @@ window.addEventListener('online',function(){refresh();});
   var nativeReady = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform() && plugin);
   if (!nativeReady) return; // web: in-app reminder only, stated honestly in the UI
   var IDS = [7001, 7002, 7003, 7004, 7005, 7006, 7007];
-  var CHANNEL = 'ed-reminders-v3';
+  var CHANNEL = 'ed-reminders-v4';
   function settings() {
     try {
       var s = JSON.parse(localStorage.getItem('dipl-en-v1') || '{}');
@@ -16256,13 +16256,14 @@ window.addEventListener('online',function(){refresh();});
         if (plugin.deleteChannel) {
           await plugin.deleteChannel({ id: 'ed-reminders' }).catch(function () {});
           await plugin.deleteChannel({ id: 'ed-reminders-v2' }).catch(function () {});
+          await plugin.deleteChannel({ id: 'ed-reminders-v3' }).catch(function () {});
         }
         if (plugin.createChannel) await plugin.createChannel({
           id: CHANNEL,
           name: r.lang === 'en' ? 'Study reminder' : 'تذكير المذاكرة',
           description: r.lang === 'en' ? 'Daily study reminder' : 'تذكير المذاكرة اليومي',
           importance: 5, visibility: 1, vibration: true,
-          sound: 'ed_reminder.wav'
+          sound: 'ed_correct.wav'
         });
       } catch (e) {}
       var hm = r.time.split(':'), hour = +hm[0], minute = +hm[1];
@@ -16275,7 +16276,7 @@ window.addEventListener('online',function(){refresh();});
         if (at <= now) continue;
         if (i === 0 && goalMet()) continue; // today's goal already reached
         list.push({ id: IDS[i], title: title, body: body, channelId: CHANNEL,
-                    sound: 'ed_reminder.wav',
+                    sound: 'ed_correct.wav',
                     smallIcon: 'ic_stat_ed', largeIcon: 'ed_notif_large',
                     iconColor: '#1D4ED8',
                     schedule: { at: at, allowWhileIdle: true },
@@ -27085,7 +27086,7 @@ function openRoute(route){
 /* ---------- native scheduling ---------- */
 var OLD_IDS=[7001,7002,7003,7004,7005,7006,7007];
 var SMART_IDS=[];for(var _i=0;_i<14;_i++)SMART_IDS.push(7101+_i);for(var _j=0;_j<12;_j++)SMART_IDS.push(7201+_j);
-var CHANNEL='ed-smart-v1';
+var CHANNEL='ed-smart-v2';
 function plugin(){
  try{var cap=window.Capacitor;if(!cap)return null;
   if(cap.Plugins&&cap.Plugins.LocalNotifications)return cap.Plugins.LocalNotifications;
@@ -27125,13 +27126,18 @@ async function sync(askPermission){
    }
   }catch(e){}
   try{
+   // Correct-answer tone (ed_correct.wav), same as sfx(true) in-app.
+   // New channel id: a channel's sound cannot change after creation,
+   // and ed-smart-v1 was created with the system default sound.
+   if(p.deleteChannel)await p.deleteChannel({id:'ed-smart-v1'}).catch(function(){});
    if(p.createChannel)await p.createChannel({id:CHANNEL,
     name:eff.lang==='en'?'Smart notifications':'الإشعارات الذكية',
     description:eff.lang==='en'?'Personalised study notifications':'إشعارات مذاكرة مخصصة',
-    importance:4,visibility:1,vibration:true});
+    importance:4,visibility:1,vibration:true,sound:'ed_correct.wav'});
   }catch(e){}
   var list=items.map(function(it){return {id:it.id,title:it.title,body:it.body,
-   channelId:CHANNEL,smallIcon:'ic_stat_ed',largeIcon:'ed_notif_large',
+   channelId:CHANNEL,sound:'ed_correct.wav',
+   smallIcon:'ic_stat_ed',largeIcon:'ed_notif_large',
    iconColor:'#1D4ED8',schedule:{at:new Date(it.at),allowWhileIdle:true},
    extra:{route:it.route,type:it.type}};});
   if(list.length)await p.schedule({notifications:list});
