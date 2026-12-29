@@ -6624,13 +6624,14 @@ function createPlayer(cfg){
     if(i+1<segs.length)playSeg(i+1,0);
     else{P.state='idle';P.seg=-1;P.audio=null;clearHL();setBtns();}
    };
-   a.onerror=function(){
-    if(gen!==P.gen)return;
-    /* Natural audio failed: retry through edSpeakNatural, which
+   var tries=0,failState=0;
+   function segFallback(){
+    /* Natural audio failed for good: retry through edSpeakNatural, which
        falls back to the 263 embedded clips and then to the device
        voice ONLY on network failure (with its clear message).
        Adopt its audio element so highlighting keeps following
        currentTime, then advance to the next segment. */
+    P.state='playing';setBtns();
     if(typeof edSpeakNatural!=='function'){P.stop();return;}
     a.__edStop=null;P.starting=true;
     var rate=(typeof S!=='undefined'&&S.slow)?0.495:0.9;
@@ -6641,7 +6642,10 @@ function createPlayer(cfg){
       if(c&&c!==P.audio){P.audio=c;P.starts=startsFor(segs[i],c);}
      }catch(e){}
     },200);
-    edSpeakNatural(segs[i].text,rate,{voice:segs[i].voice,lang:'en-US'})
+    edSpeakNatural(segs[i].text,rate,{voice:segs[i].voice,lang:'en-US'},function(){
+     /* never stop silently: say why the play-all stopped */
+     try{if(typeof toast==='function')toast('تعذّر تشغيل الصوت. تحقّق من اتصالك ثم أعد المحاولة.');}catch(e){}
+    })
      .then(function(ok){
       clearInterval(adopt);P.starting=false;
       if(gen!==P.gen)return;
@@ -6649,9 +6653,40 @@ function createPlayer(cfg){
       else if(ok){P.state='idle';P.seg=-1;P.audio=null;clearHL();setBtns();}
       else P.stop();
      }).catch(function(){clearInterval(adopt);P.starting=false;if(gen===P.gen)P.stop();});
-   };
+   }
+   function segFail(){
+    /* ONE failure path per attempt: a.onerror and a rejected a.play()
+       both land here. Before, onerror started the edSpeakNatural
+       fallback while the play() rejection called P.stop(), which bumps
+       P.gen so the fallback result was dropped and the player never
+       moved to the next sentence. */
+    if(gen!==P.gen||failState)return;
+    if(tries<1){
+     /* the tts service answers again within a second or two after a
+        transient 502/network hiccup, so retry the same clip once after
+        ~700ms before falling back to the embedded/device voice */
+     tries++;failState=1;
+     P.state='loading';setBtns();
+     setTimeout(function(){
+      if(gen!==P.gen)return;
+      failState=0;
+      try{a.src=url+(url.indexOf('?')>=0?'&':'?')+'edr='+tries;}catch(e){}
+      try{a.load();}catch(e){}
+      try{a.addEventListener('loadedmetadata',applySeek,{once:true});}catch(e){}
+      P.state='playing';setBtns();
+      var p2=a.play();__applyRate();
+      if(p2&&p2.then)p2.then(__applyRate).catch(segFail);
+      else if(p2&&p2.catch)p2.catch(segFail);
+      warmSeg(i+1);warmSeg(i+2);
+     },700);
+     return;
+    }
+    failState=2;
+    segFallback();
+   }
+   a.onerror=segFail;
    setBtns();
-   var p=a.play();__applyRate();if(p&&p.then)p.then(__applyRate).catch(function(){if(gen===P.gen)P.stop();});else if(p&&p.catch)p.catch(function(){if(gen===P.gen)P.stop();});
+   var p=a.play();__applyRate();if(p&&p.then)p.then(__applyRate).catch(segFail);else if(p&&p.catch)p.catch(segFail);
    cancelAnimationFrame(P.raf);P.raf=requestAnimationFrame(tick);
    warmSeg(i+1);warmSeg(i+2);
   }).catch(function(){
@@ -18173,8 +18208,12 @@ var CSS=
 '#edTrainingIcons .edhi-ico svg{width:28px;height:28px}'+
 '#edTrainingIcons .edhi-pro{inset-inline-start:calc(50% - 37px)}'+
 '#edTrainingIcons .edhi-count{inset-inline-end:calc(50% - 37px)}}'+
-/* «احترافي» badge hidden when every visible tile is Pro */
-'#edTrainingIcons.edhi-allpro .edhi-pro{display:none!important}'+
+/* «احترافي» badge removed from every tile: almost all tiles are Pro, so it
+   marked nothing. The free tiles carry a quiet «مجاني» badge instead. */
+'#edTrainingIcons .edhi-pro{display:none!important}'+
+'#edTrainingIcons .edhi-free{position:absolute;top:-5px;inset-inline-start:calc(50% - 40px);background:#e7ebf1;color:#475569;font-size:10px;font-weight:800;border-radius:999px;padding:2px 8px;line-height:1.5;z-index:2;box-shadow:0 1px 3px rgba(15,23,42,.12)}'+
+':root[data-theme="dark"] #edTrainingIcons .edhi-free{background:#334155;color:#cbd5e1}'+
+'@media (max-width:380px){#edTrainingIcons .edhi-free{inset-inline-start:calc(50% - 37px)}}'+
 /* one colour per group: skills | review & exams | tools | community | start & tracks */
 '#edTrainingIcons .edhi-tile[data-edhi-tile="القراءة"] .edhi-ico{--c:#0f766e!important}'+
 '#edTrainingIcons .edhi-tile[data-edhi-tile="الاستماع"] .edhi-ico{--c:#0f766e!important}'+
@@ -18500,9 +18539,14 @@ function trainingTransform3(){
  var shown=[].slice.call(grid.querySelectorAll('.edhi-tile')).filter(function(t){
   return t.style.display!=='none';
  });
- /* the «احترافي» badge is hidden when every visible tile is Pro: then it
-    distinguishes nothing (Mohammed 2026-12-30) */
- grid.classList.toggle('edhi-allpro',shown.length>0&&shown.every(tileIsPro));
+ /* «احترافي» is hidden on every tile; the free ones get a quiet
+    «مجاني» badge instead (Mohammed 2026-12-30) */
+ shown.forEach(function(tile){
+  var free=!tileIsPro(tile);
+  var fb=tile.querySelector('.edhi-free');
+  if(free&&!fb){fb=document.createElement('span');fb.className='edhi-free';fb.textContent='مجاني';tile.insertBefore(fb,tile.firstChild);}
+  else if(!free&&fb){fb.remove();}
+ });
  /* one clear icon per tile: tests = exam paper (was a second checklist
     next to the daily-review calendar), study centre = book (was the same
     stopwatch as the mock exam) */
