@@ -17110,4 +17110,183 @@ window.__edLessonTime={
   fs.writeFileSync('www/sw.js', swP.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v36'),'utf8');
   console.log('PODIUM-HEIGHT: 1st highest, 2nd middle, 3rd lowest (global + weekly).');
 }
+
+/* PRON-TOLERANT (Mohammed 2026-12-29): recording quality up +
+   tolerant partial pronunciation scoring everywhere.
+   - Mic: 48kHz ideal, mono, echo/noise/auto-gain where supported,
+     graceful fallback. MediaRecorder: 128kbps opus where supported.
+   - Scoring: per-word partial credit with alignment; homophones and
+     near-miss recognition alternatives count; 1-2 wrong words never
+     fail a sentence; recognition failure is not the student's fault.
+   - Display: correct words green, wrong red, percentage shown. */
+{
+  const repP = (a, b, label) => {
+    if (!html.includes(a)) throw new Error('PRON-TOLERANT anchor missing: ' + label);
+    html = html.replace(a, b);
+  };
+  /* 1) recording quality */
+  repP("return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});",
+       "var hi={audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:{ideal:1},sampleRate:{ideal:48000},sampleSize:{ideal:16}}};return navigator.mediaDevices.getUserMedia(hi).catch(function(){return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});});",
+       'mic constraints');
+  /* 2) tolerant scorer, injected before </body> so every surface can use it */
+  const scorer = `<script id="english-diploma-pron-tolerant">
+(function(){'use strict';
+if(window.__edPronScore)return;
+var HOMO={their:'there',there:'there',"they're":'there',to:'to',too:'to',two:'to',for:'for',four:'for',by:'by',buy:'by',bye:'by',see:'see',sea:'see',right:'right',write:'right',hear:'hear',here:'hear',know:'know',no:'no',new:'new',knew:'new',one:'one',won:'one',our:'our',hour:'our',are:'are',r:'are',you:'you',u:'you',your:"you're","you're":"you're",its:"it's","it's":"it's",than:'than',then:'than',weather:'weather',whether:'weather',meet:'meet',meat:'meet',week:'week',weak:'week',sun:'sun',son:'sun',hair:'hair',hare:'hair',plain:'plain',plane:'plain',brake:'brake',break:'brake',cell:'cell',sell:'cell',cent:'cent',sent:'cent',scent:'cent',flower:'flower',flour:'flower',hole:'hole',whole:'hole',night:'night',knight:'night',pair:'pair',pear:'pair',peace:'peace',piece:'peace',rain:'rain',reign:'rain',read:'read',red:'read',road:'road',rode:'road',sail:'sail',sale:'sail',scene:'scene',seen:'scene',some:'some',sum:'some',tail:'tail',tale:'tail',wait:'wait',weight:'wait',wear:'wear',where:'wear',wood:'wood',would:'wood',allowed:'allowed',aloud:'allowed',ate:'ate',eight:'ate',be:'be',bee:'be',been:'been',bin:'been',blue:'blue',blew:'blue',board:'board',bored:'board',capital:'capital',capitol:'capital',coarse:'coarse',course:'coarse',dear:'dear',deer:'dear',die:'die',dye:'die',fair:'fair',fare:'fair',feat:'feat',feet:'feat',find:'find',fined:'find',flea:'flea',flee:'flea',groan:'groan',grown:'groan',heal:'heal',heel:'heal',hi:'hi',high:'hi',him:'him',hymn:'him',hole2:'hole',idle:'idle',idol:'idle',in:'in',inn:'in',its2:'its',knot:'knot',not:'knot',lead:'lead',led:'lead',loan:'loan',lone:'loan',made:'made',maid:'made',mail:'mail',male:'male',main:'main',mane:'main',morning:'morning',mourning:'morning',none:'none',nun:'none',one2:'one',pail:'pail',pale:'pail',passed:'passed',past:'passed',patience:'patience',patients:'patience',pause:'pause',paws:'pause',pray:'pray',prey:'pray',principal:'principal',principle:'principal',profit:'profit',prophet:'profit',real:'real',reel:'real',ring:'ring',wring:'ring',role:'role',roll:'role',root:'root',route:'root',rose:'rose',rows:'rose',saw:'saw',sore:'saw',seam:'seam',seem:'seam',sew:'sew',so:'so',sow:'so',side:'side',sighed:'side',sight:'sight',site:'sight',cite:'sight',sole:'sole',soul:'sole',stair:'stair',stare:'stair',stationary:'stationary',stationery:'stationary',steal:'steal',steel:'steal',straight:'straight',strait:'straight',suite:'suite',sweet:'suite',threw:'threw',through:'threw',throne:'throne',thrown:'throne',tide:'tide',tied:'tide',vain:'vain',vein:'vain',vale:'vale',veil:'vale',vial:'vial',vile:'vial',wail:'wail',whale:'wail',waist:'waist',waste:'waist',way:'way',weigh:'way',we:'we',wee:'we',weather2:'weather',which:'which',witch:'which',whine:'whine',wine:'whine',who:'who',whom:'who',whose:"who's","who's":"who's",yolk:'yolk',yoke:'yolk'};
+var CONTR={"i'm":'i am',"you're":'you are',"he's":'he is',"she's":'she is',"it's":'it is',"we're":'we are',"they're":'they are',"i've":'i have',"you've":'you have',"we've":'we have',"they've":'they have',"i'll":'i will',"you'll":'you will',"he'll":'he will',"she'll":'she will',"we'll":'we will',"they'll":'they will',"don't":'do not',"doesn't":'does not',"didn't":'did not',"can't":'cannot',"couldn't":'could not',"won't":'will not',"wouldn't":'would not',"isn't":'is not',"aren't":'are not',"wasn't":'was not',"weren't":'were not',"haven't":'have not',"hasn't":'has not',"hadn't":'had not',"let's":'let us',"that's":'that is',"there's":'there is',"what's":'what is',"here's":'here is',"i'd":'i would',"you'd":'you would',"gonna":'going to',"wanna":'want to',"gotta":'got to'};
+var NUM={zero:'0',one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',ten:'10',eleven:'11',twelve:'12',thirteen:'13',fourteen:'14',fifteen:'15',sixteen:'16',seventeen:'17',eighteen:'18',nineteen:'19',twenty:'20',thirty:'30',forty:'40',fifty:'50',sixty:'60',seventy:'70',eighty:'80',ninety:'90',hundred:'100',thousand:'1000'};
+function normWords(s){
+  s=String(s||'').toLowerCase().replace(/[’‘]/g,"'").replace(/[^a-z0-9' ]+/g,' ');
+  var out=[];
+  s.split(/\\s+/).forEach(function(w){
+    if(!w)return;
+    if(CONTR[w]){CONTR[w].split(' ').forEach(function(x){out.push(x);});return;}
+    w=w.replace(/^'+|'+$/g,'');
+    if(!w)return;
+    if(NUM[w]&&Math.random()<2){/* keep word form; numbers compared via canon below */}
+    out.push(w);
+  });
+  return out;
+}
+function canon(w){return HOMO[w]||NUM[w]||w;}
+function lev(a,b){
+  var m=a.length,n=b.length;if(Math.abs(m-n)>3)return 9;
+  var d=[];for(var i=0;i<=m;i++){d[i]=[i];}
+  for(var j=0;j<=n;j++)d[0][j]=j;
+  for(i=1;i<=m;i++)for(j=1;j<=n;j++)
+    d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+  return d[m][n];
+}
+function skeleton(w){return w.replace(/ph/g,'f').replace(/ck/g,'k').replace(/[^a-z]/g,'').replace(/[aeiou]+/g,'a').replace(/(.)\\1+/g,'$1');}
+function wordCredit(t,h){
+  if(t===h)return 1;
+  if(canon(t)===canon(h))return 0.95;
+  if(skeleton(t)===skeleton(h)&&t.length>=3)return 0.85;
+  var d=lev(t,h);
+  if(d===1&&t.length>=4)return 0.85;
+  if(d===1)return 0.7;
+  if(d===2&&t.length>=7)return 0.6;
+  if(d===2&&t.length>=5)return 0.45;
+  return 0;
+}
+function scoreOne(target,heard){
+  var tw=normWords(target),hw=normWords(heard);
+  var m=tw.length,n=hw.length;
+  /* alignment DP maximising credit */
+  var dp=[],bt=[];
+  for(var i=0;i<=m;i++){dp[i]=new Array(n+1).fill(0);bt[i]=new Array(n+1).fill(null);}
+  for(i=1;i<=m;i++){dp[i][0]=0;bt[i][0]='skipT';}
+  for(var j=1;j<=n;j++){dp[0][j]=0;bt[0][j]='skipH';}
+  for(i=1;i<=m;i++)for(j=1;j<=n;j++){
+    var c=wordCredit(tw[i-1],hw[j-1]);
+    var best=dp[i-1][j],how='skipT';
+    if(dp[i][j-1]>best){best=dp[i][j-1];how='skipH';}
+    if(c>0&&dp[i-1][j-1]+c>=best){best=dp[i-1][j-1]+c;how='match';}
+    dp[i][j]=best;bt[i][j]=how;
+  }
+  var credits=new Array(m).fill(0);
+  i=m;j=n;
+  while(i>0&&j>0){
+    var h=bt[i][j];
+    if(h==='match'){credits[i-1]=wordCredit(tw[i-1],hw[j-1]);i--;j--;}
+    else if(h==='skipT')i--;else j--;
+  }
+  var total=credits.reduce(function(a,b){return a+b;},0);
+  var pct=m?Math.round(100*total/m):0;
+  var words=tw.map(function(w,k){return {w:w,credit:credits[k],ok:credits[k]>=0.6};});
+  var bad=words.filter(function(x){return !x.ok;}).map(function(x){return x.w;});
+  var ok=pct>=65||(bad.length<=2&&pct>=50&&m>0);
+  return {pct:pct,ratio:m?total/m:0,ok:ok,words:words,bad:bad,missing:bad,heard:String(heard||''),target:String(target||'')};
+}
+window.__edPronScore=function(target,heardOrAlts){
+  var alts=Array.isArray(heardOrAlts)?heardOrAlts:[heardOrAlts];
+  alts=alts.filter(function(x){return x&&String(x).trim();});
+  if(!alts.length)return {pct:0,ratio:0,ok:false,words:normWords(target).map(function(w){return{w:w,credit:0,ok:false};}),bad:normWords(target),missing:normWords(target),heard:'',noRecognition:true};
+  var best=null;
+  alts.forEach(function(a){var r=scoreOne(target,a);if(!best||r.pct>best.pct)best=r;});
+  return best;
+};
+window.__edPronHtml=function(res){
+  var esc=function(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');};
+  var marked=res.words.map(function(x){
+    var col=x.credit>=0.85?'var(--good,#16a34a)':(x.ok?'#d97706':'var(--bad,#dc2626)');
+    return '<span style="color:'+col+';font-weight:700'+(x.ok?'':';text-decoration:underline')+'">'+esc(x.w)+'</span>';
+  }).join(' ');
+  var msg=res.noRecognition?'لم يتعرف النظام على الصوت — هذا ليس خطأك، قرّب الميكروفون وأعد المحاولة.'
+    :res.ok?(res.bad.length?'أحسنت ✅ كلمة أو كلمتان فقط تحتاج تدريباً، والجملة محسوبة صحيحة.':'ممتاز ✅ نطق واضح.')
+    :'قريب! ركّز على الكلمات الحمراء وأعد المحاولة.';
+  return '<div dir="ltr" style="font-size:1.1rem;line-height:1.9;text-align:left">'+marked+'</div>'+
+    '<div style="margin-top:6px"><b>نتيجتك: '+res.pct+'٪</b> — '+msg+'</div>';
+};
+/* MediaRecorder quality: 128kbps opus where supported */
+try{
+  if(window.MediaRecorder&&!window.MediaRecorder.__edHq){
+    var Orig=window.MediaRecorder;
+    var Wrapped=function(stream,opts){
+      opts=opts||{};
+      if(!opts.audioBitsPerSecond)opts.audioBitsPerSecond=128000;
+      if(!opts.mimeType&&Orig.isTypeSupported){
+        var cand=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'];
+        for(var k=0;k<cand.length;k++){try{if(Orig.isTypeSupported(cand[k])){opts.mimeType=cand[k];break;}}catch(e){}}
+      }
+      try{return new Orig(stream,opts);}catch(e){return new Orig(stream);}
+    };
+    Wrapped.prototype=Orig.prototype;
+    Wrapped.isTypeSupported=Orig.isTypeSupported?Orig.isTypeSupported.bind(Orig):undefined;
+    Wrapped.__edHq=true;
+    window.MediaRecorder=Wrapped;
+  }
+}catch(e){}
+})();
+<\/script>`;
+  const at = html.lastIndexOf('</body>');
+  if (at < 0) throw new Error('PRON-TOLERANT: </body> not found');
+  html = html.slice(0, at) + scorer + '\n' + html.slice(at);
+  /* 3) core say exercise: tolerant score + coloured words + pct.
+        Recognition failure (empty heard) is not a student error. */
+  repP("function done(heard){const tw=norm(fixNum(ex.s)).split(' '),hw=norm(fixNum(heard)).split(' '),miss=tw.filter(w=>!hw.includes(w)),ratio=(tw.length-miss.length)/tw.length,ok=ratio>=.8;",
+       "function done(heard){const res=window.__edPronScore(ex.s,heard),miss=res.bad,ok=res.ok;",
+       'core done');
+  repP("mic.hidden=true;if(cb)cb({ok,heard});fb(host,ok,ex.s,`سمعتُ: <span class=\"en\" dir=\"ltr\">${heard}</span>${miss.length?'<br>كلمات لم أتعرف عليها: <span class=\"en\" dir=\"ltr\">'+miss.join(', ')+'</span>':''}`);}",
+       "mic.hidden=true;if(cb)cb({ok,heard,score:res.pct});fb(host,ok,ex.s,window.__edPronHtml(res)+(heard?'<br>سمعتُ: <span class=\"en\" dir=\"ltr\">'+heard+'</span>':''));}",
+       'core fb');
+  /* 4) speaking practice (sp.res): tolerant words/score */
+  repP("const words=sp.s.replace(/[.,!?]/g,'').split(' ').map(w=>({w,ok:hw.includes(clean(w))})),bad=words.filter(w=>!w.ok).map(w=>w.w);",
+       "const _pr=window.__edPronScore(sp.s,heard),words=_pr.words.map(x=>({w:x.w,ok:x.ok})),bad=_pr.bad;",
+       'speak words');
+  repP("const score=Math.round(100*(words.length-bad.length)/words.length);sp.res={score,words,bad,heard};",
+       "const score=_pr.pct;sp.res={score,words,bad,heard,ok:_pr.ok};",
+       'speak score');
+  /* 5) pronunciation studio compare(): tolerant + pct */
+  repP(`function compare(target,heard){
+    var tw=norm(target),hw=norm(heard),pool=hw.slice(),hit=0;
+    var marked=tw.map(function(w){var i=pool.indexOf(w);if(i>=0){pool.splice(i,1);hit++;return '<span style="color:var(--good);font-weight:650">'+esc(w)+'</span>';}return '<span style="color:var(--bad);text-decoration:underline">'+esc(w)+'</span>';}).join(' ');
+    return '<div class="en" dir="ltr" style="font-size:1.0625rem;line-height:1.8">'+marked+'</div><p class="note2" style="margin-bottom:0">'+T('سمع المتصفح: ','Browser heard: ')+'<bdi dir="ltr">“'+esc(heard)+'”</bdi><br>'+T('الكلمات المطابقة: ','Matching words: ')+'<bdi dir="ltr">'+hit+' / '+tw.length+'</bdi></p>';
+  }`,
+       `function compare(target,heard){
+    var res=window.__edPronScore(target,heard);
+    return window.__edPronHtml(res)+'<p class="note2" style="margin-bottom:0">'+T('سمع المتصفح: ','Browser heard: ')+'<bdi dir="ltr">“'+esc(heard)+'”</bdi></p>';
+  }`,
+       'studio compare');
+  repP("R2.maxAlternatives=1;", "R2.maxAlternatives=5;", 'studio alternatives');
+  repP("R2.onresult=function(e){var heard=e.results[0][0].transcript;res.innerHTML=compare(text,heard);remember(text);};",
+       "R2.onresult=function(e){var alts=Array.from(e.results[0]).map(function(a){return a.transcript;});var best=window.__edPronScore(text,alts);res.innerHTML=compare(text,best.heard);remember(text);};",
+       'studio best alt');
+  /* 6) speak-production similarity(): tolerant ratio, same shape */
+  repP(`function similarity(target,heard){
+ var tw=wordsOf(target),hw=wordsOf(heard),pool=hw.slice(),hit=0,missing=[];
+ tw.forEach(function(w){var i=pool.indexOf(w);if(i>=0){pool.splice(i,1);hit++;}else missing.push(w);});
+ return {ratio:tw.length?hit/tw.length:0,missing:missing};
+}`,
+       `function similarity(target,heard){
+ if(window.__edPronScore){var r=window.__edPronScore(target,heard);return {ratio:r.ratio,missing:r.bad,pct:r.pct,ok:r.ok,words:r.words};}
+ var tw=wordsOf(target),hw=wordsOf(heard),pool=hw.slice(),hit=0,missing=[];
+ tw.forEach(function(w){var i=pool.indexOf(w);if(i>=0){pool.splice(i,1);hit++;}else missing.push(w);});
+ return {ratio:tw.length?hit/tw.length:0,missing:missing};
+}`,
+       'similarity tolerant');
+  const swQ = fs.readFileSync('www/sw.js','utf8');
+  fs.writeFileSync('www/sw.js', swQ.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v37'),'utf8');
+  console.log('PRON-TOLERANT: HQ recording + tolerant partial scoring everywhere.');
+}
 fs.writeFileSync(file, html, 'utf8');
