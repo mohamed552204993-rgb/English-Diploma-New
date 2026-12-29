@@ -30333,4 +30333,1033 @@ document.addEventListener('click',function(e){
 window.__edBadgeMicFixPin=pinBadge;
 })();
 </script>
+<script id="english-diploma-social-live-signatures">
+(function(){
+'use strict';
+if(window.__edSocialLiveSig)return;window.__edSocialLiveSig=true;
+/* Live probe 2026-12-29 (project seerwlfzfbiunhghynch): the canonical
+   signatures the app sends do not exist live. Live signatures are
+   ed_friend_request_send(p_user_id), ed_friend_request_respond
+   (p_accept,p_request_id), ed_friend_remove(p_user_id),
+   ed_block_user(p_other,p_block), ed_social_card(p_me,p_uid);
+   ed_social_profile / ed_user_block / ed_friend_request_cancel do
+   not exist at all. That is why add-friend failed with a generic
+   toast and the profile said the community is still activating.
+   Translate every social call to the live signature before it
+   leaves the app; fall back to the previous divergent names only
+   if the live one 404s. */
+function myId(){
+ try{
+  var v=window.__edVoiceShare,s=v&&v.sess?v.sess():null;
+  if(!s||!s.access_token)return null;
+  var p=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+  return JSON.parse(atob(p)).sub||null;
+ }catch(e){return null;}
+}
+function norm(j,pUser){
+ var ui=window.__edSocialAlignUI;
+ if(ui&&ui.normProfile)return ui.normProfile(j,pUser);
+ return j;
+}
+function install(){
+ var vs=window.__edVoiceShare;
+ if(!vs||typeof vs.rpc!=='function')return false;
+ if(vs.__liveSigWrapped)return true;
+ var orig=vs.rpc;
+ vs.rpc=async function(fn,body){
+  body=body||{};
+  if(fn==='ed_friend_request_send'&&body.p_user&&!body.p_user_id){
+   var r=await orig(fn,{p_user_id:body.p_user});
+   if(r&&r.status!==404)return r;
+   return orig('ed_friend_request',{p_target:body.p_user});
+  }
+  if(fn==='ed_social_profile'){
+   var target=body.p_user||myId();
+   var r2=await orig('ed_social_card',{p_me:myId(),p_uid:target});
+   if(r2&&r2.ok&&r2.j)return{ok:true,status:200,j:norm(r2.j,target)};
+   if(r2&&r2.status!==404)return r2;
+   return orig(fn,body);
+  }
+  if(fn==='ed_friend_request_respond'&&body.p_request&&!body.p_request_id){
+   var r3=await orig(fn,{p_accept:!!body.p_accept,p_request_id:body.p_request});
+   if(r3&&r3.status!==404)return r3;
+   return orig('ed_friend_respond',{p_request:body.p_request,p_accept:!!body.p_accept});
+  }
+  if(fn==='ed_friend_remove'&&body.p_user&&!body.p_user_id){
+   var r4=await orig(fn,{p_user_id:body.p_user});
+   if(r4&&r4.status!==404)return r4;
+   return orig(fn,{p_other:body.p_user});
+  }
+  if(fn==='ed_user_block'){
+   return orig('ed_block_user',{p_other:body.p_user,p_block:body.p_block!==false});
+  }
+  return orig(fn,body);
+ };
+ vs.__liveSigWrapped=true;
+ return true;
+}
+if(!install()){
+ var tries=0;
+ var iv=setInterval(function(){if(install()||++tries>80)clearInterval(iv);},250);
+}
+window.__edSocialLiveSigUI={install:install,myId:myId};
+})();
+</script>
+
+<script id="ed-layer-lb-training">
+/* ===== Diploma: leaderboard (الكل / أصدقائي / الدوري الأسبوعي) + training grid =====
+   Final layer, injected before </body> AFTER all existing layers
+   (english-diploma-leaderboard, english-diploma-leaderboard-redesign-js,
+    english-diploma-lb-profile-fix, english-diploma-home-icons, voice-chat).
+   It only re-renders the leaderboard page ([data-edlb]) and re-styles the
+   training icon grid (#edTrainingIcons). No secrets, no new backend:
+   data comes from the existing RPCs through window.__edVoiceShare.rpc
+   (ed_leaderboard_global / ed_leaderboard_weekly / ed_my_league /
+    ed_friends_list / ed_friend_requests_list / ed_friend_request_send).
+   Student profile opening stays with the existing [data-lb2-user] handler
+   (lb-profile-fix), so podium cards and row bodies keep that attribute and
+   the add-friend button is a sibling OUTSIDE it. */
+(function(){
+'use strict';
+if(window.__edLbTrain)return;window.__edLbTrain=true;
+
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
+ return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function toast2(t){try{if(typeof toast==='function')toast(t);}catch(e){}}
+function rpc(fn,body){
+ var v=window.__edVoiceShare;
+ if(v&&typeof v.rpc==='function')return v.rpc(fn,body||{});
+ return Promise.resolve({ok:false,j:null,status:0});
+}
+function sess(){
+ try{var v=window.__edVoiceShare;if(v&&v.sess)return v.sess();}catch(e){}
+ try{var j=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');
+  return j&&j.access_token?j:null;}catch(e){return null;}
+}
+function num(v){var n=Number(v);return isFinite(n)?n:null;}
+function rowsOf(j){
+ if(Array.isArray(j))return j;
+ if(j&&Array.isArray(j.rows))return j.rows;
+ return[];
+}
+
+/* ---------------- CSS ---------------- */
+var CSS=
+/* leaderboard */
+'.edlb3-tabs{grid-template-columns:1fr 1fr 1fr!important}'+
+'.edlb3-tabs .edlb2-tab{min-height:52px;font-size:.98rem}'+
+'.edlb3-podium{display:grid;grid-template-columns:1fr 1.22fr 1fr;gap:8px;align-items:end;margin:10px 0 16px}'+
+'.edlb3-pod{position:relative;border-radius:20px;padding:16px 5px 13px;text-align:center;cursor:pointer;'+
+'border:2px solid;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:5px;min-width:0;box-sizing:border-box}'+
+'.edlb3-pod.p1{background:linear-gradient(180deg,#fff8d6,#fde68a);border-color:#d97706;min-height:254px;'+
+'box-shadow:0 12px 26px rgba(217,119,6,.35);padding-top:12px}'+
+'.edlb3-pod.p2{background:linear-gradient(180deg,#fbfdff,#dbe4ee);border-color:#94a3b8;min-height:218px}'+
+'.edlb3-pod.p3{background:linear-gradient(180deg,#fff7ed,#f3c48f);border-color:#b87333;min-height:176px}'+
+':root[data-theme="dark"] .edlb3-pod.p1{background:linear-gradient(180deg,#4a3a08,#6b5410);color:#fef3c7}'+
+':root[data-theme="dark"] .edlb3-pod.p2{background:linear-gradient(180deg,#26313f,#334155);color:#e2e8f0}'+
+':root[data-theme="dark"] .edlb3-pod.p3{background:linear-gradient(180deg,#4a2c14,#6b3d1a);color:#ffedd5}'+
+'.edlb3-crown{line-height:0;margin-bottom:-4px}'+
+'.edlb3-medal{font-size:1.9rem;line-height:1}'+
+'.edlb3-avwrap{position:relative;display:inline-flex;align-items:center;justify-content:center}'+
+'.edlb3-laurel{position:absolute;top:50%;width:22px;height:52px;transform:translateY(-50%);pointer-events:none}'+
+'.edlb3-laurel.l{left:-17px}.edlb3-laurel.r{right:-17px;transform:translateY(-50%) scaleX(-1)}'+
+'.edlb3-av{width:48px;height:48px;border-radius:50%;object-fit:cover;background:#0f766e;color:#fff;'+
+'display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:1.15rem;flex:0 0 auto;border:2.5px solid rgba(255,255,255,.85)}'+
+'.edlb3-pod.p1 .edlb3-av{width:62px;height:62px;font-size:1.45rem;border-color:#f59e0b}'+
+'.edlb3-pod.p2 .edlb3-av{border-color:#94a3b8}.edlb3-pod.p3 .edlb3-av{border-color:#b87333}'+
+'.edlb3-name{font-weight:800;overflow-wrap:break-word;word-break:normal;line-height:1.35;max-width:100%;font-size:.94rem}'+
+'.edlb3-pod .edlb3-name{overflow-wrap:anywhere}'+'.edlb3-pod.p1 .edlb3-name{font-size:1.04rem}'+
+'.edlb3-xp{font-weight:800;opacity:.9;font-size:.9rem;white-space:normal;line-height:1.4}'+
+'.edlb3-lvl{font-size:.8rem;opacity:.75;font-weight:700}'+
+'.edlb3-row{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;'+
+'background:var(--paper,#fff);color:var(--ink,#14202e);border:1.5px solid var(--line,#d7dde6);'+
+'border-radius:16px;padding:9px 10px;margin:0 0 9px;min-height:62px}'+
+'.edlb3-row.me{border-color:#0f766e;outline:2px solid rgba(15,118,110,.45)}'+
+'.edlb3-row .edlb3-main{display:flex;align-items:center;gap:9px;flex:1;min-width:0;cursor:pointer;'+
+'background:none;border:0;padding:0;font:inherit;color:inherit;text-align:start}'+
+'.edlb3-rank{font-weight:900;min-width:30px;text-align:center;font-size:1.02rem;flex:0 0 auto}'+
+'.edlb3-row .edlb3-av{width:44px;height:44px}'+
+'.edlb3-row .edlb3-name{flex:1;min-width:0}'+
+'.edlb3-row .edlb3-xp{white-space:nowrap}'+
+'.edlb3-add{flex:0 0 auto;background:#065f46;color:#fff;border:0;border-radius:999px;min-height:40px;'+
+'padding:7px 13px;font:inherit;font-size:.86rem;font-weight:800;cursor:pointer}'+
+'.edlb3-add[disabled]{background:rgba(100,116,139,.22);color:inherit;cursor:default}'+
+'.edlb3-rel{flex:0 0 auto;font-size:.86rem;font-weight:800;opacity:.85;white-space:nowrap}'+
+'.edlb3-note{text-align:center;opacity:.78;font-size:.9rem;line-height:1.8;margin:16px 4px 4px}'+
+'@media (max-width:380px){.edlb3-pod.p1{min-height:254px}.edlb3-pod.p2{min-height:222px}'+
+'.edlb3-pod.p3{min-height:166px}.edlb3-add{padding:7px 10px;font-size:.82rem}'+
+'.edlb3-row .edlb3-xp{font-size:.84rem}}'+
+/* training */
+'#edLbTrainTitle{font-size:1.02rem;font-weight:800;line-height:1.7;margin:2px 2px 14px;color:var(--ink,#14202b)}'+
+'body[data-tab="practice"] .dsPage:has(#edLbTrainTitle) .dsh small{display:none}'+
+'#edTrainingIcons{grid-template-columns:repeat(4,1fr)!important;gap:18px 4px!important}'+
+'#edTrainingIcons .edhi-tile{gap:7px}'+
+'#edTrainingIcons .edhi-ico{width:68px;height:68px;border-radius:50%;font-size:30px;'+
+'box-shadow:0 4px 0 rgba(0,0,0,.18),0 8px 18px rgba(0,0,0,.12)}'+
+'#edTrainingIcons .edhi-ico svg{width:31px;height:31px}'+
+'#edTrainingIcons .edhi-lab{font-size:12.5px;font-weight:800;min-height:34px}'+
+'#edTrainingIcons .edhi-pro{background:linear-gradient(180deg,#fb923c,#ea580c);color:#fff;'+
+'font-size:10px;padding:2px 8px;top:-5px;inset-inline-start:calc(50% - 40px);'+
+'box-shadow:0 2px 6px rgba(234,88,12,.45)}'+
+'#edTrainingIcons .edhi-count{inset-inline-end:calc(50% - 40px)}'+
+'@media (max-width:380px){#edTrainingIcons .edhi-ico{width:62px;height:62px;font-size:27px}'+
+'#edTrainingIcons .edhi-ico svg{width:28px;height:28px}'+
+'#edTrainingIcons .edhi-pro{inset-inline-start:calc(50% - 37px)}'+
+'#edTrainingIcons .edhi-count{inset-inline-end:calc(50% - 37px)}}';
+
+function injectCss(){
+ if(document.getElementById('ed-lb-training-css'))return;
+ var st=document.createElement('style');
+ st.id='ed-lb-training-css';st.textContent=CSS;
+ (document.head||document.documentElement).appendChild(st);
+}
+
+/* ---------------- leaderboard ---------------- */
+var state={tab:'all',global:null,weekly:null,league:null,friends:null,
+ requests:null,loading:false,loadedOnce:false,pageEl:null};
+
+function normRow(r,i,mode){
+ if(!r||typeof r!=='object')return null;
+ var xp;
+ if(mode==='weekly')xp=num(r.weekly_xp!=null?r.weekly_xp:r.xp!=null?r.xp:r.total_xp);
+ else if(mode==='friends')xp=num(r.xp!=null?r.xp:r.total_xp);
+ else xp=num(r.total_xp!=null?r.total_xp:r.xp);
+ return{rank:num(r.rank!=null?r.rank:r.position)||i+1,
+  name:String(r.display_name||r.nickname||r.name||r.username||'طالب'),
+  xp:xp||0,user_id:r.user_id||r.id||null,avatar_url:r.avatar_url||null,
+  level:r.level||null,me:!!(r.is_me||r.me),zone:r.zone||null,
+  relation:r.relation||null};
+}
+function relationOf(r){
+ if(r.me||r.relation==='self')return'self';
+ if(r.relation)return r.relation;
+ var id=r.user_id;if(!id)return'none';
+ var q=state.requests||{};
+ if((state.friends||[]).some(function(f){return f.user_id===id;}))return'friend';
+ if((q.outgoing||[]).indexOf(id)>=0)return'request_sent';
+ if((q.incoming||[]).indexOf(id)>=0)return'request_received';
+ return'none';
+}
+function avatar(r){
+ if(r.avatar_url&&/^https:\/\//.test(r.avatar_url))
+  return '<img class="edlb3-av" src="'+esc(r.avatar_url)+'" alt="" onerror="this.style.display=\'none\'">';
+ return '<span class="edlb3-av">'+esc(String(r.name||'ط').trim().charAt(0)||'ط')+'</span>';
+}
+function crownSvg(){
+ return '<span class="edlb3-crown" role="img" aria-label="تاج المركز الأول">'+
+ '<svg width="52" height="36" viewBox="0 0 52 36" xmlns="http://www.w3.org/2000/svg">'+
+ '<path d="M4 30L2 10l13 9L26 4l11 15 13-9-2 20z" fill="#f5b301" stroke="#9a6200" stroke-width="2" stroke-linejoin="round"/>'+
+ '<rect x="4" y="29" width="44" height="5" rx="2.5" fill="#d97706" stroke="#9a6200" stroke-width="1.4"/>'+
+ '<circle cx="26" cy="21" r="3.4" fill="#dc2626"/><circle cx="12" cy="24" r="2.6" fill="#0f766e"/>'+
+ '<circle cx="40" cy="24" r="2.6" fill="#2563eb"/></svg></span>';
+}
+function laurelSvg(side){
+ var leaves='';
+ for(var i=0;i<5;i++){
+  var y=46-i*10,x=6+Math.sin(i*0.9)*3;
+  leaves+='<ellipse cx="'+x.toFixed(1)+'" cy="'+y+'" rx="4.6" ry="8" '+
+   'transform="rotate('+(38-i*7)+' '+x.toFixed(1)+' '+y+')" fill="#16a34a" opacity="'+(0.95-i*0.1)+'"/>';
+ }
+ return '<svg class="edlb3-laurel '+side+'" viewBox="0 0 22 56" aria-hidden="true" '+
+  'xmlns="http://www.w3.org/2000/svg"><path d="M14 54C6 40 5 20 12 3" fill="none" '+
+  'stroke="#15803d" stroke-width="2.4" stroke-linecap="round"/>'+leaves+'</svg>';
+}
+function podiumHtml(rows){
+ var top=rows.slice(0,3);if(!top.length)return'';
+ /* dir=ltr fixes the visual order Mohammed asked for:
+    2nd LEFT (silver), 1st CENTRE higher (gold), 3rd RIGHT (bronze). */
+ var order=top.length===3?[top[1],top[0],top[2]]:top;
+ var medal={2:'🥈',3:'🥉'};
+ return '<div class="edlb3-podium" dir="ltr">'+order.map(function(r){
+  var head=r.rank===1?crownSvg():'<span class="edlb3-medal">'+(medal[r.rank]||'🏅')+'</span>';
+  var av=r.rank===1
+   ?'<span class="edlb3-avwrap">'+laurelSvg('l')+avatar(r)+laurelSvg('r')+'</span>'
+   :avatar(r);
+  return '<div class="edlb3-pod p'+r.rank+'" data-lb2-user="'+esc(r.user_id||'')+
+   '" data-lb2-name="'+esc(r.name)+'" role="button" tabindex="0" aria-label="'+esc(r.name)+'">'+
+   head+av+
+   '<span class="edlb3-name" dir="auto">'+esc(r.name)+(r.me?' (أنت)':'')+'</span>'+
+   '<span class="edlb3-xp" dir="rtl">المركز '+r.rank+' · ⚡ '+r.xp+' XP</span>'+
+   (r.level?'<span class="edlb3-lvl" dir="rtl">المستوى '+esc(r.level)+'</span>':'')+
+   '</div>';}).join('')+'</div>';
+}
+function actionHtml(r){
+ var rel=relationOf(r);
+ if(rel==='self')return '<span class="edlb3-rel">أنت</span>';
+ if(rel==='friend')return '<span class="edlb3-rel" style="color:#047857">🤝 صديق</span>';
+ if(rel==='request_sent')
+  return '<button type="button" class="edlb3-add" disabled>⏳ قيد الانتظار</button>';
+ if(rel==='request_received')
+  return '<span class="edlb3-rel" style="color:#b45309">📩 طلب وارد</span>';
+ if(rel==='blocked_by_me')return '<span class="edlb3-rel">⛔ محظور</span>';
+ if(!r.user_id)return'';
+ return '<button type="button" class="edlb3-add" data-edlb3-add="'+esc(r.user_id)+
+  '" data-edlb3-name="'+esc(r.name)+'">➕ إضافة صديق</button>';
+}
+function rowHtml(r){
+ return '<div class="edlb3-row'+(r.me?' me':'')+'">'+
+  '<button type="button" class="edlb3-main" data-lb2-user="'+esc(r.user_id||'')+
+  '" data-lb2-name="'+esc(r.name)+'" aria-label="'+esc(r.name)+'">'+
+  '<span class="edlb3-rank">'+r.rank+'</span>'+avatar(r)+
+  '<span class="edlb3-name" dir="auto">'+esc(r.name)+(r.me?' (أنت)':'')+
+  '<br><span class="edlb3-xp">⚡ '+r.xp+' XP</span>'+
+  (r.level?' · <span class="edlb3-lvl">المستوى '+esc(r.level)+'</span>':'')+'</span></button>'+
+  actionHtml(r)+'</div>';
+}
+function currentRows(){
+ if(state.tab==='friends'){
+  return (state.friends||[]).slice()
+   .sort(function(a,b){return b.xp-a.xp||a.name.localeCompare(b.name);})
+   .map(function(r,i){var c=Object.assign({},r);c.rank=i+1;return c;});
+ }
+ if(state.tab==='weekly'){
+  var leagueRows=state.league?rowsOf(state.league)
+   .map(function(r,i){return normRow(r,i,'weekly');}).filter(Boolean):[];
+  var weeklyRows=state.weekly?rowsOf(state.weekly)
+   .map(function(r,i){return normRow(r,i,'weekly');}).filter(Boolean):[];
+  return (leagueRows.length?leagueRows:weeklyRows)
+   .sort(function(a,b){return a.rank-b.rank;});
+ }
+ return (state.global?rowsOf(state.global):[])
+  .map(function(r,i){return normRow(r,i,'all');}).filter(Boolean)
+  .sort(function(a,b){return a.rank-b.rank;});
+}
+function myRow(rows){
+ var me=rows.filter(function(r){return r.me;})[0];
+ if(me)return me;
+ var src=state.tab==='weekly'?state.weekly:state.global;
+ if(src&&src.me){var n=normRow(src.me,0,state.tab==='weekly'?'weekly':'all');
+  if(n){n.me=true;return n;}}
+ return null;
+}
+function renderLeaderboard3(){
+ var page=document.querySelector('[data-edlb]');if(!page)return;
+ state.pageEl=page;
+ var rows=currentRows();
+ var hasData=state.tab==='friends'?state.friends!==null
+  :state.tab==='weekly'?(state.weekly!==null||state.league!==null)
+  :state.global!==null;
+ var tabs=[['all','🌍 الكل'],['friends','🤝 أصدقائي'],['weekly','🗓️ الدوري الأسبوعي']];
+ var html='<h1>المتصدرون 🏆</h1>'+
+  '<p class="edlb-sub">تنافس مع الطلاب في نقاط الخبرة XP واصعد بين الدوريات.</p>'+
+  /* class edlb2-tabs keeps the previous redesign layer from re-rendering over us */
+  '<div class="edlb2-tabs edlb3-tabs" role="tablist">'+tabs.map(function(t){
+   return '<button type="button" class="edlb2-tab" role="tab" data-edlb3-tab="'+t[0]+
+    '" aria-selected="'+(state.tab===t[0])+'">'+t[1]+'</button>';}).join('')+'</div>';
+ if(state.loading&&!hasData){
+  html+='<div class="edlb-empty">جارٍ تحميل الترتيب…</div>';
+ }else if(!rows.length){
+  if(!sess())
+   html+='<div class="edlb-empty">🏆<br><b>سجّل الدخول لترى المتصدرين</b><br>'+
+    'وأكمل درساً أو اختباراً لتكسب XP وتظهر هنا.</div>';
+  else if(state.tab==='friends')
+   html+='<div class="edlb-empty">🤝<br><b>لا أصدقاء بعد</b><br>'+
+    'أضف أصدقاء من تبويب «الكل» وسيظهر ترتيبهم هنا حسب XP.</div>';
+  else if(!hasData)
+   html+='<div class="edlb-empty">تعذّر تحميل الترتيب الآن.<br>'+
+    '<button type="button" class="edlb3-add" data-edlb3-retry style="margin-top:10px">إعادة المحاولة</button></div>';
+  else
+   html+='<div class="edlb-empty">🏆<br><b>لا يوجد متصدرون بعد</b><br>'+
+    'أكمل درساً أو اختباراً لتكسب XP وتظهر هنا.</div>';
+ }else{
+  html+=podiumHtml(rows);
+  if(state.tab==='weekly'){
+   var ws=(state.weekly&&state.weekly.week_start)||
+          (state.league&&state.league.season&&state.league.season.week_start)||'';
+   var we=(state.weekly&&state.weekly.week_end)||
+          (state.league&&state.league.season&&state.league.season.week_end)||'';
+   html+='<div class="edlb-legend"><span class="edlb-zone-up">▲ منطقة الصعود: 1–10</span>'+
+    '<span class="edlb-zone-mid">➖ المنطقة الآمنة: 11–25</span>'+
+    '<span class="edlb-zone-down">▼ منطقة الهبوط: آخر 5</span></div>'+
+    '<p style="opacity:.8;margin:4px 0">نقاط هذا الأسبوع فقط'+
+    (ws?' · من '+esc(String(ws).slice(0,10)):'')+
+    (we?' إلى '+esc(String(we).slice(0,10)):'')+' (بتوقيت السعودية)</p>';
+  }
+  var rest=rows.slice(3);
+  html+='<div id="edLb3List">'+(rest.length?rest.map(rowHtml).join('')
+   :'<div class="edlb-empty">هؤلاء كل المتصدرين حتى الآن 🏆</div>')+'</div>';
+ }
+ if(state.tab==='friends'){
+  var gme=state.global&&state.global.me?normRow(state.global.me,0,'all'):null;
+  if(gme)html+='<div class="edlb-mebar"><b>نقاطك: ⚡ '+gme.xp+' XP</b>'+
+   ' · مركزك العام: '+gme.rank+'</div>';
+ }else{
+  var me=myRow(rows);
+  if(me)html+='<div class="edlb-mebar"><b>مركزك: '+me.rank+'</b> · ⚡ '+me.xp+' XP</div>';
+  else if(sess()&&rows.length)
+   html+='<div class="edlb-mebar">لم تظهر في الترتيب بعد — أكمل درساً أو اختباراً لتكسب XP.</div>';
+ }
+ html+='<p class="edlb3-note">يتم تحديث الترتيب بشكل دوري حسب نقاط الخبرة (XP)</p>';
+ page.setAttribute('data-edlb3','1');
+ page.innerHTML=html;
+ page.querySelectorAll('[data-edlb3-tab]').forEach(function(b){
+  b.onclick=function(){
+   if(state.tab===b.getAttribute('data-edlb3-tab'))return;
+   state.tab=b.getAttribute('data-edlb3-tab');renderLeaderboard3();
+   if(!state.loadedOnce)loadLeaderboard3();};});
+ var retry=page.querySelector('[data-edlb3-retry]');
+ if(retry)retry.onclick=function(){loadLeaderboard3();};
+ page.querySelectorAll('[data-edlb3-add]').forEach(function(b){
+  b.onclick=async function(){
+   var uid=b.getAttribute('data-edlb3-add');
+   if(!sess()){toast2('سجّل الدخول أولاً لإضافة صديق');return;}
+   b.disabled=true;b.textContent='جارٍ الإرسال…';
+   var r=await rpc('ed_friend_request_send',{p_user:uid});
+   if(r.ok){
+    if(!state.requests)state.requests={incoming:[],outgoing:[]};
+    if(state.requests.outgoing.indexOf(uid)<0)state.requests.outgoing.push(uid);
+    toast2('✅ أُرسل طلب الصداقة');
+    renderLeaderboard3();
+   }else{
+    b.disabled=false;b.textContent='➕ إضافة صديق';
+    var m=(r.j&&(r.j.message||r.j.error))||'';
+    toast2(/already/.test(m)?'أرسلت له طلباً من قبل، بانتظار رده.'
+     :'تعذّر إرسال الطلب الآن، حاول مرة أخرى.');
+   }};});
+}
+function requestIds(list){
+ return (Array.isArray(list)?list:[]).map(function(x){
+  if(!x||typeof x!=='object')return null;
+  var u=x.user||x;
+  return u.user_id||u.id||x.requester_id||x.addressee_id||x.from_id||null;
+ }).filter(Boolean);
+}
+async function loadLeaderboard3(){
+ if(state.loading)return;state.loading=true;renderLeaderboard3();
+ try{
+  var jobs=[
+   rpc('ed_leaderboard_global',{p_limit:50}).then(function(r){
+    if(r.ok)state.global=r.j;}),
+   rpc('ed_leaderboard_weekly',{p_limit:50}).then(function(r){
+    if(r.ok)state.weekly=r.j;}),
+   rpc('ed_my_league',{}).then(function(r){
+    if(r.ok)state.league=r.j;}),
+   rpc('ed_friends_list',{}).then(function(r){
+    if(r.ok)state.friends=rowsOf(r.j)
+     .map(function(x,i){return normRow(x,i,'friends');}).filter(Boolean)
+     .filter(function(x){return !x.me&&x.relation!=='self';});}),
+   rpc('ed_friend_requests_list',{}).then(function(r){
+    if(r.ok&&r.j)state.requests={
+     incoming:requestIds(r.j.incoming),outgoing:requestIds(r.j.outgoing)};})
+  ];
+  await Promise.all(jobs);
+ }catch(e){}
+ state.loading=false;state.loadedOnce=true;
+ if(document.querySelector('[data-edlb]'))renderLeaderboard3();
+}
+
+/* ---------------- training ---------------- */
+/* Pro sections = the existing pro-gate list (english-diploma-pro-gate
+   PRO_ACTS) + voice chat (its own tile, Pro-only). s:tests (placement/
+   level tests), foundation, community and friends are free: no badge. */
+var PRO_ACTS={'s:reading':1,'s:listening':1,'s:talk':1,'s:writing':1,
+ 's:vocab':1,'s:daily':1,'s:spec':1,'s:report':1,'s:grammar':1,'x:dict':1,
+ 'x:pron':1,'x:flash':1,'x:tutor':1,'s:mock':1,'s:errbook':1,'x:certs':1,
+ 'x:badges':1,'study':1,'study-progress':1};
+var PRO_LABELS={'القراءة':1,'الاستماع':1,'المحادثة':1,'الكتابة':1,'القاموس':1,
+ 'استوديو النطق':1,'المفردات':1,'المراجعة اليومية':1,'بطاقات المراجعة':1,
+ 'مدرّس الذكاء':1,'مركز المذاكرة':1,'التخصصات':1,'اختبار محاكاة':1,
+ 'دفتر أخطائي':1,'محادثة صوتية':1};
+var FREE_LABELS={'التأسيسية':1,'مجتمع ديبلوما':1,'الأصدقاء':1,'الاختبارات':1};
+function tileIsPro(tile){
+ var act=tile.getAttribute('data-act');
+ if(act)return !!PRO_ACTS[act];
+ if(tile.hasAttribute('data-vc-tile'))return true;
+ var label=tile.getAttribute('data-edhi-tile')||'';
+ if(PRO_LABELS[label])return true;
+ if(FREE_LABELS[label])return false;
+ /* unknown tile: keep whatever badge the earlier layers gave it */
+ return !!tile.querySelector('.edhi-pro');
+}
+function trainingTransform3(){
+ if(document.body.getAttribute('data-tab')!=='practice')return;
+ var grid=document.getElementById('edTrainingIcons');if(!grid)return;
+ var page=grid.closest('.dsPage')||grid.parentNode;
+ if(page&&!document.getElementById('edLbTrainTitle')){
+  var title=document.createElement('div');
+  title.id='edLbTrainTitle';
+  title.textContent='تمارين متنوعة لتطوير مهاراتك في الإنجليزية';
+  grid.parentNode.insertBefore(title,grid);
+ }
+ grid.querySelectorAll('.edhi-tile').forEach(function(tile){
+  var pro=tileIsPro(tile);
+  var badge=tile.querySelector('.edhi-pro');
+  if(pro&&!badge){
+   badge=document.createElement('span');
+   badge.className='edhi-pro';badge.textContent='احترافي';
+   tile.insertBefore(badge,tile.firstChild);
+  }else if(!pro&&badge){
+   badge.remove();
+  }else if(badge&&badge.textContent!=='احترافي'){
+   badge.textContent='احترافي';
+  }
+ });
+}
+
+/* ---------------- wiring ---------------- */
+var scheduled=0;
+function schedule(){
+ if(scheduled)return;
+ scheduled=setTimeout(function(){
+  scheduled=0;
+  try{
+   injectCss();
+   var page=document.querySelector('[data-edlb]');
+   if(page&&(!page.hasAttribute('data-edlb3')||page!==state.pageEl)){
+    /* first sight of this leaderboard page (or an earlier layer
+       re-rendered over us): draw ours, then refresh data */
+    renderLeaderboard3();
+    loadLeaderboard3();
+   }
+   var search=document.getElementById('edLbSearch');
+   if(search)search.remove(); /* leaderboard search was deleted by Mohammed */
+   trainingTransform3();
+  }catch(e){}
+ },30);
+}
+try{new MutationObserver(schedule).observe(document.body,
+ {childList:true,subtree:true,attributes:true,attributeFilter:['data-tab']});}catch(e){}
+setInterval(schedule,1200);
+injectCss();schedule();
+window.__edLbTrain={render:renderLeaderboard3,load:loadLeaderboard3,
+ training:trainingTransform3,state:state,
+ setTab:function(t){state.tab=t;renderLeaderboard3();}};
+})();
+
+</script>
+<script id="ed-layer-explain">
+/* =====================================================================
+   Diploma English — «شرح الدرس» explain-node flow layer (LAST layer,
+   injected before </body>, after english-diploma-path-all).
+
+   Problem: the path layer's explain node renders the WHOLE lesson
+   explanation (L.steps[], 3-10 parts) as one long text wall in a
+   single card (stepExplain), and silently drops every part's own
+   «جرّب بنفسك» question (st.q).
+
+   This layer converts ONLY that first step of the explain node into
+   full-screen alternating screens inside the same lesson/node:
+       explain part 1  ->  exercise on part 1
+       explain part 2  ->  exercise on part 2
+       ... until every part is explained and practised ...
+       summary screen (original «تذكّر» note, verbatim)
+   then hands back to the ORIGINAL node flow untouched: examples,
+   vocabulary and the node's original exercises run exactly as before
+   (same objects, same grading, same finishNode/XP/unlock), and every
+   other node is completely unchanged.
+
+   Preservation by construction:
+   - Exercises go through the global renderEx(), the single question
+     renderer every system hooks: energy (-1/attempt, zero-energy
+     block), gems/streak, error notebook (دفتر أخطائي) capture,
+     «متابعة» continue button (phase-B layer), auto-audio of ex.say
+     and the speaker button. Nothing is re-implemented.
+   - noteAns() is called on every answer, exactly like stepEx does,
+     so SRS wrong-answer tracking keeps working.
+   - English phrases in the explanation keep their original markup
+     (.en.say spans speak via the global handler; <b>/<strong>
+     English gets the same tap-to-speak wiring stepExplain used).
+   - Progress: node completion, score, stars, XP and unlocking still
+     come from the original finishNode(); the in-node progress bar is
+     advanced through the sub-screens and restored on hand-back.
+   - Back button, lesson timer chip and node header stay the
+     original ones (only #edpStep content is replaced).
+   - Sub-screen position survives an app switch (localStorage);
+     pressing back / navigating away abandons it, like the attempt.
+
+   Exercise for a part, in priority order (deterministic per lesson):
+   1. the part's own authored question st.q (previously dropped);
+   2. a question on a lesson-vocabulary word that actually appears
+      in this part's text (meaning / reverse / gap / listening,
+      rotating) — same shapes the path layer synthesises;
+   3. a listening question on an English phrase from this part;
+   4. a lesson-vocabulary question (intro/summary parts with no
+      English content of their own).
+   No explanation content is deleted: every part's heading and body
+   HTML render verbatim, one part per screen.
+   ===================================================================== */
+(function () {
+'use strict';
+if (window.__edExplainFlow) return;
+
+/* ---------------- CSS: one part fills the screen ---------------- */
+var css = document.createElement('style');
+css.id = 'english-diploma-explain-flow-css';
+css.textContent =
+  '.edxf-act{min-height:calc(100dvh - 118px);display:flex;flex-direction:column}' +
+  '.edxf-act #edpStep{flex:1;display:flex;flex-direction:column}' +
+  '.edxf-screen{flex:1;display:flex;flex-direction:column;animation:edxfIn .25s ease}' +
+  '@keyframes edxfIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}' +
+  '.edxf-meta{display:flex;align-items:center;gap:8px;margin:2px 0 10px;flex-wrap:wrap}' +
+  '.edxf-chip{background:#ecfdf5;border:1px solid #99f6e4;color:#0f766e;border-radius:999px;' +
+    'padding:3px 12px;font-weight:800;font-size:.85rem}' +
+  '.edxf-chip.ex{background:#fffbeb;border-color:#fcd34d;color:#b45309}' +
+  '.edxf-count{color:#64748b;font-weight:700;font-size:.85rem}' +
+  '.edxf-dots{display:flex;gap:4px;margin-inline-start:auto}' +
+  '.edxf-dots i{width:22px;height:6px;border-radius:99px;background:#e2e8f0;display:block}' +
+  '.edxf-dots i.done{background:#14b8a6}.edxf-dots i.now{background:#f59e0b}' +
+  'html[data-theme="dark"] .edxf-chip,body.dark .edxf-chip{background:#0b2e2a;color:#5eead4}' +
+  'html[data-theme="dark"] .edxf-chip.ex,body.dark .edxf-chip.ex{background:#2a1e05;color:#fcd34d}' +
+  '.edxf-card{flex:1;display:flex;flex-direction:column}' +
+  '.edxf-card h2{margin:4px 0 6px;font-size:1.35rem;line-height:1.5}' +
+  '.edxf-lesson{opacity:.75;margin-bottom:8px}' +
+  '.edxf-lesson b{display:block;font-size:1.05rem;opacity:1}' +
+  '.edxf-body{font-size:1.06rem;line-height:2;overflow-wrap:break-word}' +
+  '.edxf-body p{margin:0 0 12px}' +
+  '.edxf-body table{border-collapse:collapse;width:100%;font-size:.95rem;line-height:1.7}' +
+  '.edxf-body td,.edxf-body th{border:1px solid rgba(100,116,139,.35);padding:8px 10px;text-align:start}' +
+  '.edxf-tablewrap{overflow-x:auto;max-width:100%;margin:0 0 12px;-webkit-overflow-scrolling:touch}' +
+  '.edxf-body img{max-width:100%;height:auto}' +
+  '.edxf-next-hint{text-align:center;color:#64748b;font-weight:700;margin:14px 0 0}' +
+  '.edxf-screen{padding-bottom:92px}' +
+  '.edxf-screen .edp-cont,.edxf-screen [data-ed-continue]{position:fixed;' +
+    'bottom:calc(74px + env(safe-area-inset-bottom));inset-inline:14px;' +
+    'max-width:612px;margin-inline:auto;z-index:60;' +
+    'box-shadow:0 8px 20px rgba(4,120,87,.35)}' +
+  '.edxf-sum{text-align:center;justify-content:center}' +
+  '.edxf-sum .big{font-size:2.4rem;font-weight:800;margin:8px 0}' +
+  '@media(max-width:380px){.edxf-body{font-size:1rem}.edxf-card h2{font-size:1.2rem}}';
+document.head.appendChild(css);
+
+/* ---------------- helpers ---------------- */
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+  });
+}
+function hash(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
+function stripHtml(html) {
+  var d = document.createElement('div'); d.innerHTML = html || '';
+  return (d.textContent || '').replace(/\s+/g, ' ').trim();
+}
+function partsOf(L) {
+  if (L && L.steps && L.steps.length) return L.steps;
+  if (L && L.tip) return [{ k: 'الفكرة', h: L.ar || '', b: L.tip }];
+  return [];
+}
+function vocabOf(L) {
+  return (L.vocab || []).filter(function (w) { return w && w.en && w.ar; });
+}
+function distractors(v, w, field, n, seed) {
+  var out = [], seen = {}; seen[w[field]] = 1;
+  for (var i = 0; i < v.length && out.length < n; i++) {
+    var c = v[(seed + i * 7) % v.length];
+    if (c && !seen[c[field]]) { seen[c[field]] = 1; out.push(c[field]); }
+  }
+  return out;
+}
+function escRe(s) { return String(s).replace(/[.*+?^()|[\]\\]/g, '\\$&'); }
+
+/* English worth speaking from an authored question: the English run
+   inside the question itself (never the correct option — that would
+   leak the answer through the auto-audio). */
+function englishFromQuestion(q) {
+  var t = stripHtml(q);
+  if (/___/.test(t)) return ''; /* gap question: speaking it needs the answer */
+  var runs = t.match(/[A-Za-z][A-Za-z ,.'!?/-]{8,70}/g) || [];
+  runs = runs.map(function (r) { return r.trim().replace(/[-,/]+$/, ''); })
+             .filter(function (r) { return r.split(/\s+/).length >= 3; });
+  if (!runs.length) return '';
+  runs.sort(function (a, b) { return b.length - a.length; });
+  return runs[0];
+}
+
+/* One exercise on one explanation part. Same exercise shapes the
+   path layer synthesises ({t:'mc'|'listen',q,o,a,why,say,_lid}), so
+   renderEx + energy/gems/error-notebook/continue/audio all apply. */
+function buildExercise(L, part, i) {
+  var seed = hash(L.id + ':' + i);
+  var v = vocabOf(L);
+
+  /* 1) the part's own authored «جرّب بنفسك» question */
+  var q = part && part.q;
+  if (q && q.q && Array.isArray(q.o) && q.o.length >= 2 &&
+      typeof q.a === 'number' && q.a >= 0 && q.a < q.o.length) {
+    return { t: 'mc', q: q.q, o: q.o.slice(), a: q.a, why: q.why || '',
+             say: englishFromQuestion(q.q), _lid: L.id, _edxf: 'authored' };
+  }
+
+  var bodyText = stripHtml(part && part.b);
+
+  /* 2) a lesson word that appears in this part's own text */
+  var hits = v.filter(function (w) {
+    return new RegExp('\\b' + escRe(w.en) + '\\b', 'i').test(bodyText);
+  });
+  var w = null, src = '';
+  if (hits.length) { w = hits[seed % Math.min(hits.length, 3)]; src = 'part-vocab'; }
+
+  /* 3) an English phrase from this part: listen and choose it */
+  if (!w) {
+    var d = document.createElement('div'); d.innerHTML = (part && part.b) || '';
+    var phrases = [], seenP = {};
+    d.querySelectorAll('.en,.say,b,strong').forEach(function (el) {
+      var t = (el.textContent || '').trim();
+      if (/[A-Za-z]{2,}/.test(t) && t.length >= 2 && t.length <= 70 && !seenP[t]) {
+        seenP[t] = 1; phrases.push(t);
+      }
+    });
+    if (phrases.length && v.length >= 3) {
+      var phrase = phrases[seed % phrases.length];
+      var pool = [];
+      partsOf(L).forEach(function (p2, j) {
+        if (j === i) return;
+        var d2 = document.createElement('div'); d2.innerHTML = p2.b || '';
+        d2.querySelectorAll('.en,.say,b,strong').forEach(function (el) {
+          var t = (el.textContent || '').trim();
+          if (/[A-Za-z]{2,}/.test(t) && t.length <= 70 && t !== phrase &&
+              pool.indexOf(t) < 0) pool.push(t);
+        });
+      });
+      v.forEach(function (x) { if (x.en !== phrase && pool.indexOf(x.en) < 0) pool.push(x.en); });
+      var opts = [phrase];
+      for (var k = 0; k < pool.length && opts.length < 4; k++) {
+        var c = pool[(seed + k * 5) % pool.length];
+        if (opts.indexOf(c) < 0) opts.push(c);
+      }
+      if (opts.length >= 3) {
+        return { t: 'listen', say: phrase, o: opts, a: 0,
+                 why: 'من شرح هذا الجزء: <span class="en" dir="ltr">' + esc(phrase) + '</span>',
+                 _lid: L.id, _edxf: 'part-phrase' };
+      }
+    }
+  }
+
+  /* 4) fallback: a lesson word by position (intro/summary parts) */
+  if (!w && v.length) { w = v[(i * 3 + seed) % v.length]; src = 'lesson-vocab'; }
+  if (!w) return null;
+
+  var kinds = ['meaning', 'reverse', 'gap', 'listen'];
+  var kind = kinds[i % kinds.length];
+  if (kind === 'gap') {
+    var re = new RegExp('\\b' + escRe(w.en) + '\\b', 'i');
+    if (!w.ex || !re.test(w.ex)) kind = 'meaning';
+    else return { t: 'mc',
+      q: 'أكمل الجملة: <span class="en" dir="ltr">' + esc(w.ex.replace(re, '___')) + '</span>',
+      o: [w.en].concat(distractors(v, w, 'en', 3, seed)), a: 0, say: w.ex,
+      why: esc(w.en) + ' = ' + esc(w.ar), _lid: L.id, _edxf: src + ':gap' };
+  }
+  if (kind === 'reverse') {
+    /* no say here: speaking the answer before answering would leak it */
+    return { t: 'mc', q: 'ما الكلمة الإنجليزية لـ «' + esc(w.ar) + '»؟',
+      o: [w.en].concat(distractors(v, w, 'en', 3, seed)), a: 0,
+      why: esc(w.en) + ' = ' + esc(w.ar) +
+           (w.ex ? '<br><span class="en" dir="ltr">' + esc(w.ex) + '</span>' : ''),
+      _lid: L.id, _edxf: src + ':reverse' };
+  }
+  if (kind === 'listen') {
+    return { t: 'listen', say: w.en,
+      o: [w.en].concat(distractors(v, w, 'en', 3, seed)), a: 0,
+      why: esc(w.en) + ' = ' + esc(w.ar), _lid: L.id, _edxf: src + ':listen' };
+  }
+  return { t: 'mc', q: 'ما معنى <span class="en">' + esc(w.en) + '</span>؟',
+    o: [w.ar].concat(distractors(v, w, 'ar', 3, seed)), a: 0, say: w.en,
+    why: w.ex ? '<span class="en" dir="ltr">' + esc(w.ex) + '</span>'
+              : esc(w.en) + ' = ' + esc(w.ar),
+    _lid: L.id, _edxf: src + ':meaning' };
+}
+
+/* Screen plan for a lesson: explain/exercise alternating per part,
+   then the summary. Pure data — used by the runner and by tests to
+   audit completeness for every lesson without walking each one. */
+function buildScreens(L) {
+  var parts = partsOf(L), screens = [];
+  parts.forEach(function (part, i) {
+    screens.push({ type: 'explain', part: i, k: part.k || '', h: part.h || '',
+                   b: part.b || '' });
+    var ex = buildExercise(L, part, i);
+    if (ex) screens.push({ type: 'exercise', part: i, k: part.k || '', ex: ex });
+  });
+  screens.push({ type: 'summary', part: -1 });
+  return screens;
+}
+
+/* ---------------- runner ---------------- */
+var LS_KEY = 'ed-explain-flow-v1';
+var session = null; /* {nodeId,lv,L,screens,idx,ok,graded,pathAdvance,ourNext,stepsTotal,host,act} */
+
+function savePos() {
+  try {
+    if (!session) { localStorage.removeItem(LS_KEY); return; }
+    localStorage.setItem(LS_KEY, JSON.stringify({
+      nodeId: session.nodeId, idx: session.idx,
+      ok: session.ok, graded: session.graded, at: Date.now()
+    }));
+  } catch (e) {}
+}
+function clearPos() { try { localStorage.removeItem(LS_KEY); } catch (e) {} }
+function loadPos(nodeId, total) {
+  try {
+    var s = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+    if (s && s.nodeId === nodeId && typeof s.idx === 'number' &&
+        s.idx > 0 && s.idx < total && Date.now() - (s.at || 0) < 7 * 864e5) return s;
+  } catch (e) {}
+  return null;
+}
+
+function metaHtml(scr) {
+  var parts = partsOf(session.L).length;
+  var dots = '';
+  for (var i = 0; i < parts; i++) {
+    dots += '<i class="' + (i < scr.part ? 'done' : i === scr.part ? 'now' : '') + '"></i>';
+  }
+  var isEx = scr.type === 'exercise';
+  return '<div class="edxf-meta">' +
+    '<span class="edxf-chip' + (isEx ? ' ex' : '') + '">' +
+      (scr.type === 'summary' ? 'خلاصة الشرح'
+        : (isEx ? '✏️ تمرين على هذا الجزء' : '📖 شرح') +
+          (scr.k ? ' · ' + esc(scr.k) : '')) + '</span>' +
+    (scr.type === 'summary' ? ''
+      : '<span class="edxf-count">الجزء ' + (scr.part + 1) + ' من ' + parts + '</span>') +
+    '<span class="edxf-dots" aria-hidden="true">' + dots + '</span></div>';
+}
+
+function syncProgressBar() {
+  try {
+    var bar = session.act.querySelector('.edp-pbar i');
+    if (!bar) return;
+    var total = session.stepsTotal || 6;
+    var pct = Math.round(100 * (session.idx / session.screens.length) / total);
+    bar.style.width = pct + '%';
+  } catch (e) {}
+}
+
+function wireSpeak(host) {
+  /* same wiring stepExplain used: English <b>/<strong> speaks on tap
+     (.en.say spans already speak via the app's global handler) */
+  host.querySelectorAll('b,strong').forEach(function (el) {
+    var t = el.textContent.trim();
+    if (/^[A-Za-z][A-Za-z ,.'-]{1,60}$/.test(t) && !el.closest('.say')) {
+      el.style.cursor = 'pointer'; el.title = 'استمع';
+      el.onclick = function () { try { speak(t); } catch (e) {} };
+    }
+  });
+  host.querySelectorAll('table').forEach(function (tb) {
+    if (tb.parentNode && tb.parentNode.classList.contains('edxf-tablewrap')) return;
+    var wrap = document.createElement('div');
+    wrap.className = 'edxf-tablewrap';
+    tb.parentNode.insertBefore(wrap, tb); wrap.appendChild(tb);
+  });
+}
+
+function contButton(host, label, onTap) {
+  var b = document.createElement('button');
+  b.type = 'button'; b.className = 'edp-cont';
+  b.setAttribute('data-edxf-cont', '1');
+  b.textContent = label;
+  b.onclick = function () { if (b.disabled) return; b.disabled = true; onTap(); };
+  host.appendChild(b);
+  return b;
+}
+
+function renderScreen() {
+  if (!session) return;
+  var scr = session.screens[session.idx];
+  var host = session.host;
+  if (!host || !host.isConnected) { endSession(false); return; }
+  syncProgressBar();
+  savePos();
+  window.scrollTo(0, 0);
+
+  if (scr.type === 'explain') {
+    var first = scr.part === 0;
+    host.innerHTML =
+      '<div class="edxf-screen" data-edxf-type="explain" data-edxf-part="' + scr.part + '">' +
+      metaHtml(scr) +
+      '<div class="edp-card edxf-card">' +
+      (first
+        ? '<div class="edxf-lesson"><b>' + esc(session.L.ar || '') + '</b>' +
+          '<span dir="ltr">' + esc(session.L.en || '') + '</span></div>'
+        : '') +
+      '<h2>' + esc(scr.h) + '</h2>' +
+      '<div class="edxf-body">' + (scr.b || '') + '</div>' +
+      '<p class="edxf-next-hint">التالي: تمرين قصير على هذا الجزء ✏️</p>' +
+      '</div></div>';
+    wireSpeak(host);
+    contButton(host.querySelector('.edxf-screen'), 'فهمت — متابعة', next);
+    return;
+  }
+
+  if (scr.type === 'exercise') {
+    host.innerHTML =
+      '<div class="edxf-screen" data-edxf-type="exercise" data-edxf-part="' + scr.part + '">' +
+      metaHtml(scr) +
+      '<div class="edp-card edxf-card"><div data-edxf-exhost></div></div></div>';
+    var exHost = host.querySelector('[data-edxf-exhost]');
+    var fired = false;
+    try {
+      renderEx(scr.ex, exHost, null, function (res) {
+        if (fired) return; fired = true;
+        if (res && !res.skipped && !res.skippedTask) {
+          session.graded++; if (res.ok) session.ok++;
+          try {
+            if (typeof noteAns === 'function') noteAns(scr.ex, res.ok, session.L.id);
+          } catch (e) {}
+          savePos();
+        }
+        /* «متابعة» is added by the phase-B layer and calls
+           window.__edAutoNext, which is our next() during the flow.
+           Safety net only if that layer ever stops adding it. */
+        setTimeout(function () {
+          if (session && exHost.isConnected &&
+              !exHost.querySelector('[data-ed-continue]') &&
+              !host.querySelector('[data-edxf-cont]')) {
+            contButton(host.querySelector('.edxf-screen'), 'متابعة', next);
+          }
+        }, 600);
+      });
+    } catch (e) {
+      exHost.innerHTML = '<p>تعذّر عرض هذا التمرين.</p>';
+      contButton(host.querySelector('.edxf-screen'), 'متابعة', next);
+    }
+    return;
+  }
+
+  /* summary: original «تذكّر» note verbatim + part-exercise result */
+  var pct = session.graded ? Math.round(100 * session.ok / session.graded) : 100;
+  host.innerHTML =
+    '<div class="edxf-screen" data-edxf-type="summary" data-edxf-part="-1">' + metaHtml(scr) +
+    '<div class="edp-card edxf-card edxf-sum">' +
+    '<h2>أكملت شرح الدرس 🎉</h2>' +
+    '<div class="big">' + pct + '%</div>' +
+    '<p>أجبت عن ' + session.ok + ' من ' + session.graded +
+      ' من تمارين أجزاء الشرح.</p>' +
+    '<p><b>تذكّر:</b> الفكرة الواحدة تتعلّمها هنا بعدة طرق — اسمعها، تحدّث بها، اكتبها، ثم واجهها في التحدي.</p>' +
+    '<p class="edxf-next-hint">التالي: أمثلة وكلمات الدرس ثم تمارين العقدة</p>' +
+    '</div></div>';
+  contButton(host.querySelector('.edxf-screen'), 'متابعة', next);
+}
+
+function next() {
+  if (!session) return true;
+  session.idx++;
+  if (session.idx >= session.screens.length) { handBack(); return true; }
+  renderScreen();
+  return true;
+}
+
+/* Explanation finished: restore the path layer's advance and call it
+   once, so examples / vocab / original exercises / finishNode run
+   exactly as they did before this layer existed. */
+function handBack() {
+  var s = session;
+  session = null;
+  clearPos();
+  if (window.__edAutoNext === s.ourNext) window.__edAutoNext = s.pathAdvance;
+  try { s.act.classList.remove('edxf-act'); } catch (e) {}
+  if (typeof s.pathAdvance === 'function') s.pathAdvance();
+}
+
+function endSession(restoreAdvance) {
+  if (!session) return;
+  var s = session;
+  session = null;
+  if (restoreAdvance && window.__edAutoNext === s.ourNext) {
+    window.__edAutoNext = s.pathAdvance;
+  }
+}
+
+function tryTakeover() {
+  var act = document.querySelector('[data-edp-activity]');
+  if (!act) {
+    /* activity gone (back / tab navigation): abandon like the
+       attempt itself; restore the original advance wiring */
+    if (session) { clearPos(); endSession(true); }
+    return;
+  }
+  if (session) {
+    if (session.act !== act &&
+        act.getAttribute('data-edp-activity') !== session.nodeId) {
+      clearPos(); endSession(true);
+    } else return;
+  }
+  var nodeId = act.getAttribute('data-edp-activity') || '';
+  if (!/#explain#\d+$/.test(nodeId)) return;
+  var host = act.querySelector('#edpStep');
+  if (!host || host.querySelector('[data-edxf-type]')) return;
+  /* only the original explanation wall: its card + «فهمت — متابعة».
+     Later steps (examples/vocab/exercises) never match, and a node
+     resumed past the explanation is left exactly as it was. */
+  var cont = host.querySelector('.edp-cont');
+  if (!cont || cont.textContent.indexOf('فهمت') < 0) return;
+  if (!host.querySelector('.edp-card h2')) return;
+  if (typeof LESSONS === 'undefined' || typeof renderEx !== 'function') return;
+
+  var lessonId = nodeId.split('#')[0];
+  var L = null;
+  for (var i = 0; i < LESSONS.length; i++) {
+    if (LESSONS[i].id === lessonId) { L = LESSONS[i]; break; }
+  }
+  if (!L || !partsOf(L).length) return;
+
+  var lv = act.getAttribute('data-edr-map') || L.level;
+  var stepsTotal = 6;
+  try {
+    if (window.__edPath && window.__edPath.nodesOfLevel) {
+      var found = window.__edPath.nodesOfLevel(lv)
+        .filter(function (n) { return n.id === nodeId; })[0];
+      if (found) stepsTotal = found.steps;
+    }
+  } catch (e) {}
+
+  var screens = buildScreens(L);
+  var saved = loadPos(nodeId, screens.length);
+  session = {
+    nodeId: nodeId, lv: lv, L: L, screens: screens,
+    idx: saved ? saved.idx : 0,
+    ok: saved ? (saved.ok || 0) : 0,
+    graded: saved ? (saved.graded || 0) : 0,
+    pathAdvance: window.__edAutoNext,
+    ourNext: null, stepsTotal: stepsTotal, host: host, act: act
+  };
+  session.ourNext = function () { return next(); };
+  window.__edAutoNext = session.ourNext;
+  act.classList.add('edxf-act');
+  renderScreen();
+}
+
+/* back / bottom-nav = abandon the attempt: drop saved position.
+   (Capture phase, before the app's own handlers navigate away.) */
+document.addEventListener('click', function (e) {
+  if (!session) return;
+  var b = e.target && e.target.closest
+    ? e.target.closest('#edpActBack,#dsNav button,nav button') : null;
+  if (b) clearPos();
+}, true);
+
+var scheduled = false;
+function schedule() {
+  if (scheduled) return;
+  scheduled = true;
+  requestAnimationFrame(function () {
+    scheduled = false;
+    try { tryTakeover(); } catch (e) {}
+  });
+}
+try {
+  new MutationObserver(schedule)
+    .observe(document.getElementById('page') || document.body,
+             { childList: true, subtree: true });
+} catch (e) {}
+setInterval(schedule, 800);
+schedule();
+
+window.__edExplainFlow = {
+  version: 1,
+  buildExercise: buildExercise,
+  buildScreens: buildScreens,
+  partsOf: partsOf,
+  /* test/debug introspection: current screen + answer index */
+  _current: function () {
+    if (!session) return null;
+    var scr = session.screens[session.idx];
+    return { nodeId: session.nodeId, idx: session.idx,
+             total: session.screens.length, type: scr.type, part: scr.part,
+             ok: session.ok, graded: session.graded,
+             a: scr.ex ? scr.ex.a : null,
+             src: scr.ex ? scr.ex._edxf : null };
+  }
+};
+})();
+
+</script>
 </body></html>
