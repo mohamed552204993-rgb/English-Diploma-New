@@ -38,6 +38,14 @@
 // after which novel phrases wait until tomorrow while all stored
 // lesson audio keeps working.
 //
+// Natural-slow generation is capped to the Amazon free tier per
+// calendar month (Mohammed 2026-12-29): Generative 100k chars,
+// Neural 1M chars, counted in ed_tts_slow_monthly via
+// ed_tts_slow_reserve. Stored slow clips stay free forever; once
+// the month's cap is used, novel slow requests return 429
+// slow_cap and the client plays the normal clip stretched 0.55
+// until next month automatically.
+//
 // Cache hits carry X-TTS-Engine: stored; fresh generations carry
 // polly-generative / polly / gemini. Responses keep the one-year
 // immutable Cache-Control plus a deterministic v7 ETag, so each
@@ -501,6 +509,26 @@ async function dbRateHit(
     return null;
   }
 }
+
+async function slowCapReserve(
+  cfg: StorageCfg | null, engine: string, chars: number,
+): Promise<boolean> {
+  const cap = engine === "generative" ? 100000 : 1000000;
+  if (!cfg) return false; // fail closed: no counter, no paid slow gen
+  try {
+    const r = await fetch(`${cfg.url}/rest/v1/rpc/ed_tts_slow_reserve`, {
+      method: "POST",
+      headers: { ...storageHeaders(cfg), "Content-Type": "application/json" },
+      body: JSON.stringify({ p_engine: engine, p_chars: chars, p_cap: cap }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!r.ok) return false;
+    return (await r.json()) === true;
+  } catch {
+    return false;
+  }
+}
+
 async function generationAllowed(req: Request, cfg: StorageCfg | null): Promise<boolean> {
   const ip = (req.headers.get("cf-connecting-ip") ||
     (req.headers.get("x-forwarded-for") || "").split(",")[0] || "unknown").trim();
@@ -590,6 +618,19 @@ Deno.serve(async (req) => {
     }
   } else {
     console.error("tts_storage_not_configured");
+  }
+
+  // Novel natural-slow English: reserve against this month's
+  // Amazon free-tier chars first (see header). Arabic Gemini slow
+  // is not Polly and is not counted here.
+  if (slow && !isArabic) {
+    const okCap = await slowCapReserve(cfg, pollySpec.engine, text.length);
+    if (!okCap) {
+      return new Response("slow_cap", {
+        status: 429,
+        headers: { ...cors, "Retry-After": "86400", "X-TTS-Engine": "slow-cap" },
+      });
+    }
   }
 
   // Miss: novel text = paid generation, rate-limited (see header).
