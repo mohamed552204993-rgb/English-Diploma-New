@@ -15577,7 +15577,7 @@ function cardHtml(st){
  if(!st)return '<div class="card" id="edSubCard"><b>الاشتراك والدعوات</b>'+
   '<p style="margin:6px 0">سجّل الدخول لعرض خطتك وكود دعوتك. ادعُ صديقاً واكسب أسبوعاً مجانياً 🎁</p></div>';
  var sub=st.subscription||{},pro=!!sub.is_pro,code=(st.profile&&st.profile.referral_code)||'';
- return '<div class="card" id="edSubCard"><b>'+(pro?'⭐ الخطة الاحترافية':'الخطة المجانية')+'</b>'+
+ return '<div class="card" id="edSubCard"><b>'+(pro?'الخطة الاحترافية':'الخطة المجانية')+'</b>'+
   (pro&&sub.current_period_end?'<p style="margin:6px 0">اشتراكك الاحترافي حتى '+esc(fmtDate(sub.current_period_end))+'</p>'
    :'<p style="margin:6px 0">دروس A1 إلى C2 فقط في المجانية، وباقي المزايا بالاحترافية 20 ريالاً شهرياً (الدفع قريباً).</p>')+
   (code?'<p style="margin:6px 0">كود دعوتك: <b dir="ltr">'+esc(code)+'</b></p>':'')+
@@ -15786,7 +15786,7 @@ placeHud();setInterval(placeHud,1500);
 document.addEventListener('ed-pro-changed',function(){renderHud();});
 function fmtNext(s){if(!s)return '';var m=Math.floor(s/60),ss=s%60;
  return t('النقطة التالية بعد ','Next point in ')+m+':'+String(ss).padStart(2,'0');}
-function renderHud(){var hudEl=document.getElementById('edHud');var pro=isPro();if(hudEl)hudEl.style.display='flex';var e=document.getElementById('edEnergy');if(e)e.textContent=pro?'∞':(state?state.energy:100);if(!state)return;
+function renderHud(){var hudEl=document.getElementById('edHud');var pro=isPro();if(hudEl)hudEl.style.display='flex';var e=document.getElementById('edEnergy');if(e){if(pro){if(!e.querySelector('svg'))e.innerHTML=(window.__edIco?window.__edIco('infinity'):'∞');e.classList.add('ed-inf');}else if(e.classList.contains('ed-inf')){e.textContent=(state?state.energy:100);e.classList.remove('ed-inf');}}if(!state)return;
  var g=document.getElementById('edGems');
  if(g)g.textContent=state.gems;
  var b=document.getElementById('edHudBtn');
@@ -18411,7 +18411,7 @@ function arrowHtml(r,zone){
                        :'<span class="edlb-arrow" style="color:#dc2626">▼'+Math.abs(r.movement)+'</span>';
   if(zone==='up')return'<span class="edlb-arrow" style="color:#16a34a" title="منطقة الصعود">▲</span>';
   if(zone==='down')return'<span class="edlb-arrow" style="color:#dc2626" title="منطقة الهبوط">▼</span>';
-  return'<span class="edlb-arrow" style="opacity:.55" title="منطقة آمنة">➖</span>';
+  return'<span class="edlb-arrow" style="opacity:.55" title="منطقة آمنة">⇄</span>';
 }
 function goldCupHtml(sm){
   return '<span class="edlb-goldcup'+(sm?' sm':'')+'" role="img" aria-label="كأس المركز الأول الذهبي">'+
@@ -18496,7 +18496,7 @@ function fmtCountdown(ms){
 function renderLeaderboard(){
   var page=document.getElementById('page');if(!page)return;
   document.body.setAttribute('data-tab','leaderboard');
-  var ttl=document.querySelector('#dsTop .ttl');if(ttl)ttl.textContent='المتصدرون 🏆';
+  var ttl=document.querySelector('#dsTop .ttl');if(ttl)ttl.textContent='المتصدرون';
   document.querySelectorAll('#dsNav [data-tab]').forEach(function(b){
     if(b.getAttribute('data-tab')==='leaderboard')b.setAttribute('aria-current','page');
     else b.removeAttribute('aria-current');});
@@ -18523,7 +18523,7 @@ function renderLeaderboard(){
     html+='<input class="edlb-search" id="edLbSearch" type="search" placeholder="🔎 ابحث باسم الطالب…" value="'+esc(state.query)+'" aria-label="بحث باسم الطالب">';
     if(zoned){
       html+='<div class="edlb-legend"><span class="edlb-zone-up">▲ منطقة الصعود: 1–10</span>'+
-        '<span class="edlb-zone-mid">➖ المنطقة الآمنة: 11–25</span>'+
+        '<span class="edlb-zone-mid">⇄ المنطقة الآمنة: 11–25</span>'+
         '<span class="edlb-zone-down">▼ منطقة الهبوط: آخر 5</span></div>';
       html+=leaguesHtml(curIdx);
       if(state.league&&state.league.league!=null&&state.league.league!=='')
@@ -18699,7 +18699,7 @@ function injectProfile(){
     '<button type="button" class="dsbtn" id="edRedeemBtn">تفعيل الكود</button></div>'+
     '<p id="edRedeemMsg" style="margin:8px 0" aria-live="polite"></p></div>'+
     '<div class="edlb-card"><h3 style="margin:0 0 6px">🎓 شهاداتي</h3>'+certsHtml()+
-    '<button type="button" class="dsbtn" id="edMyCerts" style="margin-top:10px">عرض الشهادات وتنزيلها PDF ⭐ احترافي</button></div>';
+    '<button type="button" class="dsbtn" id="edMyCerts" style="margin-top:10px">عرض الشهادات وتنزيلها PDF · احترافي</button></div>';
   var anchor=document.getElementById('edSubCard')||head;
   anchor.parentNode.insertBefore(wrap,anchor.nextSibling);
   loadAwards(wrap.querySelector('#edHall'));
@@ -21969,7 +21969,7 @@ function topName(){
  var pen=document.createElement('span');pen.textContent=' ✏️';
  pen.setAttribute('aria-hidden','true');pen.style.cssText='font-size:.55em;vertical-align:middle;opacity:.85';
  h.appendChild(pen);
- var hint=document.createElement('div');hint.textContent='اضغط على اسمك لتغييره ✏️';
+ var hint=document.createElement('div');hint.textContent='اضغط على اسمك لتغييره';
  hint.style.cssText='font-size:.78rem;opacity:.7;margin-top:2px';
  if(h.parentNode)h.parentNode.appendChild(hint);
  h.onclick=function(){openDialog();};
@@ -22372,8 +22372,8 @@ function edfrCard(u,i){
   '</div>'+
   '<div class="edfr-meta">'+pills+'</div>'+
   '<div class="edfr-actions">'+
-   '<button type="button" class="edfr-btn main" data-soc-openprofile="'+uid+'">👤 فتح الملف</button>'+
-   '<button type="button" class="edfr-btn danger" data-soc-remove="'+uid+'">💔 حذف صديق</button>'+
+   '<button type="button" class="edfr-btn main" data-soc-openprofile="'+uid+'">فتح الملف</button>'+
+   '<button type="button" class="edfr-btn danger" data-soc-remove="'+uid+'"><span class="eic" aria-hidden="true">'+(window.__edIco?window.__edIco('user-minus'):'')+'</span> حذف صديق</button>'+
    '<button type="button" class="edfr-btn danger" data-soc-block="'+uid+'">⛔ حظر</button>'+
    '<button type="button" class="edfr-btn" data-soc-report="'+uid+'">🚩 إبلاغ</button>'+
   '</div>'+
@@ -22916,7 +22916,7 @@ function injectReco(){
  if(goals.length)parts.push(t('هدفك: ','Your goal: ')+
   goals.map(function(k){return t(GOALS[k][0],GOALS[k][1]);}).join('، '));
  if(p.minutes)parts.push(p.minutes+t(' دقيقة يومياً',' minutes a day'));
- el.innerHTML='<b>🎯 '+t('مقترح لك حسب إعدادك','Recommended for you')+'</b><span>'+
+ el.innerHTML='<b><span class="eic" aria-hidden="true">'+(window.__edIco?window.__edIco('lightbulb'):'')+'</span> '+t('مقترح لك حسب إعدادك','Recommended for you')+'</b><span>'+
   esc(parts.join(' · '))+'</span>';
  el.onclick=function(){
   if(lv&&window.__edRedesign&&window.__edRedesign.showMap)
@@ -26128,7 +26128,7 @@ async function copyText(t,okMsg){
 function myCodeCardHtml(){
  return '<div class="card" data-fp-mycode style="margin:0 0 12px;line-height:1.9;'+
   'background:linear-gradient(135deg,#ecfdf5,#d1fae5)">'+
-  '<b>🔑 رمز صداقتي</b>'+
+  '<b><span class="eic" aria-hidden="true">'+(window.__edIco?window.__edIco('key'):'')+'</span> رمز صداقتي</b>'+
   '<div style="opacity:.85">شاركه مع زملائك ليجدوك ويضيفوك. رمزك ثابت لا يتغير، '+
   'وهو غير كود الدعوة.</div>'+
   '<div dir="ltr" data-fp-codeval style="font-size:1.7rem;font-weight:800;letter-spacing:2px;'+
@@ -26155,7 +26155,7 @@ function wireMyCodeCard(card){
 /* ---------- search by code (inside friends page) ---------- */
 function codeSearchHtml(){
  return '<div class="card" data-fp-codesearch style="margin:0 0 12px;line-height:1.8">'+
-  '<b>🔑 ابحث برمز الصداقة</b>'+
+  '<b><span class="eic" aria-hidden="true">'+(window.__edIco?window.__edIco('key'):'')+'</span> ابحث برمز الصداقة</b>'+
   '<div style="opacity:.85">أدخل رمز صديقك مثل ABC-7K92X لتشاهد ملفه ثم ترسل له طلباً.</div>'+
   '<div style="display:flex;gap:8px;margin-top:8px">'+
   '<input data-fp-codeinput dir="ltr" type="text" autocomplete="off" autocapitalize="characters" '+
@@ -28604,9 +28604,9 @@ function injectCommunity(){
     b.setAttribute('aria-label','مجتمع ديبلوما');b.title='مجتمع ديبلوما';
     b.style.cssText=friends.style.cssText;
     b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '+
-     'aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>'+
-     '<circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/>'+
-     '<path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
+     'aria-hidden="true"><circle cx="12" cy="12" r="10"/>'+
+     '<path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/>'+
+     '<path d="M2 12h20"/></svg>';
     b.onclick=function(){
       if(window.__edVoiceShare&&window.__edVoiceShare.open)
         window.__edVoiceShare.open();
@@ -29893,7 +29893,7 @@ function render(){
    var ws=(data&&data.week_start)||(state.league&&state.league.week_start)||'';
    var we=(data&&data.week_end)||(state.league&&state.league.week_end)||'';
    html+='<div class="edlb-legend"><span class="edlb-zone-up">▲ منطقة الصعود: 1–10</span>'+
-    '<span class="edlb-zone-mid">➖ المنطقة الآمنة: 11–25</span>'+
+    '<span class="edlb-zone-mid">⇄ المنطقة الآمنة: 11–25</span>'+
     '<span class="edlb-zone-down">▼ منطقة الهبوط: آخر 5</span></div>'+
     '<p style="opacity:.8;margin:4px 0">نقاط هذا الأسبوع فقط'+
     (ws?' · من '+esc(String(ws).slice(0,10)):'')+(we?' إلى '+esc(String(we).slice(0,10)):'')+
@@ -30616,7 +30616,37 @@ var CSS=
 '@media (max-width:380px){#edTrainingIcons .edhi-ico{width:62px;height:62px;font-size:27px}'+
 '#edTrainingIcons .edhi-ico svg{width:28px;height:28px}'+
 '#edTrainingIcons .edhi-pro{inset-inline-start:calc(50% - 37px)}'+
-'#edTrainingIcons .edhi-count{inset-inline-end:calc(50% - 37px)}}';
+'#edTrainingIcons .edhi-count{inset-inline-end:calc(50% - 37px)}}'+
+/* «احترافي» badge hidden when every visible tile is Pro */
+'#edTrainingIcons.edhi-allpro .edhi-pro{display:none!important}'+
+/* one colour per group: skills | review & exams | tools | community | start & tracks */
+'#edTrainingIcons .edhi-tile[data-edhi-tile="القراءة"] .edhi-ico{--c:#0f766e!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="الاستماع"] .edhi-ico{--c:#0f766e!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="المحادثة"] .edhi-ico{--c:#0f766e!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="الكتابة"] .edhi-ico{--c:#0f766e!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="المفردات"] .edhi-ico{--c:#0f766e!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="المراجعة اليومية"] .edhi-ico{--c:#b45309!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="الاختبارات"] .edhi-ico{--c:#b45309!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="بطاقات المراجعة"] .edhi-ico{--c:#b45309!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="اختبار محاكاة"] .edhi-ico{--c:#b45309!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="دفتر أخطائي"] .edhi-ico{--c:#b45309!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="القاموس"] .edhi-ico{--c:#4338ca!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="استوديو النطق"] .edhi-ico{--c:#4338ca!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="مدرّس الذكاء"] .edhi-ico{--c:#4338ca!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="مركز المذاكرة"] .edhi-ico{--c:#4338ca!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="مجتمع ديبلوما"] .edhi-ico{--c:#0369a1!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="الأصدقاء"] .edhi-ico{--c:#0369a1!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="التأسيسية"] .edhi-ico{--c:#475569!important}'+
+'#edTrainingIcons .edhi-tile[data-edhi-tile="التخصصات"] .edhi-ico{--c:#475569!important}'+
+/* leaderboard crown & medals: same line icons as the rest of the app */
+'#page [data-edlb] .edlb3-crown svg.ic{width:32px!important;height:32px!important;color:#c08a2e}'+
+'#page [data-edlb] .edlb3-medal svg.ic{width:27px!important;height:27px!important}'+
+'#page [data-edlb] .edlb3-medal.m2 svg.ic{color:#8f9aa8}'+
+'#page [data-edlb] .edlb3-medal.m3 svg.ic{color:#b0703c}'+
+':root[data-theme="dark"] #page [data-edlb] .edlb3-crown svg.ic{color:#e0b25a}'+
+':root[data-theme="dark"] #page [data-edlb] .edlb3-medal.m2 svg.ic{color:#aab5c3}'+
+':root[data-theme="dark"] #page [data-edlb] .edlb3-medal.m3 svg.ic{color:#cd9160}'+
+'';
 
 function injectCss(){
  if(document.getElementById('ed-lb-training-css'))return;
@@ -30658,11 +30688,7 @@ function avatar(r){
 }
 function crownSvg(){
  return '<span class="edlb3-crown" role="img" aria-label="تاج المركز الأول">'+
- '<svg width="52" height="36" viewBox="0 0 52 36" xmlns="http://www.w3.org/2000/svg">'+
- '<path d="M4 30L2 10l13 9L26 4l11 15 13-9-2 20z" fill="#f5b301" stroke="#9a6200" stroke-width="2" stroke-linejoin="round"/>'+
- '<rect x="4" y="29" width="44" height="5" rx="2.5" fill="#d97706" stroke="#9a6200" stroke-width="1.4"/>'+
- '<circle cx="26" cy="21" r="3.4" fill="#dc2626"/><circle cx="12" cy="24" r="2.6" fill="#0f766e"/>'+
- '<circle cx="40" cy="24" r="2.6" fill="#2563eb"/></svg></span>';
+ (window.__edIco?window.__edIco('crown'):'')+'</span>';
 }
 function laurelSvg(side){
  var leaves='';
@@ -30676,22 +30702,15 @@ function laurelSvg(side){
   'stroke="#15803d" stroke-width="2.4" stroke-linecap="round"/>'+leaves+'</svg>';
 }
 function medalSvg(rank){
- var c=rank===2?['#e2e8f0','#64748b']:['#f3c48f','#9a5b2b'];
  var lbl=rank===2?'المركز الثاني':'المركز الثالث';
- return '<span class="edlb3-medal" role="img" aria-label="'+lbl+'">'+
- '<svg width="38" height="42" viewBox="0 0 38 42" xmlns="http://www.w3.org/2000/svg">'+
- '<path d="M11 1h16l-4 15H15z" fill="'+c[0]+'" stroke="'+c[1]+'" stroke-width="1.5" stroke-linejoin="round"/>'+
- '<circle cx="19" cy="27" r="12.5" fill="'+c[0]+'" stroke="'+c[1]+'" stroke-width="2"/>'+
- '<circle cx="19" cy="27" r="9" fill="none" stroke="rgba(255,255,255,.65)" stroke-width="1.2"/>'+
- '<text x="19" y="32" text-anchor="middle" font-size="13" font-weight="800" fill="#334155">'+rank+'</text>'+
- '</svg></span>';
+ return '<span class="edlb3-medal '+(rank===2?'m2':'m3')+'" role="img" aria-label="'+lbl+'">'+
+ (window.__edIco?window.__edIco('medal'):'')+'</span>';
 }
 function podiumHtml(rows){
  var top=rows.slice(0,3);if(!top.length)return'';
  /* dir=ltr fixes the visual order Mohammed asked for:
     2nd LEFT (silver), 1st CENTRE higher (gold), 3rd RIGHT (bronze). */
  var order=top.length===3?[top[1],top[0],top[2]]:top;
- var medal={2:'🥈',3:'🥉'};
  return '<div class="edlb3-podium" dir="ltr">'+order.map(function(r){
   var head=r.rank===1?crownSvg():medalSvg(r.rank);
   var av=r.rank===1
@@ -30720,12 +30739,11 @@ function actionHtml(r){
  return '<button type="button" class="edlb3-add" data-edlb3-add="'+esc(r.user_id)+
   '" data-edlb3-name="'+esc(r.name)+'" aria-label="إضافة صديق">➕ إضافة</button>';
 }
-var MEDAL={1:'🏆',2:'🥈',3:'🥉'};
 function rowHtml(r){
  return '<div class="edlb3-row'+(r.me?' me':'')+'">'+
   '<button type="button" class="edlb3-main" data-lb2-user="'+esc(r.user_id||'')+
   '" data-lb2-name="'+esc(r.name)+'" aria-label="'+esc(r.name)+'">'+
-  '<span class="edlb3-rank">'+(MEDAL[r.rank]||r.rank)+'</span>'+avatar(r)+
+  '<span class="edlb3-rank">'+r.rank+'</span>'+avatar(r)+
   '<span class="edlb3-info"><span class="edlb3-name" dir="auto" title="'+esc(r.name)+'">'+esc(r.name)+
   (r.me?' <span class="edlb3-you">(أنت)</span>':'')+'</span>'+
   '<span class="edlb3-sub"><span class="edlb3-xp">⚡ '+r.xp+' XP</span>'+
@@ -30767,7 +30785,7 @@ function renderLeaderboard3(){
   :state.tab==='weekly'?(state.weekly!==null||state.league!==null)
   :state.global!==null;
  var tabs=[['all','🌍','الكل'],['friends','🤝','أصدقائي'],['weekly','🗓️','الدوري الأسبوعي']];
- var html='<h1>المتصدرون 🏆</h1>'+
+ var html='<h1>المتصدرون</h1>'+
   '<p class="edlb-sub">تنافس مع الطلاب في نقاط الخبرة (XP) واصعد بين الدوريات.</p>'+
   /* class edlb2-tabs keeps the previous redesign layer from re-rendering over us */
   '<div class="edlb2-tabs edlb3-tabs" role="tablist">'+tabs.map(function(t){
@@ -30797,7 +30815,7 @@ function renderLeaderboard3(){
    var we=(state.weekly&&state.weekly.week_end)||
           (state.league&&state.league.season&&state.league.season.week_end)||'';
    html+='<div class="edlb-legend"><span class="edlb-zone-up">▲ منطقة الصعود: 1–10</span>'+
-    '<span class="edlb-zone-mid">➖ المنطقة الآمنة: 11–25</span>'+
+    '<span class="edlb-zone-mid">⇄ المنطقة الآمنة: 11–25</span>'+
     '<span class="edlb-zone-down">▼ منطقة الهبوط: آخر 5</span></div>'+
     '<p style="opacity:.8;margin:4px 0">نقاط هذا الأسبوع فقط'+
     (ws?' · من '+esc(String(ws).slice(0,10)):'')+
@@ -30921,6 +30939,23 @@ function trainingTransform3(){
   }else if(badge&&badge.textContent!=='احترافي'){
    badge.textContent='احترافي';
   }
+ });
+ /* visible tiles only (the dedupe layer hides the duplicates) */
+ var shown=[].slice.call(grid.querySelectorAll('.edhi-tile')).filter(function(t){
+  return t.style.display!=='none';
+ });
+ /* the «احترافي» badge is hidden when every visible tile is Pro: then it
+    distinguishes nothing (Mohammed 2026-12-30) */
+ grid.classList.toggle('edhi-allpro',shown.length>0&&shown.every(tileIsPro));
+ /* one clear icon per tile: tests = exam paper (was a second checklist
+    next to the daily-review calendar), study centre = book (was the same
+    stopwatch as the mock exam) */
+ var TICON={'الاختبارات':'file-text','مركز المذاكرة':'book-marked'};
+ shown.forEach(function(tile){
+  var nm=TICON[tile.getAttribute('data-edhi-tile')];
+  if(!nm||tile.getAttribute('data-edicon')===nm||!window.__edIco)return;
+  var host=tile.querySelector('.edhi-ico');if(!host)return;
+  host.innerHTML=window.__edIco(nm);tile.setAttribute('data-edicon',nm);
  });
 }
 
@@ -32051,7 +32086,7 @@ function statsHtml(st,pct){
   ['c-emerald','📈',(pct!=null?pct+'%':'—'),'نسبة التقدّم',(pct!=null?'<span class="mb"><i style="--w:'+esc(pct)+'%"></i></span>':'')],
   ['c-red','🔥',fmtNum(st.streak_days),'سلسلة الأيام',''],
   ['c-sky','🤝',fmtNum(st.friends_count),'الأصدقاء',''],
-  ['c-violet','🏅',fmtNum(st.levels_passed),'مستويات مجتازة','']
+  ['c-violet',(window.__edIco?window.__edIco('layers'):''),fmtNum(st.levels_passed),'مستويات مجتازة','']
  ];
  return '<div class="edpv-stats">'+cells.map(function(c,i){
   return '<div class="edpv-stat '+c[0]+'" style="animation-delay:'+(40+i*45)+'ms"><span class="ic">'+c[1]+'</span><b>'+esc(c[2])+'</b><span class="lb">'+c[3]+'</span>'+c[4]+'</div>';
@@ -32074,7 +32109,7 @@ function awardsHtml(p){
    var t=(a&&(a.title_ar||a.title||a.name||a.kind))||'وسام';
    var dt=a&&(a.created_at||a.awarded_at||a.date);
    return '<div class="edpv-award"><span class="m">'+awardMedal(a)+'</span><span class="tx"><b>'+esc(t)+'</b>'+(dt?'<small>'+esc(fmtDate(dt))+'</small>':'')+'</span></div>';
-  }).join('')+'</div>':'<div class="edpv-empty"><span class="e">🏅</span>لا أوسمة أو شارات بعد.</div>')+'</div>';
+  }).join('')+'</div>':'<div class="edpv-empty"><span class="e">'+(window.__edIco?window.__edIco('sparkles'):'')+'</span>لا أوسمة أو شارات بعد.</div>')+'</div>';
 }
 function certsHtml(p){
  var list=Array.isArray(p.certificates)?p.certificates:[];
@@ -32088,7 +32123,7 @@ function actionsHtml(p){
  var r=p.relation||'none';var b=[];
  if(r==='self')return '';
  if(r==='friend'){
-  b.push('<button type="button" class="btn edpv-danger" data-p-remove>💔 حذف صديق</button>');
+  b.push('<button type="button" class="btn edpv-danger" data-p-remove><span class="eic" aria-hidden="true">'+(window.__edIco?window.__edIco('user-minus'):'')+'</span> حذف صديق</button>');
   b.push('<button type="button" class="btn edpv-danger" data-p-block>⛔ حظر</button>');
   b.push('<button type="button" class="btn ghost" data-p-report>🚩 إبلاغ</button>');
  }else if(r==='blocked_by_me'){
@@ -32305,6 +32340,9 @@ svg.ic{stroke-width:1.9!important}
 .edpv-actions .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .edpv-empty .e,.edfr-empty .e{display:inline-grid;place-items:center;width:58px;height:58px;border-radius:50%;background:color-mix(in srgb,var(--accent,#0F766E) 12%,var(--paper,#fff));color:var(--accent,#0F766E)}
 .edpv-empty .e svg,.edfr-empty .e svg{width:26px!important;height:26px!important}
+/* infinite energy chip: a line icon instead of the text character */
+#edHud #edEnergy.ed-inf{display:inline-flex;align-items:center;vertical-align:-.18em}
+#edHud #edEnergy.ed-inf svg.ic{width:17px!important;height:17px!important}
 :root[data-theme="dark"] .edpv-empty .e,:root[data-theme="dark"] .edfr-empty .e{background:color-mix(in srgb,var(--accent,#2DD4BF) 20%,var(--paper,#131c30))}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .edpv-empty .e,:root:not([data-theme="light"]) .edfr-empty .e{background:color-mix(in srgb,var(--accent,#2DD4BF) 20%,var(--paper,#131c30))}}
 </style>
@@ -32332,7 +32370,10 @@ var EXT={
  rocket:"<path d='M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z'/><path d='m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z'/><path d='M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0'/><path d='M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5'/>",
  activity:"<path d='M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2'/>",
  'undo-2':"<path d='M9 14 4 9l5-5'/><path d='M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11'/>",
- 'arrow-left-right':"<path d='M8 3 4 7l4 4'/><path d='M4 7h16'/><path d='m16 21 4-4-4-4'/><path d='M20 17H4'/>"
+ 'arrow-left-right':"<path d='M8 3 4 7l4 4'/><path d='M4 7h16'/><path d='m16 21 4-4-4-4'/><path d='M20 17H4'/>",
+ infinity:"<path d='M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z'/>",
+ 'user-minus':"<path d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/><circle cx='9' cy='7' r='4'/><line x1='22' x2='16' y1='11' y2='11'/>",
+ key:"<path d='m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4'/><path d='m21 2-9.6 9.6'/><circle cx='7.5' cy='15.5' r='5.5'/>"
 };
 var MAP={'⬇':'download','📱':'smartphone','🧊':'snowflake','🗓':'calendar-days','▲':'arrow-up','▼':'arrow-down','←':'arrow-left','📋':'clipboard-list','💔':'heart-crack','👋':'hand','😕':'frown','🙂':'smile','🟢':'activity','🔓':'lock-open','🚀':'rocket','↩':'undo-2','↺':'rotate-ccw','⇄':'arrow-left-right','◀':'chevron-left','☆':'star','👉':'chevron-left'};
 var RE=new RegExp('('+Object.keys(MAP).join('|')+')\\uFE0F?','gu');
@@ -32394,7 +32435,7 @@ function start(){
  sched(document.body);
 }
 if(document.body)start();else document.addEventListener('DOMContentLoaded',start);
-window.__edIconSystemApi={map:MAP,icons:EXT,run:function(){sched(document.body);}};
+window.__edIconSystemApi={map:MAP,icons:EXT,run:function(){sched(document.body);}};window.__edIco=svg;
 })();
 </script>
 </body></html>
