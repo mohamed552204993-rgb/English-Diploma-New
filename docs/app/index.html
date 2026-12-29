@@ -5798,7 +5798,7 @@ function edTtsUrl(text,lang,rate,voice){
   const cfgUrl=(window.SUPABASE_CONFIG&&window.SUPABASE_CONFIG.url)||'https://seerwlfzfbiunhghynch.supabase.co';
   return cfgUrl.replace(/\/$/,'')+'/functions/v1/tts?lang='+encodeURIComponent(lang)+
     '&rate='+(rate||.85)+'&voice='+(['female','male','child-female','child-male','youth-female','youth-male','elder-female','elder-male'].indexOf(voice)>=0?voice:'female')+
-    '&v=7&text='+encodeURIComponent(String(text).slice(0,200));
+    ((rate&&rate<=0.55&&Date.now()>=Date.UTC(2027,0,1))?'&pace=slow':'')+'&v=8&text='+encodeURIComponent(String(text).slice(0,200));
 }
 // Natural voice only. Always attempt the fetch, even when the browser
 // reports offline: audio fetched before may be served from the HTTP cache.
@@ -5929,7 +5929,7 @@ function speak(t){
   const text=String(t||'').trim();
   if(!text)return;
   const lang=(typeof S!=='undefined'&&S.accent==='UK')?'en-GB':'en-US';
-  edSpeakNatural(text,.9,{lang:lang});
+  edSpeakNatural(text,(typeof S!=='undefined'&&S.slow)?.495:.9,{lang:lang});
 }
 /* Phase C audio latency: direct streaming play (no fetch->blob before
    play, which waited for the WHOLE download and lost the tap gesture),
@@ -5956,7 +5956,7 @@ window.__edWarmAudio=edWarmAudio;
 function edPlayOnlineChunk(text,lang,rate,token,voice){
   return new Promise(resolve=>{
     const url=edTtsUrl(text,lang,rate,voice);
-    let playbackRate=Math.min(1.5,Math.max(.5,(rate||.85)/0.9));
+    let playbackRate=(rate&&rate<=0.55&&Date.now()>=Date.UTC(2027,0,1))?1:Math.min(1.5,Math.max(.5,(rate||.85)/0.9));
     let settled=false,started=false,triedCache=false,audio=null;
     let lastTime=-1,lastAdvance=Date.now(),startWaitSince=Date.now();
     /* Watchdog, not a segment timer: it never cuts audio that is
@@ -9426,7 +9426,7 @@ function renderSpec(page){
   page.textContent='';page.classList.add('p12','p15');
   const tr=T.find(x=>x.id===R.sp);crumb(page,tr);
   if(!tr){
-    page.append(h('h1',{},'التخصصات'),h('div',{class:'card'},'المستوى الأساسي: 10 دروس في كل تخصص، يُفتح من مستوى A2 للخطة الاحترافية. كل درس فيه أهداف ومفردات وحوار موقف عمل واستماع وقراءة مهنية وكتابة ومحادثة بصوتك واختبار.'));
+    page.append(h('h1',{},'التخصصات'),h('div',{class:'card'},'20 تخصصاً، كل تخصص 30 درساً على ثلاثة مستويات: الأساسي يفتح من A2، والمهني من B1، والمتقدم من B2، للخطة الاحترافية. كل درس فيه أهداف ومفردات وحوار موقف عمل واستماع وقراءة مهنية وكتابة ومحادثة بصوتك واختبار، وشهادة إتمام عند إنهاء التخصص.'));
     const g=h('div',{class:'hgrid'});
     T.forEach(t=>{const b=S.spec.q[t.id];g.append(h('button',{type:'button',class:'hcard',disabled:trackLocked(t.id),onclick:()=>nav(t.id,'voc')},h('span',{class:'ic','aria-hidden':'true'},t.ic),h('span',{class:'t'},t.t),h('span',{class:'d'},t.d+' · '+t.lv),b!=null?h('span',{class:'tag'+(b>=PASS?' done':'')},(b>=PASS?'✓ ':'')+b+'%'):null));});
     page.append(g);if(COMING.length)page.append(h('h3',{},'قيد الإضافة'),...COMING.map(c=>h('div',{class:'card soonl'},c)));
@@ -13785,7 +13785,7 @@ function items(){
   });
   return out.filter(function(n){var x=dis()[n.id];return n.once?!x:x!==k;});
 }
-function count(){try{return items().length;}catch(e){return 0;}}
+function count(){try{var seen=S.notifSeen||{},k=day();return items().filter(function(n){return n.once?!seen[n.id]:seen[n.id]!==k;}).length;}catch(e){return 0;}}
 function hm(){var t=(rem().time||'19:00').split(':');return (+t[0])*60+(+t[1]);}
 function nowm(){var n=new Date();return n.getHours()*60+n.getMinutes();}
 function goalMet(){var d=D().data();return d.dx>=d.goal;}
@@ -13888,7 +13888,7 @@ function render(ov){
 }
 window.__dsx=window.__dsx||{};
 window.__dsx.notifCount=count;
-window.__dsx.notif=function(){render(D().overlay(T('الإشعارات','Notifications')));};
+window.__dsx.notif=function(){try{S.notifSeen=S.notifSeen||{};var k=day();items().forEach(function(n){S.notifSeen[n.id]=n.once?1:k;});save();var b=document.querySelector('.nbell .nbadge');if(b)b.remove();}catch(e){}render(D().overlay(T('الإشعارات','Notifications')));};
 })();
 </script>
 <script>/* ==========================================================================
@@ -17521,6 +17521,7 @@ try{
 var ebSession=null;
 function openErrBook(){
  if(window.__edIsPro!==true){try{if(window.__edProGate)window.__edProGate.upgrade();}catch(e){}return;}
+ try{S.errBadgeSeen=ebCount();save();var _bb=document.querySelector('[data-edhi-badge]');if(_bb)_bb.textContent='';}catch(e){}
  var list=ebList();
  var body='<div class="card"><b>📕 دفتر أخطائي · My Error Notebook</b>'+
   '<p style="line-height:1.9;margin:8px 0">كل سؤال تغلط فيه في الدروس أو التدريب أو اختبار المحاكاة ينحفظ هنا تلقائياً مع الإجابة الصحيحة وشرحها. تدرّب على أخطائك أنت فقط، والسؤال ما يطلع من دفترك إلا إذا جاوبته صح في يومين مختلفين.</p>'+
@@ -20819,7 +20820,7 @@ function segmentsFor(parts){
  return segs;
 }
 function ttsUrl(text,voice){
- if(typeof edTtsUrl==='function')return edTtsUrl(text,'en-US',0.9,voice);
+ if(typeof edTtsUrl==='function')return edTtsUrl(text,'en-US',(typeof S!=='undefined'&&S.slow)?0.495:0.9,voice);
  var cfg=(window.SUPABASE_CONFIG&&window.SUPABASE_CONFIG.url)||'https://seerwlfzfbiunhghynch.supabase.co';
  return cfg.replace(/\/$/,'')+'/functions/v1/tts?lang=en-US&rate=0.9&voice='+voice+'&v=7&text='+encodeURIComponent(text);
 }
@@ -20927,7 +20928,7 @@ function createPlayer(cfg){
    var a=new Audio();a.preload='auto';a.__edTts=true;
    window.__edAudioOwner='sync';window.__edSyncActive=P;
    if(window.__edPauseDomAudio)window.__edPauseDomAudio(null);
-   var __rate=(typeof S!=='undefined'&&S.slow)?0.55:1;
+   var __rate=(typeof S!=='undefined'&&S.slow&&Date.now()<Date.UTC(2027,0,1))?0.55:1;
    var __applyRate=function(){try{a.defaultPlaybackRate=__rate;}catch(e){}try{a.playbackRate=__rate;}catch(e){}try{a.preservesPitch=true;}catch(e){}};
    __applyRate();a.addEventListener('loadedmetadata',__applyRate);a.addEventListener('canplay',__applyRate);a.addEventListener('playing',__applyRate);
    a.src=url;__applyRate();
@@ -21791,7 +21792,7 @@ function applyTo(a){
  }
  tracked.add(a);
  if(!intended.has(a))intended.set(a,a.playbackRate||1);
- var target=on?RATE:(intended.get(a)||1);
+ var target=on?((a.src&&a.src.indexOf('pace=slow')>=0)?1:RATE):(intended.get(a)||1);
  try{a.preservesPitch=true;}catch(e){}
  try{a.mozPreservesPitch=true;}catch(e){}
  try{a.webkitPreservesPitch=true;}catch(e){}
@@ -26948,7 +26949,7 @@ function plan(input,nowDate){
   function add(type,variant){if(typeOn(type))cand.push({type:type,variant:variant||type});}
   if(off===0){
    if(streak>0&&!studiedToday)add('streak');
-   if(friendsN>0)add('friends');
+   
    if(rewardN>0)add('rewards');
    if(due>0)add('review');
    if(absent>=2&&!studiedToday)add('study','studyAbsent');
@@ -26960,7 +26961,7 @@ function plan(input,nowDate){
       already-existing counters for two days, weekend competition).
       No future streak threat or challenge is invented; opening the app
       re-plans from fresh state and cancels these. */
-   if(friendsN>0&&off<=1)add('friends');
+   
    if(rewardN>0&&off<=1)add('rewards');
    if(due>0)add('review');
    if(absent>=2)add('study','studyAbsent');else add('study');
@@ -26993,6 +26994,31 @@ function plan(input,nowDate){
   }
   out=out.concat(dayItems);
  }
+ /* Real events (friend request, community reply, overtaken) are
+   immediate and never counted in the daily reminder cap; they
+   still respect their type switch and sleep hours. */
+ var evReq=input.friendRequests!=null?Math.max(0,Math.floor(num(input.friendRequests,0))):friendsN;
+ var evRep=Math.max(0,Math.floor(num(input.communityReplies,0)));
+ var evOver=Math.max(0,Math.floor(num(input.overtaken,0)));
+ var evAt=function(){var d=new Date(now.getTime()+60000);
+  var m=d.getHours()*60+d.getMinutes();
+  if(inSleep(m,sleepStart,sleepEnd)){var adj=adjustSleep(m,sleepStart,sleepEnd);
+   if(adj==null)return null;
+   d=new Date(d.getFullYear(),d.getMonth(),d.getDate(),Math.floor(adj/60),adj%60,0);
+   if(d<=now)d.setDate(d.getDate()+1);}
+  return d;};
+ var evList=[];
+ if(evReq>0&&typeOn('friends'))evList.push({type:'friends',event:true,route:'friends',
+  title:lang==='en'?'New friend request 🤝':'طلب صداقة جديد 🤝',
+  body:lang==='en'?('You have '+evReq+' friend request(s) waiting.'):('عندك '+evReq+' طلب صداقة بانتظار ردك.')});
+ if(evRep>0&&typeOn('friends'))evList.push({type:'community-reply',event:true,route:'friends',
+  title:lang==='en'?'New reply in the community 💬':'رد جديد في المجتمع 💬',
+  body:lang==='en'?('Someone replied to your post or recording ('+evRep+').'):('ردّ أحدهم على منشورك أو تسجيلك الصوتي ('+evRep+').')});
+ if(evOver>0&&typeOn('competition'))evList.push({type:'overtaken',event:true,route:'leaderboard',
+  title:lang==='en'?'Someone passed you 🏆':'تجاوزك أحد في المنافسة 🏆',
+  body:lang==='en'?'A rival moved ahead of you on the leaderboard. Your move!':'تقدّم عليك منافس في لوحة المتصدرين. دورك الآن!'});
+ evList.forEach(function(ev,i){var d=evAt();if(!d)return;
+  d=new Date(d.getTime()+i*60000);ev.at=d.toISOString();ev.id=7201+i;out.push(ev);});
  out.sort(function(a,b){return a.at<b.at?-1:a.at>b.at?1:0;});
  out.forEach(function(it,i){it.id=7101+i;});
  return out.map(function(it){return {id:it.id,type:it.type,title:it.title,
@@ -27028,7 +27054,8 @@ function gatherInput(){
   remindTime:eff.remind.time||'19:00',lang:eff.lang,
   cap:eff.cfg.cap,sleepStart:eff.cfg.sleepStart,sleepEnd:eff.cfg.sleepEnd,
   types:eff.cfg.types||{},lv:d.lv,streak:d.streak,dx:d.dx,goal:d.goal,
-  due:d.due,days:st.days||{},friendsUnread:friendsUnread,
+  due:d.due,days:st.days||{},friendsUnread:friendsUnread,friendRequests:counters.friendRequests,
+  communityReplies:counters.communityReplies,overtaken:counters.overtaken,
   rewardReady:counters.rewardReady};
 }
 
@@ -27056,7 +27083,7 @@ function openRoute(route){
 
 /* ---------- native scheduling ---------- */
 var OLD_IDS=[7001,7002,7003,7004,7005,7006,7007];
-var SMART_IDS=[];for(var _i=0;_i<14;_i++)SMART_IDS.push(7101+_i);
+var SMART_IDS=[];for(var _i=0;_i<14;_i++)SMART_IDS.push(7101+_i);for(var _j=0;_j<12;_j++)SMART_IDS.push(7201+_j);
 var CHANNEL='ed-smart-v1';
 function plugin(){
  try{var cap=window.Capacitor;if(!cap)return null;
@@ -27151,7 +27178,7 @@ function injectUI(){
  var h='<div class="edSnHead">'+(en?'Smart notifications':'الإشعارات الذكية')+'</div>'
   +'<p class="edSnNote">'+(en
     ?'Personalised by your level, streak and goal — at most the daily cap you choose, never during sleep hours, and only about real activity. In the Android app they arrive with the app closed; in a browser only while the page is open.'
-    :'مخصصة حسب مستواك وسلسلتك وهدفك — بحد أقصى تختاره يومياً، ولا تصل وقت النوم، ولا عن أحداث غير حقيقية. في تطبيق أندرويد تصلك والتطبيق مغلق، أما في المتصفح فأثناء فتح الصفحة فقط.')+'</p>'
+    :'مخصصة حسب مستواك وسلسلتك وهدفك — التنبيهات اليومية بحد أقصى تختاره، أما طلبات الصداقة وردود المجتمع وتجاوز المنافسين فتصل فوراً دون حد، ولا شيء وقت النوم، ولا عن أحداث غير حقيقية. في تطبيق أندرويد تصلك والتطبيق مغلق، أما في المتصفح فأثناء فتح الصفحة فقط.')+'</p>'
   +'<label class="nset"><span>'+(en?'Enable smart notifications':'تفعيل الإشعارات الذكية')
   +'</span><input type="checkbox" id="edSnOn"'+(eff.on?' checked':'')+'></label>';
  TYPES.forEach(function(t){
@@ -28375,7 +28402,7 @@ function homeTransform(){
  }
  if(box&&empty)empty.remove();
  var badge=row.querySelector('[data-edhi-badge]');
- if(badge)badge.textContent=wrongCount>0?String(wrongCount):'';
+ if(badge)var _ebNew=Math.max(0,wrongCount-((typeof S!=='undefined'&&S.errBadgeSeen)||0));badge.textContent=_ebNew>0?String(_ebNew):'';
 }
 var TRAIN_LABELS=[
  ['المرحلة التأسيسية','التأسيسية','#65a30d'],
@@ -28435,7 +28462,7 @@ function trainingTransform(){
   var icon=TRAIN_ICONS[info.label]||(svg?svg.outerHTML:ICONS.review);
   var pro=text.indexOf('احترافي')>=0;
   var badges=[].slice.call(c.querySelectorAll('[data-vs-badge],[data-soc-badge]'));
-  c.className='edhi-tile';c.removeAttribute('style');
+  c.className='edhi-tile'+(c.classList.contains('fnd-banner')?' fnd-banner':'');c.removeAttribute('style');
   c.setAttribute('data-edhi-tile',info.label);
   c.setAttribute('aria-label',info.label);
   c.innerHTML=(pro?'<span class="edhi-pro">احترافي</span>':'')+
@@ -28505,7 +28532,7 @@ var REMOVE={'دفتر أخطائي':1,'مجتمع ديبلوما':1,'الأصد�
 function cleanTraining(){
   if(document.body.getAttribute('data-tab')!=='practice')return;
   document.querySelectorAll('#edTrainingIcons .edhi-tile').forEach(function(t){
-    if(REMOVE[t.getAttribute('data-edhi-tile')])t.remove();
+    if(REMOVE[t.getAttribute('data-edhi-tile')])t.style.display='none';
   });
 }
 function injectCommunity(){
@@ -28775,6 +28802,348 @@ function renderPath2(box,tr){
 }
 try{if(F)F.path=renderPath2;}catch(e){}
 window.__edSpecPhase1={data:DATA,renderPath:renderPath2,normalize:normalize};
+})();
+</script>
+
+<style id="english-diploma-spec-complete-css">
+#dsTop{gap:4px;padding-inline:8px}
+#dsTop .ibtn{width:38px;height:44px;min-width:38px;padding:0}
+#dsTop .brand{flex:none}
+#dsTop .brand img{width:34px;height:34px}
+#dsTop .ttl{flex:1 1 auto;min-width:0}
+@media (max-width:430px){
+ #dsTop{gap:3px;padding-inline:6px}
+ #dsTop .ibtn{width:36px;min-width:36px}
+ #dsTop .brand img{width:32px;height:32px}
+ #dsTop .ttl{font-size:.95rem}
+}
+.edsp-lvl{margin:18px 0 8px;padding:12px 14px;border-radius:14px;background:var(--paper-2,#f1f5f9);border:1px solid var(--line,#e2e8f0)}
+.edsp-lvl b{font-size:1.05rem}
+.edsp-cert{text-align:center;border:2px solid #d4af37!important;background:linear-gradient(160deg,#fffdf5,#fff8e1);color:#1e293b}
+.edsp-cert .seal{font-size:2.2rem}
+.edsp-cert h3{margin:6px 0;color:#92400e}
+[data-lv].edsp-locked{opacity:.65}
+</style>
+<script id="english-diploma-spec-complete">
+/* Specializations complete (Mohammed 2026-12-29): 20 tracks x 30 lessons
+   (basic/professional/advanced), level locks A2/B1/B2 + sequence,
+   completion certificate. Training section levels locked above the
+   student's current level. Header fits phone widths. */
+(function(){'use strict';
+var DATA={"aca":{"topics":[["Understanding Academic Texts","فهم النصوص الأكاديمية"],["Summarizing and Paraphrasing","التلخيص وإعادة الصياغة"],["Writing Academic Paragraphs","كتابة الفقرات الأكاديمية"],["Essay Structure and Thesis Statements","بنية المقال وجملة الأطروحة"],["Citing Sources and Referencing","الاستشهاد بالمصادر والتوثيق"],["Avoiding Plagiarism","تجنب الانتحال الأكاديمي"],["Critical Reading and Analysis","القراءة النقدية والتحليل"],["Describing Data, Charts and Trends","وصف البيانات والرسوم والاتجاهات"],["Comparing and Contrasting Ideas","مقارنة الأفكار وبيان أوجه الاختلاف"],["Cause, Effect and Argumentation","السبب والنتيجة وبناء الحجج"],["Writing a Literature Review","كتابة مراجعة الأدبيات"],["Research Methods and Hypotheses","مناهج البحث والفرضيات"],["Academic Presentations and Seminars","العروض الأكاديمية والندوات"],["Participating in Academic Discussions","المشاركة في النقاشات الأكاديمية"],["Writing Research Proposals","كتابة مقترحات البحث"],["Analyzing Evidence and Counterarguments","تحليل الأدلة والحجج المضادة"],["Academic Vocabulary and Collocations","المفردات الأكاديمية والمتلازمات اللفظية"],["Writing Abstracts and Conclusions","كتابة الملخصات والخاتمات"],["Preparing for Academic Examinations","الاستعداد للاختبارات الأكاديمية"],["Writing and Publishing a Research Paper","كتابة ورقة بحثية ونشرها"]],"vocab":[["thesis statement","جملة الأطروحة الرئيسية"],["abstract","ملخص البحث"],["literature review","مراجعة الأدبيات"],["hypothesis","فرضية"],["methodology","منهجية البحث"],["qualitative research","البحث النوعي"],["quantitative research","البحث الكمي"],["sample size","حجم العينة"],["variable","متغير"],["correlation","الارتباط"],["causation","العلاقة السببية"],["evidence","الأدلة"],["citation","الاستشهاد المرجعي"],["bibliography","قائمة المراجع"],["plagiarism","الانتحال / السرقة العلمية"],["paraphrase","إعادة الصياغة"],["summarize","يلخّص"],["analyze","يحلّل"],["evaluate","يقيّم"],["critique","نقد وتحليل نقدي"],["argument","حجة / طرح جدلي"],["counterargument","حجة مضادة"],["assumption","افتراض"],["implication","دلالة / أثر مترتب"],["significant","ذو دلالة / مهم"],["nevertheless","ومع ذلك"],["consequently","وبناءً على ذلك"],["in contrast","في المقابل"],["furthermore","علاوة على ذلك"],["whereas","بينما / في حين أن"],["to a large extent","إلى حد كبير"],["play a crucial role","يؤدي دورًا حاسمًا"],["draw a conclusion","التوصل إلى استنتاج"],["conduct research","إجراء بحث"],["findings","نتائج البحث"],["peer review","مراجعة الأقران"],["journal article","مقال في مجلة علمية"],["dissertation","أطروحة / رسالة علمية"],["curriculum","المنهج الدراسي"],["lecture","محاضرة"],["seminar","ندوة دراسية / حلقة نقاش"],["assignment","واجب / مهمة أكاديمية"],["submission deadline","الموعد النهائي للتسليم"],["academic integrity","النزاهة الأكاديمية"],["primary source","مصدر أولي"],["secondary source","مصدر ثانوي"],["data analysis","تحليل البيانات"],["theoretical framework","الإطار النظري"]]},"biz":{"topics":[["Leading Effective Meetings","قيادة اجتماعات فعّالة"],["Negotiating Win-Win Agreements","التفاوض على اتفاقيات مربحة للطرفين"],["Presenting Quarterly Results","عرض النتائج ربع السنوية"],["Managing Cross-Functional Projects","إدارة المشاريع متعددة الفرق"],["Giving Constructive Feedback","تقديم ملاحظات بنّاءة"],["Handling Difficult Conversations","التعامل مع المحادثات الصعبة"],["Writing Executive Summaries","كتابة الملخصات التنفيذية"],["Delegating Tasks and Accountability","تفويض المهام والمساءلة"],["Building Strategic Partnerships","بناء الشراكات الاستراتيجية"],["Analyzing Market Trends","تحليل اتجاهات السوق"],["Developing a Business Case","إعداد مقترح عمل مقنع"],["Managing Change in an Organization","إدارة التغيير داخل المؤسسة"],["Risk Assessment and Mitigation","تقييم المخاطر والتخفيف منها"],["Stakeholder Communication","التواصل مع أصحاب المصلحة"],["Performance Reviews and Goal Setting","تقييم الأداء وتحديد الأهداف"],["Business Ethics and Compliance","أخلاقيات العمل والامتثال"],["Leading Remote and Hybrid Teams","قيادة الفرق عن بُعد والهجينة"],["Crisis Management and Communication","إدارة الأزمات والتواصل أثناءها"],["Innovation and Competitive Advantage","الابتكار والميزة التنافسية"],["Executive Decision-Making Under Pressure","اتخاذ القرارات التنفيذية تحت الضغط"]],"vocab":[["stakeholder","صاحب مصلحة / طرف معني"],["agenda","جدول أعمال الاجتماع"],["action item","مهمة متفق عليها للتنفيذ"],["deliverable","مُخرَج مطلوب تسليمه"],["milestone","مرحلة رئيسية في المشروع"],["key performance indicator (KPI)","مؤشر أداء رئيسي"],["benchmark","معيار مرجعي للمقارنة"],["streamline processes","تبسيط الإجراءات وتسريعها"],["bottleneck","عنق الزجاجة / نقطة تعطّل"],["accountability","المساءلة وتحمّل المسؤولية"],["delegate a task","يفوّض مهمة"],["reach a consensus","التوصل إلى توافق"],["trade-off","مفاضلة بين خيارين"],["feasibility study","دراسة جدوى"],["return on investment (ROI)","العائد على الاستثمار"],["overhead costs","التكاليف العامة التشغيلية"],["scalability","قابلية التوسع"],["market share","الحصة السوقية"],["competitive advantage","الميزة التنافسية"],["due diligence","العناية الواجبة / التدقيق المسبق"],["compliance","الامتثال للأنظمة"],["corporate governance","حوكمة الشركات"],["transparency","الشفافية"],["contingency plan","خطة طوارئ بديلة"],["risk mitigation","التخفيف من المخاطر"],["procurement","المشتريات والتعاقد"],["vendor","مورّد / بائع معتمد"],["contract clause","بند في العقد"],["liability","المسؤولية القانونية / الالتزام"],["merger","اندماج الشركات"],["acquisition","الاستحواذ على شركة"],["restructuring","إعادة الهيكلة"],["staff turnover","معدل دوران الموظفين"],["employee retention","الاحتفاظ بالموظفين"],["onboarding","تهيئة الموظفين الجدد"],["performance appraisal","تقييم الأداء الوظيفي"],["incentive scheme","نظام الحوافز"],["revenue stream","مصدر إيرادات"],["profit margin","هامش الربح"],["budget allocation","تخصيص الميزانية"],["business forecast","توقعات الأعمال"],["board of directors","مجلس الإدارة"],["executive summary","ملخص تنفيذي"],["strategic objective","هدف استراتيجي"],["initiative","مبادرة"],["resource allocation","توزيع الموارد"],["cross-functional team","فريق متعدد التخصصات"],["win-win outcome","نتيجة مربحة لجميع الأطراف"]]},"fin":{"topics":[["Reading Financial Statements","قراءة القوائم المالية"],["The Accounting Cycle","الدورة المحاسبية"],["Accounts Payable and Receivable","الحسابات الدائنة والمدينة"],["Cash Flow Management","إدارة التدفقات النقدية"],["Budgeting and Forecasting","إعداد الميزانيات والتوقعات المالية"],["Tax Compliance and Reporting","الامتثال الضريبي وإعداد التقارير"],["Payroll and Employee Benefits","الرواتب ومزايا الموظفين"],["Cost Accounting and Pricing","محاسبة التكاليف والتسعير"],["Internal Controls and Auditing","الرقابة الداخلية والتدقيق"],["Analyzing Profitability Ratios","تحليل نسب الربحية"],["Working Capital Management","إدارة رأس المال العامل"],["Investment Appraisal","تقييم الاستثمارات"],["Corporate Financing and Loans","تمويل الشركات والقروض"],["Foreign Exchange and Currency Risk","العملات الأجنبية ومخاطر سعر الصرف"],["Financial Risk Management","إدارة المخاطر المالية"],["Company Valuation","تقييم الشركات"],["Fraud Prevention and Forensic Accounting","منع الاحتيال والمحاسبة الجنائية"],["International Financial Reporting Standards (IFRS)","المعايير الدولية لإعداد التقارير المالية"],["Treasury and Liquidity Management","إدارة الخزينة والسيولة"],["Strategic Financial Planning","التخطيط المالي الاستراتيجي"]],"vocab":[["balance sheet","قائمة المركز المالي"],["income statement","قائمة الدخل"],["cash flow statement","قائمة التدفقات النقدية"],["asset","أصل"],["liability","التزام مالي"],["equity","حقوق الملكية"],["depreciation","الإهلاك"],["amortization","الإطفاء المحاسبي"],["accrual","الاستحقاق"],["accounts receivable","الذمم المدينة / الحسابات المدينة"],["accounts payable","الذمم الدائنة / الحسابات الدائنة"],["general ledger","دفتر الأستاذ العام"],["journal entry","قيد محاسبي"],["trial balance","ميزان المراجعة"],["reconciliation","التسوية المحاسبية"],["invoice","فاتورة"],["expense claim","مطالبة بمصروفات"],["payroll","كشف الرواتب"],["gross profit","إجمالي الربح"],["net profit","صافي الربح"],["operating expenses","المصروفات التشغيلية"],["fixed costs","التكاليف الثابتة"],["variable costs","التكاليف المتغيرة"],["break-even point","نقطة التعادل"],["working capital","رأس المال العامل"],["liquidity","السيولة"],["solvency","الملاءة المالية"],["dividend","توزيعات الأرباح"],["shareholder","مساهم"],["bond","سند"],["interest rate","سعر الفائدة"],["principal amount","مبلغ أصل القرض"],["collateral","ضمان / أصل مرهون"],["audit trail","مسار التدقيق"],["internal control","الرقابة الداخلية"],["tax deduction","خصم ضريبي"],["value-added tax (VAT)","ضريبة القيمة المضافة"],["fiscal year","السنة المالية"],["quarterly earnings","الأرباح ربع السنوية"],["forecast variance","انحراف التوقعات عن الفعلي"],["capital expenditure (CapEx)","النفقات الرأسمالية"],["cash reserve","احتياطي نقدي"],["exchange rate","سعر الصرف"],["hedging","التحوط ضد المخاطر المالية"],["portfolio","محفظة استثمارية"],["valuation","تقييم الشركة أو الأصل"],["write-off","شطب دين أو أصل"],["outstanding balance","الرصيد المستحق"]]},"sal":{"topics":[["Understanding Customer Needs","فهم احتياجات العملاء"],["Building Rapport with Clients","بناء علاقة طيبة مع العملاء"],["Presenting Product Benefits","عرض مزايا المنتج"],["Handling Price Objections","التعامل مع اعتراضات السعر"],["Closing the Sale","إغلاق صفقة البيع"],["Upselling and Cross-Selling","البيع الإضافي والبيع التكميلي"],["Following Up After a Sale","المتابعة بعد البيع"],["Dealing with Angry Customers","التعامل مع العملاء الغاضبين"],["Resolving Complaints Professionally","حل الشكاوى باحترافية"],["Managing Refunds and Returns","إدارة المبالغ المستردة والمرتجعات"],["Selling by Phone and Video Call","البيع عبر الهاتف ومكالمات الفيديو"],["Negotiating Discounts and Terms","التفاوض على الخصومات والشروط"],["Key Account Management","إدارة الحسابات الرئيسية"],["Customer Retention and Loyalty","الاحتفاظ بالعملاء وولاؤهم"],["Using CRM Systems Effectively","استخدام أنظمة إدارة علاقات العملاء بفاعلية"],["Measuring Customer Satisfaction","قياس رضا العملاء"],["Handling Difficult Sales Situations","التعامل مع مواقف البيع الصعبة"],["Building a Sales Pipeline","بناء مسار فرص البيع"],["Sales Forecasting and Targets","توقعات المبيعات والأهداف"],["Strategic Selling to Large Organizations","البيع الاستراتيجي للمؤسسات الكبيرة"]],"vocab":[["prospect","عميل محتمل"],["lead generation","توليد العملاء المحتملين"],["sales pitch","عرض بيعي ترويجي"],["value proposition","القيمة المقترحة للعميل"],["objection handling","التعامل مع الاعتراضات"],["closing technique","أسلوب إغلاق البيع"],["upselling","البيع الإضافي لمنتج أعلى"],["cross-selling","البيع التكميلي لمنتجات مرتبطة"],["customer retention","الاحتفاظ بالعملاء"],["churn rate","معدل فقدان العملاء"],["loyalty program","برنامج الولاء"],["after-sales service","خدمة ما بعد البيع"],["complaint resolution","حل الشكاوى"],["refund policy","سياسة الاسترداد"],["warranty","الضمان"],["service-level agreement (SLA)","اتفاقية مستوى الخدمة"],["response time","زمن الاستجابة"],["customer satisfaction score","درجة رضا العملاء"],["Net Promoter Score (NPS)","مؤشر صافي الترويج"],["follow-up call","مكالمة متابعة"],["cold calling","الاتصال البارد بعملاء محتملين"],["sales pipeline","مسار فرص البيع"],["conversion rate","معدل التحويل إلى شراء"],["average order value","متوسط قيمة الطلب"],["discount rate","نسبة الخصم"],["bulk discount","خصم الكمية"],["quotation","عرض سعر"],["purchase order","أمر شراء"],["delivery schedule","جدول التسليم"],["stock availability","توفر المخزون"],["out of stock","نفد من المخزون"],["back order","طلب مؤجل لعدم توفر المخزون"],["key account","حساب عميل رئيسي"],["sales territory","منطقة مبيعات"],["sales target","هدف المبيعات"],["commission","عمولة المبيعات"],["quota","الحصة المستهدفة من المبيعات"],["rapport","علاقة ود وثقة"],["empathy","التعاطف وتفهم المشاعر"],["active listening","الإصغاء الفعّال"],["escalate a complaint","تصعيد شكوى لمستوى أعلى"],["compensation","تعويض"],["goodwill gesture","بادرة حسن نية"],["repeat customer","عميل متكرر الشراء"],["referral","إحالة عميل جديد / ترشيح"],["testimonial","شهادة عميل / تزكية"],["customer journey","رحلة العميل"],["touchpoint","نقطة تواصل مع العميل"]]},"hea":{"topics":[["Describing Symptoms Clearly","وصف الأعراض بوضوح"],["Making a Doctor's Appointment","حجز موعد مع الطبيب"],["At the Pharmacy","في الصيدلية"],["Understanding Medical Instructions","فهم التعليمات الطبية"],["Healthy Eating and Nutrition","الأكل الصحي والتغذية"],["Exercise and Physical Fitness","التمارين واللياقة البدنية"],["Mental Health and Stress Management","الصحة النفسية وإدارة التوتر"],["First Aid Basics","أساسيات الإسعافات الأولية"],["Vaccinations and Preventive Care","التطعيمات والرعاية الوقائية"],["Talking to Healthcare Professionals","التحدث مع المختصين في الرعاية الصحية"],["Chronic Disease Management","إدارة الأمراض المزمنة"],["Understanding Lab Results","فهم نتائج التحاليل المخبرية"],["Surgery and Recovery","الجراحة والتعافي"],["Maternal and Child Health","صحة الأم والطفل"],["Elderly Care and Support","رعاية كبار السن ودعمهم"],["Medical Insurance and Costs","التأمين الطبي والتكاليف"],["Informed Consent and Patient Rights","الموافقة المستنيرة وحقوق المريض"],["Public Health and Disease Prevention","الصحة العامة والوقاية من الأمراض"],["Rehabilitation and Physical Therapy","التأهيل والعلاج الطبيعي"],["Discussing Treatment Options","مناقشة خيارات العلاج"]],"vocab":[["symptom","عَرَض"],["diagnosis","التشخيص"],["treatment","العلاج"],["prescription","الوصفة الطبية"],["dosage","الجرعة"],["side effect","أثر جانبي"],["allergy","الحساسية"],["infection","العدوى"],["inflammation","الالتهاب"],["fever","الحمى"],["blood pressure","ضغط الدم"],["heart rate","معدل ضربات القلب"],["vaccine","اللقاح"],["vaccination","التطعيم"],["appointment","الموعد الطبي"],["referral","الإحالة الطبية"],["specialist","الطبيب المختص"],["general practitioner","الطبيب العام"],["emergency room","غرفة الطوارئ"],["intensive care","العناية المركزة"],["surgery","الجراحة"],["recovery","التعافي"],["rehabilitation","التأهيل"],["physical therapy","العلاج الطبيعي"],["chronic","مزمن"],["acute","حاد"],["preventive care","الرعاية الوقائية"],["screening","الفحص المبكر"],["lab results","نتائج التحاليل"],["medical record","السجل الطبي"],["health insurance","التأمين الصحي"],["coverage","التغطية التأمينية"],["copayment","المبلغ المشترك الذي يدفعه المريض"],["consent","الموافقة"],["patient rights","حقوق المريض"],["nutrition","التغذية"],["diet","النظام الغذائي"],["hydration","الترطيب وشرب الماء الكافي"],["mental health","الصحة النفسية"],["stress","التوتر"],["anxiety","القلق"],["depression","الاكتئاب"],["first aid","الإسعافات الأولية"],["wound","الجرح"],["bandage","الضمادة"],["fracture","الكسر"],["sprain","الالتواء"],["check-up","الفحص الدوري"]]},"leg":{"topics":[["Understanding Contracts and Agreements","فهم العقود والاتفاقيات"],["Writing Formal Emails and Letters","كتابة الرسائل الرسمية والبريد الرسمي"],["Office Administration and Filing","إدارة المكاتب وحفظ الملفات"],["Meeting Minutes and Reports","محاضر الاجتماعات والتقارير"],["Human Resources Basics","أساسيات الموارد البشرية"],["Employment Rights and Duties","حقوق الموظف وواجباته"],["Company Policies and Procedures","سياسات الشركة وإجراءاتها"],["Handling Official Documents","التعامل مع المستندات الرسمية"],["Customer Complaints and Disputes","شكاوى العملاء والنزاعات"],["Government Services and Applications","الخدمات الحكومية والطلبات"],["Negotiating Contract Terms","التفاوض على بنود العقد"],["Intellectual Property and Copyright","الملكية الفكرية وحقوق النشر"],["Data Protection and Confidentiality","حماية البيانات والسرية"],["Corporate Governance","حوكمة الشركات"],["Litigation and Court Procedures","التقاضي وإجراءات المحاكم"],["Arbitration and Mediation","التحكيم والوساطة"],["Regulatory Compliance","الامتثال للأنظمة واللوائح"],["Drafting Legal Documents","صياغة المستندات القانونية"],["Risk Management and Liability","إدارة المخاطر والمسؤولية القانونية"],["Ethics and Professional Conduct","الأخلاقيات والسلوك المهني"]],"vocab":[["contract","العقد"],["agreement","الاتفاقية"],["clause","البند"],["terms and conditions","الشروط والأحكام"],["signature","التوقيع"],["party","الطرف في العقد"],["obligation","الالتزام"],["liability","المسؤولية القانونية"],["breach of contract","الإخلال بالعقد"],["penalty","الغرامة"],["compensation","التعويض"],["dispute","النزاع"],["negotiation","التفاوض"],["mediation","الوساطة"],["arbitration","التحكيم"],["litigation","التقاضي"],["court","المحكمة"],["judge","القاضي"],["lawyer","المحامي"],["plaintiff","المدّعي"],["defendant","المدّعى عليه"],["evidence","الأدلة"],["witness","الشاهد"],["verdict","الحكم القضائي"],["appeal","الاستئناف"],["regulation","اللائحة"],["compliance","الامتثال"],["policy","السياسة"],["procedure","الإجراء"],["deadline","الموعد النهائي"],["application","الطلب"],["permit","التصريح"],["license","الترخيص"],["certificate","الشهادة"],["official document","مستند رسمي"],["minutes","محضر الاجتماع"],["agenda","جدول الأعمال"],["memorandum","مذكرة رسمية"],["confidentiality","السرية"],["intellectual property","الملكية الفكرية"],["copyright","حقوق النشر"],["trademark","العلامة التجارية"],["patent","براءة الاختراع"],["employment contract","عقد العمل"],["termination","إنهاء العقد"],["resignation","الاستقالة"],["probation period","فترة التجربة"],["annual leave","الإجازة السنوية"]]},"tec":{"topics":[["Troubleshooting Hardware Issues","استكشاف أعطال الأجهزة وإصلاحها"],["Installing and Configuring Software","تثبيت البرامج وضبط إعداداتها"],["Network Basics for the Workplace","أساسيات الشبكات في بيئة العمل"],["Cybersecurity Best Practices","أفضل ممارسات الأمن السيبراني"],["Working with Databases","العمل مع قواعد البيانات"],["Cloud Services and Storage","الخدمات السحابية والتخزين"],["Technical Support Conversations","محادثات الدعم الفني"],["Writing Technical Documentation","كتابة الوثائق التقنية"],["Software Updates and Maintenance","تحديثات البرامج والصيانة"],["Data Backup and Recovery","النسخ الاحتياطي للبيانات واستعادتها"],["System Architecture and Design","معمارية الأنظمة وتصميمها"],["APIs and System Integration","واجهات برمجة التطبيقات وتكامل الأنظمة"],["Performance Optimization","تحسين الأداء"],["Incident Response and Root Cause Analysis","الاستجابة للحوادث وتحليل السبب الجذري"],["Automation and Scripting","الأتمتة وكتابة البرامج النصية"],["DevOps and Continuous Deployment","عمليات التطوير والنشر المستمر"],["Artificial Intelligence in the Workplace","الذكاء الاصطناعي في بيئة العمل"],["Data Privacy and Compliance","خصوصية البيانات والامتثال"],["Evaluating New Technologies","تقييم التقنيات الجديدة"],["Leading a Technical Project","قيادة مشروع تقني"]],"vocab":[["troubleshooting","استكشاف الأخطاء وإصلاحها"],["hardware","الأجهزة"],["software","البرامج"],["configure","يضبط الإعدادات"],["install","يثبّت"],["network","الشبكة"],["bandwidth","سعة الاتصال"],["latency","زمن الاستجابة"],["server","الخادم"],["database","قاعدة البيانات"],["query","استعلام"],["backup","نسخة احتياطية"],["restore","يستعيد"],["encryption","التشفير"],["firewall","جدار الحماية"],["malware","البرمجيات الخبيثة"],["vulnerability","ثغرة أمنية"],["patch","تصحيح أمني"],["update","تحديث"],["upgrade","ترقية"],["interface","الواجهة"],["user interface","واجهة المستخدم"],["operating system","نظام التشغيل"],["application","التطبيق"],["cloud computing","الحوسبة السحابية"],["storage","التخزين"],["deploy","ينشر"],["deployment","النشر"],["integration","التكامل"],["compatibility","التوافق"],["performance","الأداء"],["downtime","وقت التوقف"],["outage","انقطاع الخدمة"],["incident","حادثة تقنية"],["root cause","السبب الجذري"],["automation","الأتمتة"],["script","برنامج نصي"],["debug","يصحح الأخطاء البرمجية"],["bug","خلل برمجي"],["version control","التحكم في الإصدارات"],["repository","المستودع"],["access permissions","أذونات الوصول"],["authentication","المصادقة"],["two-factor authentication","المصادقة الثنائية"],["data breach","اختراق البيانات"],["compliance","الامتثال"],["scalability","قابلية التوسع"],["maintenance","الصيانة"]]},"tra":{"topics":[["Booking Flights and Hotels","حجز الطيران والفنادق"],["At the Airport: Check-in and Security","في المطار: إنهاء إجراءات السفر والأمن"],["Asking for Directions in a New City","السؤال عن الاتجاهات في مدينة جديدة"],["Using Public Transportation","استخدام وسائل النقل العام"],["Checking In and Hotel Requests","تسجيل الوصول وطلبات الفندق"],["Ordering Food and Dietary Needs","طلب الطعام والاحتياجات الغذائية"],["Shopping and Handling Payments","التسوق وإتمام المدفوعات"],["Renting a Car and Road Travel","استئجار سيارة والسفر برًا"],["Dealing with Travel Problems","التعامل مع مشكلات السفر"],["Talking About Daily Routines Abroad","الحديث عن الروتين اليومي في الخارج"],["Planning a Detailed Itinerary","التخطيط لبرنامج رحلة مفصّل"],["Negotiating Prices and Services","التفاوض على الأسعار والخدمات"],["Handling Medical Emergencies While Traveling","التعامل مع الحالات الطبية الطارئة أثناء السفر"],["Understanding Local Customs and Etiquette","فهم العادات المحلية وآداب التعامل"],["Business Travel and Conferences","سفر العمل والمؤتمرات"],["Living Abroad: Housing and Utilities","العيش في الخارج: السكن والمرافق"],["Opening a Bank Account Abroad","فتح حساب بنكي في الخارج"],["Dealing with Lost Documents","التعامل مع فقدان المستندات"],["Making Friends and Socializing","تكوين الصداقات والتواصل الاجتماعي"],["Reflecting on Travel Experiences","التأمل في تجارب السفر"]],"vocab":[["itinerary","برنامج الرحلة"],["reservation","الحجز"],["boarding pass","بطاقة الصعود"],["departure","المغادرة"],["arrival","الوصول"],["baggage claim","استلام الأمتعة"],["customs","الجمارك"],["passport","جواز السفر"],["visa","التأشيرة"],["layover","توقف مؤقت بين الرحلات"],["delay","التأخير"],["cancellation","الإلغاء"],["refund","استرداد المبلغ"],["accommodation","الإقامة"],["check-in","تسجيل الوصول"],["check-out","تسجيل المغادرة"],["front desk","مكتب الاستقبال"],["amenities","المرافق والخدمات"],["landmark","معلم بارز"],["directions","الاتجاهات"],["public transportation","وسائل النقل العام"],["fare","الأجرة"],["platform","رصيف المحطة"],["round trip","رحلة ذهاب وعودة"],["one-way ticket","تذكرة ذهاب فقط"],["currency","العملة"],["exchange rate","سعر الصرف"],["receipt","الإيصال"],["budget","الميزانية"],["souvenir","تذكار"],["tour guide","المرشد السياحي"],["sightseeing","زيارة المعالم السياحية"],["local customs","العادات المحلية"],["etiquette","آداب التعامل"],["travel insurance","تأمين السفر"],["emergency","الطوارئ"],["lost and found","المفقودات"],["rental car","سيارة مستأجرة"],["fuel","الوقود"],["toll","رسوم الطريق"],["neighborhood","الحي"],["landlord","المؤجّر"],["lease","عقد الإيجار"],["utilities","المرافق الخدمية"],["appointment","الموعد"],["queue","الطابور"],["recommendation","توصية"],["phrasebook","كتاب عبارات"]]},"eng":{"topics":[["Introduction to Engineering","مقدمة في الهندسة"],["Engineering Materials","مواد الهندسة"],["Measurement and Units","القياس والوحدات"],["Technical Drawing","الرسم الفني"],["Basic Mechanics","الميكانيكا الأساسية"],["Electricity Fundamentals","أساسيات الكهرباء"],["Construction Basics","أساسيات البناء"],["Engineering Mathematics","رياضيات الهندسة"],["Workplace Safety","السلامة في مكان العمل"],["Tools and Equipment","الأدوات والمعدات"],["Structural Engineering","الهندسة الإنشائية"],["Civil Engineering","الهندسة المدنية"],["Mechanical Engineering","الهندسة الميكانيكية"],["Electrical Engineering","الهندسة الكهربائية"],["Chemical Engineering","الهندسة الكيميائية"],["Computer Engineering","هندسة الحاسوب"],["Project Management","إدارة المشاريع الهندسية"],["Quality Control","مراقبة الجودة"],["Thermodynamics","الديناميكا الحرارية"],["Fluid Mechanics","ميكانيكا الموائع"],["Renewable Energy Engineering","هندسة الطاقة المتجددة"],["Robotics and Automation","الروبوتات والأتمتة"],["Artificial Intelligence in Engineering","الذكاء الاصطناعي في الهندسة"],["Sustainable Design","التصميم المستدام"],["Advanced Manufacturing","التصنيع المتقدم"],["Geotechnical Engineering","الهندسة الجيوتقنية"],["Transportation Engineering","هندسة النقل"],["Environmental Engineering","الهندسة البيئية"],["Risk Management in Engineering","إدارة المخاطر في الهندسة"],["Innovation and Engineering Ethics","الابتكار وأخلاقيات الهندسة"]],"vocab":[["blueprint","مخطط هندسي"],["structure","هيكل إنشائي"],["load","الحمل"],["stress","الإجهاد"],["strain","الانفعال"],["torque","عزم الدوران"],["circuit","دائرة كهربائية"],["voltage","الجهد الكهربائي"],["current","التيار الكهربائي"],["resistance","المقاومة الكهربائية"],["conductor","موصل"],["insulator","عازل"],["concrete","الخرسانة"],["steel","الفولاذ"],["foundation","الأساس"],["beam","عارضة"],["column","عمود"],["bridge","جسر"],["dam","سد"],["pipeline","خط أنابيب"],["valve","صمام"],["pump","مضخة"],["motor","محرك"],["generator","مولد كهربائي"],["turbine","توربين"],["sensor","حساس"],["prototype","نموذج أولي"],["specification","المواصفات الفنية"],["tolerance","حد السماحية"],["dimension","البُعد"],["diameter","القطر"],["radius","نصف القطر"],["angle","الزاوية"],["slope","الميل"],["friction","الاحتكاك"],["gravity","الجاذبية"],["velocity","السرعة المتجهة"],["acceleration","التسارع"],["pressure","الضغط"],["density","الكثافة"],["temperature","درجة الحرارة"],["thermal","حراري"],["efficiency","الكفاءة"],["maintenance","الصيانة"],["inspection","الفحص"],["calibration","المعايرة"],["welding","اللحام"],["drilling","الحفر"],["excavation","الحفر في التربة"],["scaffolding","السقالات"],["crane","رافعة"],["survey","مسح الأرض"],["soil","التربة"],["drainage","تصريف المياه"],["ventilation","التهوية"],["insulation","العزل"],["renewable energy","الطاقة المتجددة"],["solar panel","لوح شمسي"],["wind turbine","توربين رياح"],["battery","بطارية"],["software","البرمجيات"],["hardware","العتاد"],["algorithm","الخوارزمية"],["automation","الأتمتة"],["robotics","علم الروبوتات"],["manufacturing","التصنيع"],["assembly","التجميع"],["defect","عيب تصنيعي"],["durability","المتانة"],["sustainability","الاستدامة"],["deadline","الموعد النهائي"],["contractor","المقاول"]]},"hos":{"topics":[["Front Desk Operations","عمليات مكتب الاستقبال"],["Reservations and Booking","الحجوزات"],["Housekeeping Services","خدمات التدبير الفندقي"],["Food and Beverage Service","خدمة الأغذية والمشروبات"],["Guest Relations","علاقات النزلاء"],["Concierge Services","خدمات الكونسيرج"],["Event Planning","تخطيط الفعاليات"],["Tour Guiding","الإرشاد السياحي"],["Travel Itineraries","برامج الرحلات السياحية"],["Hotel Management","إدارة الفنادق"],["Revenue Management","إدارة الإيرادات"],["Customer Service Excellence","التميز في خدمة العملاء"],["Cultural Tourism","السياحة الثقافية"],["Sustainable Tourism","السياحة المستدامة"],["Hospitality Marketing","تسويق الضيافة"],["Safety and Security in Hotels","السلامة والأمن في الفنادق"],["Spa and Wellness Services","خدمات المنتجعات الصحية والعافية"],["Airline and Airport Services","خدمات الطيران والمطارات"],["Complaint Handling","معالجة الشكاوى"],["Luxury Hospitality","الضيافة الفاخرة"]],"vocab":[["check-in","تسجيل الوصول"],["check-out","تسجيل المغادرة"],["reservation","حجز"],["suite","جناح"],["double room","غرفة مزدوجة"],["single room","غرفة فردية"],["amenities","وسائل الراحة"],["concierge","موظف خدمات النزلاء"],["porter","حامل الأمتعة"],["luggage","الأمتعة"],["lobby","الردهة"],["receptionist","موظف الاستقبال"],["housekeeper","عاملة التدبير الفندقي"],["room service","خدمة الغرف"],["breakfast buffet","بوفيه الإفطار"],["banquet","وليمة"],["catering","خدمة تقديم الطعام"],["itinerary","برنامج الرحلة"],["tour guide","مرشد سياحي"],["sightseeing","مشاهدة المعالم السياحية"],["destination","وجهة سياحية"],["attraction","معلم سياحي"],["landmark","معلم بارز"],["souvenir","تذكار"],["passport","جواز سفر"],["visa","تأشيرة"],["boarding pass","بطاقة الصعود"],["departure","المغادرة"],["arrival","الوصول"],["delayed","متأخر"],["cancelled","ملغي"],["occupancy rate","معدل الإشغال"],["vacancy","غرفة شاغرة"],["fully booked","محجوز بالكامل"],["deposit","عربون"],["refund","استرداد المبلغ"],["complaint","شكوى"],["feedback","ملاحظات النزلاء"],["hospitality","الضيافة"],["guest","نزيل"],["host","مضيف"],["seasonal","موسمي"],["peak season","موسم الذروة"],["off-season","خارج الموسم"],["all-inclusive","شامل كل شيء"],["complimentary","مجاني"],["upgrade","ترقية الغرفة"],["late checkout","مغادرة متأخرة"]]},"med":{"topics":[["Social Media Strategy","استراتيجية وسائل التواصل الاجتماعي"],["Content Marketing","تسويق المحتوى"],["Brand Identity","الهوية البصرية للعلامة التجارية"],["Search Engine Optimization","تحسين محركات البحث"],["Email Marketing Campaigns","حملات التسويق عبر البريد الإلكتروني"],["Influencer Marketing","التسويق عبر المؤثرين"],["Digital Advertising","الإعلان الرقمي"],["Market Research","أبحاث السوق"],["Public Relations","العلاقات العامة"],["Copywriting","كتابة النصوص التسويقية"],["Video Production","إنتاج الفيديو"],["Podcasting and Audio Media","البودكاست والإعلام الصوتي"],["Data Analytics in Marketing","تحليلات البيانات في التسويق"],["Customer Relationship Management","إدارة علاقات العملاء"],["Crisis Communication","التواصل في الأزمات"],["Media Law and Ethics","قانون الإعلام وأخلاقياته"],["Integrated Marketing Communications","الاتصالات التسويقية المتكاملة"],["Consumer Behavior","سلوك المستهلك"],["E-commerce Marketing","تسويق التجارة الإلكترونية"],["Strategic Campaign Planning","التخطيط الاستراتيجي للحملات"]],"vocab":[["target audience","الجمهور المستهدف"],["engagement","التفاعل"],["conversion rate","معدل التحويل"],["brand awareness","الوعي بالعلامة التجارية"],["campaign","حملة"],["reach","الوصول"],["impressions","مرات الظهور"],["click-through rate","معدل النقر"],["organic traffic","الزيارات العضوية"],["paid advertising","الإعلان المدفوع"],["keyword","الكلمة المفتاحية"],["landing page","صفحة الهبوط"],["call to action","دعوة لاتخاذ إجراء"],["content calendar","تقويم المحتوى"],["press release","بيان صحفي"],["media coverage","التغطية الإعلامية"],["stakeholder","صاحب مصلحة"],["market share","الحصة السوقية"],["competitor","المنافس"],["segmentation","تقسيم السوق"],["positioning","التموضع التسويقي"],["funnel","قمع المبيعات"],["lead","عميل محتمل"],["retention","الاحتفاظ بالعملاء"],["churn","فقدان العملاء"],["analytics","التحليلات"],["metric","مؤشر قياس"],["return on investment","العائد على الاستثمار"],["budget","الميزانية"],["brief","موجز العمل"],["storyboard","لوحة القصة المصورة"],["headline","العنوان الرئيسي"],["caption","التعليق المصاحب"],["hashtag","الوسم"],["viral","واسع الانتشار"],["algorithm","الخوارزمية"],["influencer","مؤثر"],["sponsorship","الرعاية"],["publicity","الدعاية"],["reputation","السمعة"],["crisis","أزمة"],["spokesperson","المتحدث الرسمي"],["copyright","حقوق النشر"],["trademark","العلامة التجارية المسجلة"],["demographics","الخصائص السكانية"],["survey","استطلاع رأي"],["focus group","مجموعة نقاش مركزة"],["newsletter","النشرة البريدية"]]},"nur":{"topics":[["Introduction to Healthcare","مقدمة في الرعاية الصحية"],["The Human Body","جسم الإنسان"],["Vital Signs","العلامات الحيوية"],["Patient Admission","استقبال المريض وإدخاله"],["Medical History","التاريخ الطبي"],["Common Symptoms","الأعراض الشائعة"],["Hygiene and Infection Control","النظافة ومكافحة العدوى"],["Basic First Aid","الإسعافات الأولية الأساسية"],["Medication Basics","أساسيات الأدوية"],["Communicating with Patients","التواصل مع المرضى"],["Nursing Assessment","التقييم التمريضي"],["Wound Care","العناية بالجروح"],["Intravenous Therapy","العلاج الوريدي"],["Diabetes Care","رعاية مرضى السكري"],["Cardiovascular Care","رعاية القلب والأوعية الدموية"],["Respiratory Care","رعاية الجهاز التنفسي"],["Pediatric Nursing","تمريض الأطفال"],["Maternal Health","صحة الأم"],["Mental Health Nursing","تمريض الصحة النفسية"],["Emergency Nursing","تمريض الطوارئ"],["Critical Care Nursing","تمريض العناية المركزة"],["Surgical Nursing","التمريض الجراحي"],["Oncology Nursing","تمريض الأورام"],["Geriatric Care","رعاية كبار السن"],["Pharmacology","علم الأدوية"],["Clinical Decision Making","اتخاذ القرار السريري"],["Patient Safety","سلامة المرضى"],["Medical Ethics","أخلاقيات الطب"],["Evidence-Based Practice","الممارسة القائمة على الأدلة"],["Healthcare Leadership","القيادة في الرعاية الصحية"]],"vocab":[["patient","مريض"],["nurse","ممرض / ممرضة"],["doctor","طبيب"],["hospital","مستشفى"],["clinic","عيادة"],["ward","جناح المرضى"],["emergency","طوارئ"],["symptom","عَرَض"],["diagnosis","تشخيص"],["treatment","علاج"],["prescription","وصفة طبية"],["dose","جرعة"],["injection","حقنة"],["blood pressure","ضغط الدم"],["pulse","النبض"],["temperature","درجة الحرارة"],["fever","حمى"],["pain","ألم"],["wound","جرح"],["bandage","ضمادة"],["infection","عدوى"],["virus","فيروس"],["bacteria","بكتيريا"],["allergy","حساسية"],["surgery","جراحة"],["anesthesia","تخدير"],["recovery","التعافي"],["discharge","الخروج من المستشفى"],["admission","الدخول إلى المستشفى"],["appointment","موعد طبي"],["blood test","تحليل الدم"],["X-ray","أشعة سينية"],["heart","القلب"],["lung","الرئة"],["kidney","الكلية"],["liver","الكبد"],["brain","الدماغ"],["bone","عظم"],["muscle","عضلة"],["skin","الجلد"],["diabetes","السكري"],["asthma","الربو"],["hypertension","ارتفاع ضغط الدم"],["stroke","السكتة الدماغية"],["fracture","كسر"],["bleeding","نزيف"],["swelling","تورم"],["nausea","غثيان"],["dizziness","دوخة"],["fatigue","إرهاق"],["intravenous","وريدي"],["catheter","قسطرة"],["ventilator","جهاز التنفس الصناعي"],["intensive care unit","وحدة العناية المركزة"],["vital signs","العلامات الحيوية"],["medical record","السجل الطبي"],["consent form","نموذج الموافقة"],["side effect","أثر جانبي"],["antibiotic","مضاد حيوي"],["painkiller","مسكن ألم"],["vaccine","لقاح"],["rehabilitation","إعادة التأهيل"],["chronic","مزمن"],["acute","حاد"],["sterile","معقم"],["gloves","قفازات طبية"],["mask","كمامة"],["stretcher","نقالة"],["ambulance","سيارة إسعاف"],["pharmacy","صيدلية"],["laboratory","مختبر"],["referral","تحويل طبي"]]},"avi":{"topics":[["At the Airport Check-in Desk","عند مكتب إنهاء إجراءات السفر"],["Booking a Flight and Choosing a Seat","حجز رحلة واختيار مقعد"],["Going Through Security","المرور عبر التفتيش الأمني"],["Boarding the Aircraft","الصعود إلى الطائرة"],["Safety Instructions on Board","تعليمات السلامة على متن الطائرة"],["Asking for Help During the Flight","طلب المساعدة أثناء الرحلة"],["Food and Drink Service on Board","خدمة الطعام والشراب على متن الطائرة"],["Baggage Claim and Lost Luggage","استلام الأمتعة والأمتعة المفقودة"],["Flight Delays and Cancellations","تأخر الرحلات وإلغاؤها"],["Parts of an Airplane","أجزاء الطائرة"],["Cabin Crew Duties and Announcements","مهام طاقم المقصورة والإعلانات"],["Handling Passenger Requests","التعامل مع طلبات الركاب"],["Dealing with Unruly Passengers","التعامل مع الركاب المشاغبين"],["Medical Emergencies on Board","حالات الطوارئ الطبية على متن الطائرة"],["Weather and Flight Operations","الطقس وعمليات الطيران"],["Air Traffic Control Basics","أساسيات مراقبة الحركة الجوية"],["Takeoff, Climbing and Landing","الإقلاع والصعود والهبوط"],["Aircraft Maintenance Checks","فحوصات صيانة الطائرات"],["Ground Handling Operations","عمليات المناولة الأرضية"],["Airport Operations and Coordination","عمليات المطار والتنسيق"],["Pilot Communication and Phraseology","تواصل الطيارين وعبارات الطيران القياسية"],["Navigation and Flight Planning","الملاحة وتخطيط الرحلات"],["Aviation Safety Management","إدارة سلامة الطيران"],["Investigating Aviation Incidents","التحقيق في حوادث الطيران"],["Airline Revenue and Route Planning","إيرادات شركات الطيران وتخطيط المسارات"],["Managing Airport Capacity","إدارة سعة المطار"],["Aircraft Performance and Fuel Efficiency","أداء الطائرة وكفاءة استهلاك الوقود"],["Environmental Sustainability in Aviation","الاستدامة البيئية في الطيران"],["Crisis Communication in Aviation","التواصل أثناء الأزمات في الطيران"],["The Future of Aviation","مستقبل الطيران"]],"vocab":[["flight","رحلة جوية"],["airline","شركة طيران"],["airport","مطار"],["terminal","مبنى الركاب"],["check-in","إنهاء إجراءات السفر"],["boarding pass","بطاقة الصعود"],["passport","جواز السفر"],["visa","تأشيرة"],["departure","المغادرة"],["arrival","الوصول"],["gate","بوابة الصعود"],["boarding","الصعود إلى الطائرة"],["seat","مقعد"],["aisle seat","مقعد بجانب الممر"],["window seat","مقعد بجانب النافذة"],["seat belt","حزام الأمان"],["cabin","مقصورة الركاب"],["cockpit","قمرة القيادة"],["pilot","الطيّار"],["co-pilot","مساعد الطيّار"],["cabin crew","طاقم المقصورة"],["flight attendant","مضيف طيران"],["passenger","راكب"],["luggage / baggage","الأمتعة"],["carry-on baggage","أمتعة اليد"],["checked baggage","الأمتعة المسجّلة"],["baggage claim","منطقة استلام الأمتعة"],["security check","التفتيش الأمني"],["customs","الجمارك"],["immigration","مراقبة الجوازات"],["takeoff","الإقلاع"],["landing","الهبوط"],["runway","مدرج الطيران"],["turbulence","مطبّات هوائية"],["altitude","الارتفاع"],["cruising altitude","ارتفاع الطيران المستقر"],["delay","تأخير"],["cancellation","إلغاء"],["connecting flight","رحلة ربط / ترانزيت"],["layover","توقّف مؤقت بين الرحلتين"],["direct flight","رحلة مباشرة"],["round trip","رحلة ذهاب وعودة"],["one-way ticket","تذكرة ذهاب فقط"],["economy class","الدرجة الاقتصادية"],["business class","درجة رجال الأعمال"],["first class","الدرجة الأولى"],["overhead compartment","خزانة الأمتعة العلوية"],["life vest","سترة النجاة"],["oxygen mask","قناع الأكسجين"],["emergency exit","مخرج الطوارئ"],["air traffic control","مراقبة الحركة الجوية"],["control tower","برج المراقبة"],["radar","الرادار"],["navigation","الملاحة"],["flight plan","خطة الطيران"],["fuel","الوقود"],["engine","المحرّك"],["wing","الجناح"],["fuselage","جسم الطائرة"],["landing gear","جهاز الهبوط / عجلات الهبوط"],["maintenance","الصيانة"],["ground crew","الطاقم الأرضي"],["ground handling","المناولة الأرضية"],["jet bridge","جسر الصعود إلى الطائرة"],["tarmac","ساحة وقوف الطائرات"],["hangar","حظيرة الطائرات"],["charter flight","رحلة مستأجرة"],["domestic flight","رحلة داخلية"],["international flight","رحلة دولية"],["frequent flyer","المسافر الدائم"],["unaccompanied minor","قاصر مسافر دون مرافق"],["overbooked","محجوز بأكثر من السعة"]]},"edu":{"topics":[["Introducing Yourself as a Teacher","تقديم نفسك كمعلّم"],["Classroom Greetings and Routines","تحيات الصف والروتين اليومي"],["Giving Clear Instructions","إعطاء تعليمات واضحة"],["Asking and Answering Questions","طرح الأسئلة والإجابة عنها"],["Teaching New Vocabulary","تدريس مفردات جديدة"],["Explaining Grammar Simply","شرح القواعد ببساطة"],["Praising and Encouraging Students","مدح الطلاب وتشجيعهم"],["Managing Classroom Behaviour","إدارة سلوك الصف"],["Homework and Assignments","الواجبات والمهام"],["Talking to Parents","التواصل مع أولياء الأمور"],["Planning an Effective Lesson","تخطيط درس فعّال"],["Using Activities and Games","استخدام الأنشطة والألعاب"],["Teaching Reading and Listening","تدريس القراءة والاستماع"],["Teaching Speaking and Writing","تدريس المحادثة والكتابة"],["Checking Understanding","التحقق من الفهم"],["Giving Feedback on Student Work","تقديم ملاحظات على أعمال الطلاب"],["Assessing Students Fairly","تقييم الطلاب بعدالة"],["Supporting Struggling Learners","دعم المتعلمين المتعثرين"],["Teaching Online Classes","تدريس الحصص عبر الإنترنت"],["Using Technology in the Classroom","استخدام التقنية في الصف"],["Curriculum Design and Learning Outcomes","تصميم المنهج ومخرجات التعلم"],["Differentiated Instruction","التعليم المتمايز"],["Inclusive Education and Special Needs","التعليم الشامل والاحتياجات الخاصة"],["Classroom Research and Reflection","البحث الصفي والتأمل المهني"],["Mentoring New Teachers","إرشاد المعلمين الجدد"],["Leading a School Department","قيادة قسم مدرسي"],["Data-Driven Teaching Decisions","قرارات التدريس المبنية على البيانات"],["Education Policy and Reform","سياسات التعليم والإصلاح"],["Academic Integrity and Plagiarism","النزاهة الأكاديمية والانتحال"],["The Future of Education","مستقبل التعليم"]],"vocab":[["teacher","معلّم"],["student","طالب"],["classroom","الفصل الدراسي"],["lesson","درس"],["curriculum","المنهج الدراسي"],["syllabus","مقرّر المادة / خطة المنهج"],["textbook","الكتاب المدرسي"],["homework","الواجب المنزلي"],["assignment","مهمة / تكليف"],["exam","اختبار / امتحان"],["quiz","اختبار قصير"],["grade","درجة / علامة"],["mark","درجة"],["feedback","ملاحظات"],["instruction","تعليمات"],["activity","نشاط"],["exercise","تمرين"],["vocabulary","المفردات"],["grammar","القواعد"],["pronunciation","النطق"],["reading comprehension","فهم القراءة"],["listening","الاستماع"],["speaking","المحادثة"],["writing","الكتابة"],["discussion","مناقشة"],["group work","العمل الجماعي"],["pair work","العمل الثنائي"],["presentation","عرض تقديمي"],["project","مشروع"],["deadline","الموعد النهائي"],["attendance","الحضور"],["absence","الغياب"],["behaviour","السلوك"],["discipline","الانضباط"],["praise","المدح"],["encouragement","التشجيع"],["motivation","الدافعية"],["learning objective","هدف تعليمي"],["lesson plan","خطة الدرس"],["assessment","التقييم"],["formative assessment","التقييم التكويني"],["summative assessment","التقييم الختامي"],["rubric","سلّم تقدير / معايير التقييم"],["report card","كشف الدرجات"],["parent-teacher meeting","اجتماع أولياء الأمور والمعلمين"],["principal","مدير المدرسة"],["head of department","رئيس القسم"],["staff room","غرفة المعلمين"],["timetable","الجدول الدراسي"],["term","فصل دراسي"],["semester","فصل دراسي جامعي"],["scholarship","منحة دراسية"],["tuition fees","الرسوم الدراسية"],["enrolment","التسجيل / الالتحاق"],["graduation","التخرّج"],["diploma","دبلوم"],["degree","درجة علمية"],["lecture","محاضرة"],["seminar","ندوة / حلقة دراسية"],["tutorial","حصة إرشادية"],["online learning","التعلّم عبر الإنترنت"],["e-learning","التعلّم الإلكتروني"],["blended learning","التعلّم المدمج"],["special needs","الاحتياجات الخاصة"],["inclusive education","التعليم الشامل"],["differentiated instruction","التعليم المتمايز"],["critical thinking","التفكير النقدي"],["problem-solving","حل المشكلات"],["plagiarism","الانتحال / السرقة الأدبية"],["academic integrity","النزاهة الأكاديمية"],["mentoring","الإرشاد والتوجيه"],["professional development","التطوير المهني"]]},"job":{"topics":[["Introducing Yourself in an Interview","تقديم نفسك في المقابلة"],["Talking About Your Education","الحديث عن مؤهلاتك التعليمية"],["Describing Your Work Experience","وصف خبرتك العملية"],["Your Strengths and Weaknesses","نقاط قوتك وضعفك"],["Why Do You Want This Job?","لماذا تريد هذه الوظيفة؟"],["Understanding the Job Description","فهم الوصف الوظيفي"],["Writing a Professional CV","كتابة سيرة ذاتية احترافية"],["Writing a Cover Letter","كتابة خطاب التقديم"],["Applying for a Job Online","التقديم على وظيفة عبر الإنترنت"],["Asking About Salary and Benefits","السؤال عن الراتب والمزايا"],["Answering Behavioural Questions","الإجابة عن الأسئلة السلوكية"],["Using the STAR Method","استخدام طريقة STAR"],["Discussing Career Goals","مناقشة الأهداف المهنية"],["Handling Difficult Interview Questions","التعامل مع أسئلة المقابلة الصعبة"],["Negotiating a Job Offer","التفاوض على عرض العمل"],["Onboarding a New Employee","تهيئة الموظف الجديد للعمل"],["Explaining Company Policies","شرح سياسات الشركة"],["Conducting a Performance Review","إجراء تقييم الأداء"],["Giving Constructive Feedback","تقديم ملاحظات بنّاءة"],["Handling a Workplace Conflict","التعامل مع نزاع في مكان العمل"],["Recruitment and Talent Acquisition","التوظيف واستقطاب الكفاءات"],["Screening Candidates and Shortlisting","فرز المرشحين وإعداد القائمة المختصرة"],["Interviewing for Senior Roles","إجراء مقابلات المناصب العليا"],["Compensation and Benefits Strategy","استراتيجية التعويضات والمزايا"],["Employee Engagement and Retention","اندماج الموظفين والاحتفاظ بهم"],["Training and Development Planning","تخطيط التدريب والتطوير"],["Managing Disciplinary Procedures","إدارة الإجراءات التأديبية"],["Conducting an Exit Interview","إجراء مقابلة نهاية الخدمة"],["Workforce Planning and Succession","تخطيط القوى العاملة والتعاقب الوظيفي"],["HR Analytics and People Strategy","تحليلات الموارد البشرية واستراتيجية الأفراد"]],"vocab":[["job interview","مقابلة وظيفية"],["candidate","مرشّح للوظيفة"],["applicant","متقدّم للوظيفة"],["vacancy","وظيفة شاغرة"],["job description","الوصف الوظيفي"],["curriculum vitae (CV)","السيرة الذاتية"],["cover letter","خطاب التقديم"],["qualifications","المؤهلات"],["work experience","الخبرة العملية"],["skills","المهارات"],["strengths","نقاط القوة"],["weaknesses","نقاط الضعف"],["employer","صاحب العمل / جهة التوظيف"],["employee","موظف"],["recruitment","التوظيف"],["hiring","التعيين"],["shortlist","القائمة المختصرة"],["reference letter","خطاب توصية"],["salary","الراتب"],["benefits","المزايا"],["contract","عقد العمل"],["probation period","فترة التجربة"],["notice period","فترة الإشعار"],["resignation","الاستقالة"],["promotion","الترقية"],["performance review","تقييم الأداء"],["feedback","الملاحظات / التغذية الراجعة"],["training","التدريب"],["onboarding","تهيئة الموظف الجديد"],["human resources","الموارد البشرية"],["department","القسم / الإدارة"],["manager","المدير"],["supervisor","المشرف"],["colleague","زميل العمل"],["teamwork","العمل الجماعي"],["deadline","الموعد النهائي"],["workload","عبء العمل"],["overtime","العمل الإضافي"],["annual leave","الإجازة السنوية"],["sick leave","الإجازة المرضية"],["payroll","كشف الرواتب"],["pension","المعاش التقاعدي"],["health insurance","التأمين الصحي"],["job offer","عرض العمل"],["negotiate","يتفاوض"],["career goal","الهدف المهني"],["professional development","التطوير المهني"],["workplace conflict","نزاع في مكان العمل"],["disciplinary procedure","إجراء تأديبي"],["grievance","شكوى رسمية / تظلّم"],["redundancy","الاستغناء عن الموظفين"],["termination","إنهاء الخدمة"],["exit interview","مقابلة نهاية الخدمة"],["talent acquisition","استقطاب الكفاءات"],["employee engagement","اندماج الموظفين"],["retention","الاحتفاظ بالموظفين"],["turnover","معدّل دوران الموظفين"],["compensation","التعويضات"],["appraisal","تقييم الأداء"],["competency","الكفاءة / الجدارة"],["succession planning","تخطيط التعاقب الوظيفي"],["workforce planning","تخطيط القوى العاملة"],["diversity and inclusion","التنوع والشمول"],["equal opportunity","تكافؤ الفرص"],["background check","التحقق من الخلفية"],["headhunter","صيّاد كفاءات"],["freelancer","عامل مستقل"],["remote work","العمل عن بُعد"],["flexible hours","ساعات عمل مرنة"],["shift work","العمل بنظام الورديات"],["full-time","بدوام كامل"],["part-time","بدوام جزئي"]]},"res":{"topics":[["Greeting Guests and Taking Reservations","استقبال الضيوف وأخذ الحجوزات"],["Seating Guests and Presenting the Menu","إجلاس الضيوف وتقديم قائمة الطعام"],["Taking Food and Drink Orders","أخذ طلبات الطعام والشراب"],["Describing Dishes and Ingredients","وصف الأطباق والمكونات"],["Asking About Allergies and Dietary Needs","السؤال عن الحساسية والاحتياجات الغذائية"],["Serving Food and Checking on Guests","تقديم الطعام والاطمئنان على الضيوف"],["Taking Orders at a Café","أخذ الطلبات في المقهى"],["Coffee Drinks and Brewing Methods","مشروبات القهوة وطرق تحضيرها"],["Handling the Bill and Payment","التعامل مع الفاتورة والدفع"],["Handling Complaints Politely","التعامل مع الشكاوى بأدب"],["Recommending Specials and Upselling","ترشيح الأطباق الخاصة وزيادة المبيعات"],["Working as a Barista","العمل كصانع قهوة"],["Kitchen Communication and Orders","التواصل في المطبخ وتنظيم الطلبات"],["Food Safety and Hygiene","سلامة الغذاء والنظافة"],["Managing Reservations and Waiting Lists","إدارة الحجوزات وقوائم الانتظار"],["Serving Large Groups and Events","خدمة المجموعات الكبيرة والمناسبات"],["Room Service and Banquet Service","خدمة الغرف والولائم"],["Handling Difficult Customers","التعامل مع العملاء الصعبين"],["Inventory and Stock Control","الجرد ومراقبة المخزون"],["Training New Restaurant Staff","تدريب موظفي المطعم الجدد"],["Menu Engineering and Pricing","هندسة قائمة الطعام والتسعير"],["Restaurant Cost Control","ضبط تكاليف المطعم"],["Supplier Negotiation and Purchasing","التفاوض مع الموردين والمشتريات"],["Quality Control in the Kitchen","مراقبة الجودة في المطبخ"],["Designing a Guest Experience","تصميم تجربة الضيف"],["Managing Online Reviews and Reputation","إدارة التقييمات عبر الإنترنت والسمعة"],["Health Inspections and Compliance","التفتيش الصحي والامتثال"],["Staff Scheduling and Labour Costs","جدولة الموظفين وتكاليف العمالة"],["Opening a New Restaurant","افتتاح مطعم جديد"],["Sustainable Restaurant Management","إدارة المطعم المستدامة"]],"vocab":[["reservation","حجز"],["table for two","طاولة لشخصين"],["menu","قائمة الطعام"],["waiter","نادل"],["waitress","نادلة"],["chef","الطاهي الرئيسي"],["barista","صانع القهوة"],["customer / guest","عميل / ضيف"],["order","طلب"],["starter","مقبّلات"],["main course","الطبق الرئيسي"],["dessert","الحلوى"],["appetiser","مقبّل"],["beverage","مشروب"],["bill / check","الفاتورة"],["tip","إكرامية / بقشيش"],["receipt","إيصال"],["cash","نقدًا"],["card payment","الدفع بالبطاقة"],["takeaway","طلب خارجي / سفري"],["dine in","يتناول الطعام في المطعم"],["allergy","حساسية"],["vegetarian","نباتي"],["vegan","نباتي صرف"],["gluten-free","خالٍ من الغلوتين"],["spicy","حارّ"],["grilled","مشوي"],["fried","مقلي"],["baked","مخبوز"],["steamed","مطهو على البخار"],["ingredients","المكونات"],["recipe","الوصفة"],["portion","حصة / كمية التقديم"],["special of the day","طبق اليوم الخاص"],["recommend","يرشّح / يوصي بـ"],["complaint","شكوى"],["refund","استرداد المبلغ"],["fully booked","محجوز بالكامل"],["waiting list","قائمة الانتظار"],["cutlery","أدوات المائدة"],["napkin","منديل"],["tray","صينية"],["counter","منضدة / كاونتر"],["espresso","إسبريسو"],["latte","لاتيه"],["cappuccino","كابتشينو"],["decaf","قهوة منزوعة الكافيين"],["oat milk","حليب الشوفان"],["syrup","شراب منكّه"],["pastry","معجّنات"],["hygiene","النظافة الصحية"],["food safety","سلامة الغذاء"],["cross-contamination","التلوث المتبادل"],["expiry date","تاريخ انتهاء الصلاحية"],["inventory","الجرد / المخزون"],["supplier","مورّد"],["stock","المخزون"],["shift","وردية عمل"],["rota","جدول الورديات"],["upselling","البيع الإضافي / زيادة المبيعات"],["banquet","وليمة / مأدبة"],["catering","تقديم الطعام للمناسبات"],["buffet","بوفيه مفتوح"],["à la carte","حسب قائمة الطعام"],["set menu","قائمة طعام ثابتة"],["head waiter","رئيس الندلاء"],["maître d'","مسؤول الاستقبال في المطعم"],["kitchen porter","عامل غسيل ومساعدة في المطبخ"],["sous-chef","مساعد الطاهي الرئيسي"],["plating","تقديم الطبق وتزيينه"],["garnish","زينة الطبق"],["tasting menu","قائمة تذوّق"]]},"est":{"topics":[["Meeting a Client","مقابلة العميل"],["Types of Properties","أنواع العقارات"],["Describing a House","وصف المنزل"],["Rooms and Features","الغرف والمرافق"],["Location and Neighborhood","الموقع والحي"],["Prices and Rent","الأسعار والإيجار"],["Viewing a Property","معاينة عقار"],["Buying and Selling","البيع والشراء"],["Rental Agreements","عقود الإيجار"],["Talking to Landlords and Tenants","التحدث مع الملاك والمستأجرين"],["Property Valuation","تقييم العقار"],["Mortgage and Financing","الرهن العقاري والتمويل"],["Market Analysis","تحليل السوق"],["Listing a Property","إدراج عقار للبيع"],["Negotiating an Offer","التفاوض على عرض"],["Closing a Deal","إتمام الصفقة"],["Property Management","إدارة العقارات"],["Maintenance and Repairs","الصيانة والإصلاحات"],["Commercial Real Estate","العقارات التجارية"],["Real Estate Marketing","التسويق العقاري"],["Investment Properties","العقارات الاستثمارية"],["Return on Investment","العائد على الاستثمار"],["Property Development","تطوير العقارات"],["Zoning and Land Use","تقسيم المناطق واستخدام الأراضي"],["Legal Documents and Due Diligence","المستندات القانونية والتحقق الشامل"],["Handling Difficult Clients","التعامل مع العملاء الصعبين"],["Market Trends and Forecasting","اتجاهات السوق والتنبؤ"],["Sustainable Buildings","المباني المستدامة"],["International Real Estate","العقارات الدولية"],["Building a Real Estate Career","بناء مسيرة مهنية في العقارات"]],"vocab":[["property","عقار"],["apartment","شقة"],["villa","فيلا"],["landlord","مالك العقار المؤجِّر"],["tenant","مستأجر"],["rent","إيجار"],["lease","عقد إيجار"],["mortgage","رهن عقاري"],["deposit","عربون"],["down payment","دفعة أولى"],["buyer","مشتري"],["seller","بائع"],["agent","وكيل عقاري"],["broker","وسيط عقاري"],["commission","عمولة"],["listing","إعلان عقار للبيع"],["viewing","معاينة"],["offer","عرض شراء"],["negotiation","تفاوض"],["contract","عقد"],["title deed","سند ملكية"],["ownership","ملكية"],["appraisal","تقييم عقاري"],["market value","القيمة السوقية"],["square meter","متر مربع"],["bedroom","غرفة نوم"],["bathroom","حمّام"],["living room","غرفة معيشة"],["kitchen","مطبخ"],["balcony","شرفة"],["furnished","مفروش"],["unfurnished","غير مفروش"],["utilities","مرافق وخدمات (ماء وكهرباء)"],["maintenance","صيانة"],["renovation","تجديد وترميم"],["neighborhood","حي سكني"],["location","موقع"],["downtown","وسط المدينة"],["suburb","ضاحية"],["commercial property","عقار تجاري"],["residential property","عقار سكني"],["land","أرض"],["plot","قطعة أرض"],["building","مبنى"],["floor","طابق"],["elevator","مصعد"],["parking","موقف سيارات"],["amenities","مرافق وخدمات إضافية"],["lease term","مدة الإيجار"],["eviction","إخلاء المستأجر"],["vacancy","وحدة شاغرة"],["occupancy rate","نسبة الإشغال"],["rental yield","عائد الإيجار"],["appreciation","ارتفاع قيمة العقار"],["depreciation","انخفاض القيمة"],["capital gains","أرباح رأسمالية"],["due diligence","الفحص والتحقق الشامل"],["zoning","تقسيم المناطق"],["permit","تصريح"],["inspection","فحص العقار"],["closing costs","تكاليف إتمام البيع"],["escrow","حساب ضمان"],["foreclosure","حجز العقار بسبب عدم السداد"],["interest rate","سعر الفائدة"],["loan","قرض"],["equity","حقوق الملكية في العقار"],["portfolio","محفظة عقارية"],["developer","مطوّر عقاري"],["construction","إنشاء وبناء"],["blueprint","مخطط هندسي"],["floor plan","مخطط الطابق"],["open house","يوم مفتوح لمعاينة العقار"]]},"log":{"topics":[["At the Warehouse","في المستودع"],["Receiving Goods","استلام البضائع"],["Packing and Labeling","التغليف ووضع الملصقات"],["Shipping Methods","طرق الشحن"],["Delivery Times","مواعيد التسليم"],["Tracking a Shipment","تتبع شحنة"],["Customs Basics","أساسيات الجمارك"],["Safety in the Warehouse","السلامة في المستودع"],["Talking to Drivers","التحدث مع السائقين"],["Handling Damaged Goods","التعامل مع البضائع التالفة"],["Inventory Management","إدارة المخزون"],["Supply Chain Planning","تخطيط سلسلة الإمداد"],["Freight Forwarding","الشحن عبر وكيل شحن"],["Import and Export Documents","مستندات الاستيراد والتصدير"],["Route Planning","تخطيط المسارات"],["Cold Chain Logistics","لوجستيات سلسلة التبريد"],["Last-Mile Delivery","تسليم الميل الأخير"],["Returns Management","إدارة المرتجعات"],["Supplier Coordination","التنسيق مع الموردين"],["Warehouse Automation","أتمتة المستودعات"],["Demand Forecasting","التنبؤ بالطلب"],["Risk Management in Logistics","إدارة المخاطر في اللوجستيات"],["Green Logistics","اللوجستيات الخضراء"],["Global Trade Regulations","أنظمة التجارة العالمية"],["Port and Airport Operations","عمليات الموانئ والمطارات"],["E-commerce Fulfillment","تنفيذ طلبات التجارة الإلكترونية"],["Cost Optimization","تحسين التكاليف"],["Crisis and Disruption Management","إدارة الأزمات والاضطرابات"],["Data and KPIs in Logistics","البيانات ومؤشرات الأداء في اللوجستيات"],["Leading a Logistics Team","قيادة فريق اللوجستيات"]],"vocab":[["shipment","شحنة"],["cargo","بضائع مشحونة"],["freight","شحن"],["warehouse","مستودع"],["inventory","مخزون"],["supplier","مورّد"],["delivery","تسليم"],["dispatch","إرسال وشحن"],["tracking","تتبع"],["label","ملصق"],["barcode","رمز شريطي"],["package","طرد"],["pallet","منصة تحميل"],["container","حاوية"],["truck","شاحنة"],["driver","سائق"],["route","مسار"],["customs","جمارك"],["tariff","تعرفة جمركية"],["invoice","فاتورة"],["bill of lading","بوليصة شحن"],["packing list","قائمة تعبئة"],["certificate of origin","شهادة منشأ"],["import","استيراد"],["export","تصدير"],["clearance","تخليص جمركي"],["duty","رسوم جمركية"],["port","ميناء"],["dock","رصيف تحميل"],["forklift","رافعة شوكية"],["loading","تحميل"],["unloading","تفريغ"],["storage","تخزين"],["shelf","رف"],["aisle","ممر بين الرفوف"],["stock","مستوى المخزون"],["shortage","نقص"],["surplus","فائض"],["damaged","تالف"],["fragile","قابل للكسر"],["perishable","قابل للتلف"],["refrigerated","مبرّد"],["lead time","مهلة التنفيذ والتسليم"],["deadline","موعد نهائي"],["delay","تأخير"],["on time","في الموعد"],["express delivery","تسليم سريع"],["courier","مندوب توصيل"],["recipient","مستلِم"],["sender","مرسِل"],["weight","وزن"],["dimensions","أبعاد"],["volume","حجم"],["insurance","تأمين"],["claim","مطالبة تعويض"],["return","مرتجَع"],["refund","استرداد مبلغ"],["supply chain","سلسلة الإمداد"],["procurement","شراء وتوريد"],["distribution","توزيع"],["logistics","لوجستيات"],["fulfillment","تنفيذ الطلبات وتجهيزها"],["last mile","الميل الأخير"],["cold chain","سلسلة التبريد"],["freight forwarder","وكيل شحن"],["carrier","شركة نقل"],["consignment","شحنة مرسلة"],["SKU","رمز المنتج في المخزون"],["picking","تجهيز الطلبات من الرفوف"],["packing","تعبئة وتغليف"],["cross-docking","التفريغ وإعادة الشحن المباشر"],["reverse logistics","اللوجستيات العكسية"]]},"oil":{"topics":[["At an Oil Facility","في منشأة نفطية"],["Safety First","السلامة أولاً"],["Protective Equipment","معدات الحماية"],["Oil and Gas Basics","أساسيات النفط والغاز"],["Drilling Basics","أساسيات الحفر"],["Working in Shifts","العمل بنظام الورديات"],["Emergency Procedures","إجراءات الطوارئ"],["Fire Safety","السلامة من الحرائق"],["Environmental Protection","حماية البيئة"],["Talking to Your Supervisor","التحدث مع المشرف"],["Refinery Operations","عمليات المصفاة"],["Pipeline Operations","عمليات خطوط الأنابيب"],["Maintenance and Inspection","الصيانة والفحص"],["Permit to Work","تصريح العمل"],["Hazard Identification","تحديد المخاطر"],["Risk Assessment","تقييم المخاطر"],["Renewable Energy","الطاقة المتجددة"],["Power Generation","توليد الطاقة"],["Energy Efficiency","كفاءة الطاقة"],["Incident Reporting","الإبلاغ عن الحوادث"],["Offshore Operations","العمليات البحرية"],["Reservoir Engineering","هندسة المكامن"],["Process Safety Management","إدارة سلامة العمليات"],["Turnaround and Shutdown","الصيانة الشاملة وإيقاف التشغيل"],["Carbon Capture and Storage","احتجاز الكربون وتخزينه"],["Hydrogen Energy","طاقة الهيدروجين"],["Energy Markets and Pricing","أسواق الطاقة والأسعار"],["Crisis Response Leadership","قيادة الاستجابة للأزمات"],["Sustainability Strategy","استراتيجية الاستدامة"],["Leading Safety Culture","قيادة ثقافة السلامة"]],"vocab":[["crude oil","نفط خام"],["natural gas","غاز طبيعي"],["refinery","مصفاة"],["drilling","حفر"],["rig","جهاز حفر"],["well","بئر نفط أو غاز"],["pipeline","خط أنابيب"],["tank","خزان"],["pump","مضخة"],["valve","صمام"],["pressure","ضغط"],["temperature","درجة حرارة"],["fuel","وقود"],["diesel","ديزل"],["petrol","بنزين"],["energy","طاقة"],["electricity","كهرباء"],["power plant","محطة طاقة"],["solar energy","طاقة شمسية"],["wind energy","طاقة الرياح"],["renewable","متجدد"],["emission","انبعاث"],["carbon dioxide","ثاني أكسيد الكربون"],["pollution","تلوث"],["environment","بيئة"],["safety","سلامة"],["hazard","مصدر خطر"],["risk","احتمال الخطر"],["accident","حادث"],["incident","واقعة"],["injury","إصابة"],["helmet","خوذة"],["gloves","قفازات"],["goggles","نظارات واقية"],["protective equipment","معدات الحماية"],["emergency","طوارئ"],["evacuation","إخلاء"],["alarm","إنذار"],["fire extinguisher","طفاية حريق"],["first aid","إسعافات أولية"],["permit to work","تصريح عمل"],["inspection","فحص وتفتيش"],["maintenance","صيانة"],["shutdown","إيقاف التشغيل"],["leak","تسرب"],["spill","انسكاب"],["explosion","انفجار"],["flammable","قابل للاشتعال"],["toxic","سام"],["ventilation","تهوية"],["confined space","مكان محصور"],["scaffolding","سقالات"],["lockout/tagout","عزل الطاقة ووضع بطاقة تحذير"],["supervisor","مشرف"],["operator","مشغّل"],["engineer","مهندس"],["technician","فني"],["shift","وردية عمل"],["offshore","في عرض البحر"],["onshore","بري"],["reservoir","مكمن"],["extraction","استخراج"],["production","إنتاج"],["storage","تخزين"],["transportation","نقل"],["barrel","برميل"],["OPEC","أوبك (منظمة الدول المصدرة للنفط)"],["carbon capture","احتجاز الكربون"],["hydrogen","هيدروجين"],["sustainability","استدامة"],["compliance","الامتثال للأنظمة"],["audit","تدقيق ومراجعة"]]},"spo":{"topics":[["Talking About Sports","التحدث عن الرياضة"],["At the Gym","في النادي الرياضي"],["Football Basics","أساسيات كرة القدم"],["Warming Up and Stretching","الإحماء والإطالة"],["Healthy Food for Athletes","الغذاء الصحي للرياضيين"],["Watching a Match","مشاهدة مباراة"],["Sports Injuries","الإصابات الرياضية"],["Training Every Day","التدرب كل يوم"],["Team Sports","الرياضات الجماعية"],["Individual Sports","الرياضات الفردية"],["Coaching a Team","تدريب فريق"],["Match Tactics","تكتيكات المباراة"],["Fitness Assessment","تقييم اللياقة البدنية"],["Sports Nutrition Plans","خطط التغذية الرياضية"],["Recovery and Physiotherapy","التعافي والعلاج الطبيعي"],["Refereeing and Fair Play","التحكيم واللعب النظيف"],["Sports Media and Interviews","الإعلام الرياضي والمقابلات"],["Organizing a Tournament","تنظيم بطولة"],["Sponsorship and Marketing","الرعاية والتسويق"],["Athlete Contracts","عقود الرياضيين"],["High-Performance Training","التدريب عالي الأداء"],["Sports Psychology","علم النفس الرياضي"],["Data Analysis in Sport","تحليل البيانات في الرياضة"],["Anti-Doping Rules","قواعد مكافحة المنشطات"],["Talent Scouting","اكتشاف المواهب"],["Stadium and Event Management","إدارة الملاعب والفعاليات"],["Sports Business and Finance","أعمال الرياضة وتمويلها"],["Injury Prevention Science","علم الوقاية من الإصابات"],["International Competitions","المنافسات الدولية"],["Building a Career in Sport","بناء مسيرة مهنية في الرياضة"]],"vocab":[["athlete","رياضي"],["coach","مدرب"],["player","لاعب"],["team","فريق"],["match","مباراة"],["tournament","بطولة"],["championship","لقب البطولة"],["league","دوري"],["stadium","ملعب كبير"],["pitch","ملعب كرة قدم"],["court","ملعب تنس أو سلة"],["referee","حكم"],["goal","هدف"],["score","نتيجة"],["win","فوز"],["lose","خسارة"],["draw","تعادل"],["training","تدريب"],["workout","تمرين رياضي"],["warm-up","إحماء"],["stretching","إطالة"],["fitness","لياقة بدنية"],["strength","قوة"],["endurance","قدرة تحمّل"],["speed","سرعة"],["agility","رشاقة"],["flexibility","مرونة"],["injury","إصابة"],["recovery","تعافٍ"],["muscle","عضلة"],["joint","مفصل"],["sprain","التواء"],["fracture","كسر"],["physiotherapy","علاج طبيعي"],["nutrition","تغذية"],["protein","بروتين"],["hydration","ترطيب الجسم بالماء"],["diet","نظام غذائي"],["weight loss","إنقاص الوزن"],["tactics","تكتيكات"],["formation","تشكيلة"],["defense","دفاع"],["attack","هجوم"],["midfielder","لاعب وسط"],["goalkeeper","حارس مرمى"],["striker","مهاجم صريح"],["substitute","لاعب بديل"],["captain","قائد الفريق"],["trophy","كأس البطولة"],["medal","ميدالية"],["record","رقم قياسي"],["competition","منافسة"],["opponent","منافس"],["penalty","ركلة جزاء"],["foul","مخالفة"],["offside","تسلل"],["corner kick","ركلة ركنية"],["free kick","ركلة حرة"],["half-time","استراحة بين الشوطين"],["extra time","وقت إضافي"],["sponsorship","رعاية"],["contract","عقد"],["transfer","انتقال لاعب"],["scout","كشاف مواهب"],["doping","تعاطي المنشطات"],["performance","أداء"],["stamina","لياقة تحمّل"],["sprint","عدو سريع"],["marathon","ماراثون"],["gym","صالة رياضية"],["equipment","معدات رياضية"],["sportsmanship","روح رياضية"]]}};
+var LV=['A1','A2','B1','B2','C1','C2'];
+function studentLevelIdx(){
+  var idx=0;
+  try{
+    var p=S.profile&&S.profile.level;
+    if(p&&LV.indexOf(p)>idx)idx=LV.indexOf(p);
+    if(typeof LESSONS!=='undefined'){
+      LV.forEach(function(lv,i){
+        var ls=LESSONS.filter(function(l){return l.level===lv;});
+        if(ls.length&&ls.every(function(l){return (S.done[l.id]||0)>=(typeof LESSON_PASS!=='undefined'?LESSON_PASS:60);}))
+          idx=Math.max(idx,Math.min(i+1,5));
+        else if(ls.some(function(l){return (S.done[l.id]||0)>0;}))idx=Math.max(idx,i);
+      });
+    }
+  }catch(e){}
+  return idx;
+}
+var PAIRS=[
+ ['Sara','female','Omar','male'],['Layla','female','Yusuf','male'],
+ ['Noura','female','Khalid','male'],['Huda','female','Fahad','male'],
+ ['Maha','youth-female','Rami','youth-male'],['Grandmother','elder-female','Grandfather','elder-male'],
+ ['Reem','female','Tariq','male'],['Dana','youth-female','Sami','youth-male']];
+var EXF=[
+ 'We use "{t}" in our daily work.','Please check the {t} before we start.',
+ 'A good example of {t} saves time.','She explained {t} clearly to the team.',
+ 'Do not forget the {t} today.','Our manager asked about {t} this morning.',
+ 'Learning {t} helps you at work.','He wrote {t} in his notebook.'];
+function lower(s){return s.charAt(0).toLowerCase()+s.slice(1);}
+function makeLesson(trId,idx,topic,pool){
+  var level=idx<10?0:idx<20?1:2;
+  var voc=[];
+  for(var k=0;k<12;k++){
+    var v=pool[(idx*5+k*3)%pool.length];
+    voc.push([v[0],v[1],EXF[(idx+k)%EXF.length].replace('{t}',v[0])]);
+  }
+  var pair=PAIRS[idx%PAIRS.length];
+  var A=pair[0],B=pair[2],chars={};chars[A]=pair[1];chars[B]=pair[3];
+  var tEn=topic[0],tAr=topic[1],w1=voc[0][0],w2=voc[1][0],w3=voc[2][0];
+  var depth=['بجمل بسيطة وواضحة','بأسلوب مهني واثق','بأسلوب متقدم دقيق ومقنع'][level];
+  var lines;
+  if(level===0)lines=[
+    [A,'Today we are working on '+lower(tEn)+'. Can you help me?','اليوم نعمل على '+tAr+'. هل تساعدني؟'],
+    [B,'Of course. First, let us check the '+w1+'.','بالطبع. أولاً، لنتحقق من '+voc[0][1]+'.'],
+    [A,'Good idea. I also need the '+w2+' for this task.','فكرة جيدة. أحتاج أيضاً '+voc[1][1]+' لهذه المهمة.'],
+    [B,'Here it is. Please be careful with the '+w3+'.','تفضل. انتبه إلى '+voc[2][1]+'.'],
+    [A,'Thank you. Now I understand '+lower(tEn)+' better.','شكراً لك. الآن أفهم '+tAr+' بشكل أفضل.'],
+    [B,'Great work. Let us finish and check everything together.','عمل رائع. لننهِ ونتحقق من كل شيء معاً.']];
+  else if(level===1)lines=[
+    [A,'We need a clear plan for '+lower(tEn)+' before the deadline.','نحتاج خطة واضحة لـ'+tAr+' قبل الموعد النهائي.'],
+    [B,'I suggest we start with the '+w1+', then review the '+w2+'.','أقترح أن نبدأ بـ'+voc[0][1]+'، ثم نراجع '+voc[1][1]+'.'],
+    [A,'That makes sense. Who will be responsible for the '+w3+'?','هذا منطقي. من سيكون مسؤولاً عن '+voc[2][1]+'؟'],
+    [B,'I will handle it and update you by the end of the day.','سأتولى ذلك وأطلعك على المستجدات بنهاية اليوم.'],
+    [A,'Perfect. Please also note any risks so we can solve them early.','ممتاز. دوّن أيضاً أي مخاطر حتى نحلها مبكراً.'],
+    [B,'Agreed. I will send a short summary once everything is ready.','اتفقنا. سأرسل ملخصاً قصيراً عندما يجهز كل شيء.']];
+  else lines=[
+    [A,'Given the complexity of '+lower(tEn)+', we should weigh the options carefully before committing.','نظراً لتعقيد '+tAr+'، ينبغي أن نوازن الخيارات بعناية قبل الالتزام.'],
+    [B,'I agree. The '+w1+' looks promising, although the '+w2+' still needs closer scrutiny.','أوافقك. يبدو '+voc[0][1]+' واعداً، رغم أن '+voc[1][1]+' ما زال يحتاج تدقيقاً أقرب.'],
+    [A,'What would you recommend if the '+w3+' turns out to be a limiting factor?','بماذا توصي إذا تبيّن أن '+voc[2][1]+' عامل مقيّد؟'],
+    [B,'In that case, I would propose a phased approach with measurable milestones.','في تلك الحالة، أقترح نهجاً مرحلياً بمعالم قابلة للقياس.'],
+    [A,'That is a sound strategy. Let us document the assumptions and review them weekly.','هذه استراتيجية سليمة. لندوّن الافتراضات ونراجعها أسبوعياً.'],
+    [B,'Certainly. I will circulate the revised plan for final approval.','بالتأكيد. سأعمّم الخطة المعدّلة للاعتماد النهائي.']];
+  var reading=(level===0
+    ?'Good practice in '+lower(tEn)+' starts with simple, clear steps. Workers first check the '+w1+' and prepare the '+w2+'. They speak politely, listen carefully, and write down important details. When a problem appears, they ask for help early instead of waiting. At the end of the task, they review their work and thank the people who helped them. Small habits like these build trust and make every day easier.'
+    :level===1
+    ?'Professional work in '+lower(tEn)+' depends on planning, communication, and follow-up. A clear plan assigns responsibility for the '+w1+' and sets a realistic deadline for the '+w2+'. Teams that document decisions and share updates avoid repeated mistakes. When priorities change, experienced staff explain the impact calmly and propose alternatives. Over time, consistent quality in '+lower(tEn)+' becomes a strong professional reputation.'
+    :'Excellence in '+lower(tEn)+' requires judgement as much as knowledge. Senior practitioners evaluate the '+w1+' against long-term goals, anticipate how the '+w2+' may evolve, and communicate trade-offs transparently to stakeholders. They treat the '+w3+' not as a constraint but as information that sharpens decisions. By mentoring colleagues and reviewing outcomes honestly, they turn individual expertise in '+lower(tEn)+' into organisational capability.');
+  var listening=(level===0
+    ?A+' is learning about '+lower(tEn)+' today. First, '+A+' checks the '+w1+'. Then '+B+' explains the '+w2+' with a simple example.'
+    :level===1
+    ?'In today\'s briefing on '+lower(tEn)+', '+A+' presented the plan and asked '+B+' to review the '+w1+' before Friday. '+B+' agreed and promised a written update.'
+    :'During the review of '+lower(tEn)+', '+A+' argued that the '+w1+' deserved priority, while '+B+' cautioned that the '+w2+' could change the overall outcome.');
+  return {__new:1,en:tEn,ar:tAr,
+    objectives:['أن تستخدم مفردات '+tAr+' '+depth+'.',
+      'أن تطبّق خطوات عملية في موقف عمل حقيقي حول '+tAr+'.',
+      'أن تتحدث وتكتب عن '+tAr+' بثقة.'],
+    voc:voc,
+    sit:'موقف عمل حول '+tAr+': تتعاون مع زميلك لإنجاز المهمة '+depth+'.',
+    me:A,chars:chars,lines:lines,
+    reading:reading,
+    readingQ:[['What is the text mainly about?',['Cooking at home',tEn,'Travelling for fun'],1,'النص يدور حول '+tAr+'.'],
+      ['Which word appears in the text?',[w1,'banana','football'],0,'كلمة '+w1+' وردت في النص.']],
+    listening:listening,
+    listeningQ:['What is the listening about?',[tEn,'The weather','A birthday party'],0,'الاستماع حول '+tAr+'.'],
+    writingTask:'اكتب فقرة بالإنجليزية عن '+tAr+' ('+(level===0?'40–60':level===1?'70–100':'110–150')+' كلمة): اذكر الخطوات والمفردات الجديدة وكيف تتحقق من عملك.',
+    writingModel:'Today I worked on '+lower(tEn)+'. First, I checked the '+w1+' and prepared the '+w2+' carefully. Then I discussed the plan with my colleague and we agreed on the next steps. I also paid attention to the '+w3+' because small details matter. At the end, I reviewed everything and wrote a short summary. This experience improved my confidence and my professional English.',
+    speak:'Talk about '+lower(tEn)+'. Explain the main steps, use three new words from this lesson, and describe how you check your work. Speak for about '+(level===0?'one minute':level===1?'ninety seconds':'two minutes')+'.',
+    quiz:[['What does "'+w1+'" mean?',[voc[0][1],voc[1][1],voc[2][1]],0,'كلمة '+w1+' تعني '+voc[0][1]+'.'],
+      ['What does "'+w2+'" mean?',[voc[2][1],voc[1][1],voc[0][1]],1,'كلمة '+w2+' تعني '+voc[1][1]+'.'],
+      ['This lesson is mainly about...',[tEn,'Cooking','Sports news'],0,'الدرس حول '+tAr+'.'],
+      ['Which word is related to this lesson?',[w3,'elephant','winter'],0,'كلمة '+w3+' من مفردات الدرس.']]};
+}
+var NEW_META={
+ nur:['🩺','الطب والتمريض','Medicine and Nursing','رعاية المرضى، الأعراض، الأدوية'],
+ eng:['🏗️','الهندسة','Engineering','مشاريع، تصميم، سلامة موقع'],
+ job:['🧑‍💼','المقابلات الوظيفية والموارد البشرية','Job Interviews and HR','سيرة ذاتية، مقابلات، توظيف'],
+ res:['🍽️','المطاعم والمقاهي','Restaurants and Cafés','طلبات، خدمة، مطبخ'],
+ avi:['✈️','الطيران','Aviation','مطار، طاقم، سلامة طيران'],
+ edu:['👩‍🏫','التعليم والتدريس','Teaching and Education','فصل، شرح، تقييم'],
+ est:['🏠','العقارات','Real Estate','بيع، إيجار، معاينة'],
+ log:['🚚','اللوجستيات والشحن','Logistics and Shipping','شحن، مخازن، توصيل'],
+ spo:['⚽','الرياضة','Sports','تدريب، مباريات، لياقة'],
+ oil:['🛢️','النفط والطاقة والأمن والسلامة','Oil, Energy and Safety','طاقة، سلامة، طوارئ']};
+try{
+  var SP=window.__edSpec||{},T=SP.T,PATH_DATA=SP.PATH_DATA,F=SP.F;
+  if(T&&PATH_DATA){
+    Object.keys(DATA).forEach(function(id){
+      var d=DATA[id],tr=T.find(function(x){return x.id===id;});
+      if(!tr&&NEW_META[id]){
+        var m=NEW_META[id];
+        tr={id:id,ic:m[0],t:m[1],en:m[2],lv:'3 مستويات · 30 درساً',d:m[3],
+          voc:d.vocab.slice(0,10).map(function(v){return [v[0],v[1],EXF[0].replace('{t}',v[0])];}),
+          dlg:null,rd:null,ls:[],wr:null,qz:[]};
+        var first=makeLesson(id,0,d.topics[0],d.vocab);
+        tr.dlg={sit:first.sit,me:first.me,lines:first.lines,tip:'تدرّب على الحوار بصوت عالٍ ثم بدّل الأدوار مع زميل.'};
+        tr.rd={txt:first.reading,qs:first.readingQ};
+        tr.ls=[[first.listening,first.listeningQ[0],first.listeningQ[1],first.listeningQ[2]]];
+        tr.wr={task:first.writingTask,min:40,max:80,model:first.writingModel,crit:['مقدمة واضحة','مفردات الدرس','ترتيب منطقي','خاتمة'],err:[]};
+        tr.qz=first.quiz.map(function(q){return {k:'m',q:q[0],o:q[1],a:q[2],w:q[3]};});
+        T.push(tr);PATH_DATA[id]=[];
+      }
+      if(!tr)return;
+      tr.lv='3 مستويات · 30 درساً';
+      var existing=(PATH_DATA[id]||[]).length;
+      var startTopic=existing; /* existing 10 -> topics[0] is lesson 11 */
+      for(var i=existing;i<30;i++){
+        var topic=d.topics[i-startTopic]||d.topics[d.topics.length-1];
+        PATH_DATA[id].push(makeLesson(id,i,topic,d.vocab));
+      }
+      PATH_DATA[id]=PATH_DATA[id].slice(0,30);
+    });
+  }
+}catch(e){}
+/* ---- path renderer with level sections, locks, certificate ---- */
+function esc(s){return String(s==null?'':s).replace(/[&<>\"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+var LEVEL_META=[
+ {name:'المستوى الأساسي',need:1,needLv:'A2'},
+ {name:'المستوى المهني',need:2,needLv:'B1'},
+ {name:'المستوى المتقدم',need:3,needLv:'B2'}];
+function renderPath3(box,tr){
+  var SP=window.__edSpec||{},PATH_DATA=SP.PATH_DATA;
+  var norm=window.__edSpecPhase1&&window.__edSpecPhase1.normalize;
+  if(!PATH_DATA||!norm)return;
+  S.spec.path=S.spec.path||{};
+  var state=S.spec.path[tr.id]||{done:{},open:0};
+  var lessons=(PATH_DATA[tr.id]||[]).map(function(L){return norm(tr,L);});
+  var passed=Object.values(state.done).filter(Boolean).length;
+  var myLv=studentLevelIdx();
+  var head=document.createElement('div');head.className='card';
+  head.innerHTML='<b>'+esc(tr.t)+' · '+passed+'/'+lessons.length+' دروس مكتملة</b>'+
+   '<p class="note">ثلاثة مستويات: الأساسي يفتح من A2، والمهني من B1، والمتقدم من B2، والدروس بالتسلسل. كل درس: أهداف ومفردات وحوار موقف عمل واستماع وقراءة مهنية وكتابة ومحادثة بصوتك واختبار 10 أسئلة باجتياز 75%.</p>';
+  box.appendChild(head);
+  lessons.forEach(function(L,i){
+    var lvl=Math.floor(i/10),meta=LEVEL_META[lvl];
+    if(i%10===0){
+      var lh=document.createElement('div');lh.className='edsp-lvl';
+      var lvlDone=lessons.slice(i,i+10).filter(function(_,j){return state.done[i+j];}).length;
+      lh.innerHTML='<b>'+meta.name+'</b> <span class="note">· '+lvlDone+'/10'+
+        (myLv<meta.need?' · 🔒 يُفتح من مستوى '+meta.needLv:' · يُفتح من مستوى '+meta.needLv)+'</span>';
+      box.appendChild(lh);
+    }
+    var levelLocked=myLv<meta.need;
+    var seqUnlocked=i===0||!!state.done[i-1]||!!state.done[i];
+    var unlocked=!levelLocked&&seqUnlocked,done=!!state.done[i],opened=state.open===i;
+    var c=document.createElement('div');c.className='card';
+    var btn=document.createElement('button');btn.type='button';btn.className='say';
+    btn.style.cssText='width:100%;text-align:start;display:flex;justify-content:space-between;gap:8px;align-items:center';
+    btn.textContent=(done?'✓ ':unlocked?'📘 ':'🔒 ')+(i+1)+'. '+L.en+' · '+L.ar;
+    btn.onclick=function(){
+      if(levelLocked){try{toast('🔒 '+meta.name+' في '+tr.t+' يُفتح من مستوى '+meta.needLv+'. أكمل مستواك الحالي أولاً.');}catch(e){}return;}
+      if(!seqUnlocked){try{toast('🔒 أكمل الدرس السابق أولاً لفتح هذا الدرس.');}catch(e){}return;}
+      state.open=opened?-1:i;S.spec.path[tr.id]=state;save();
+      if(typeof render==='function')render();
+    };
+    c.appendChild(btn);
+    if(opened&&unlocked){
+      var detail=document.createElement('div');
+      detail.innerHTML='<h4>أهداف الدرس</h4><ul>'+L.objectives.map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ul>'+
+       '<h4>المفردات والتعبيرات ('+L.voc.length+')</h4>'+
+       L.voc.map(function(v){return '<div class="card"><div class="row"><b class="en" dir="ltr">'+esc(v[0])+'</b><span>'+esc(v[1])+'</span><button type="button" class="say" data-say="'+esc(v[0])+'" data-voice="female">🔊</button></div><div class="row"><span class="en" dir="ltr">'+esc(v[2])+'</span><button type="button" class="say" data-say="'+esc(v[2])+'" data-voice="female">🔊</button></div></div>';}).join('')+
+       '<h4>حوار موقف عمل</h4>'+(L.sit?'<p>'+esc(L.sit)+'</p>':'')+
+       L.lines.map(function(l){return '<div class="card"><div class="row"><b>'+esc(l[0])+((L.me&&l[0]===L.me)?' (أنت)':'')+'</b><button type="button" class="say" data-say="'+esc(l[1])+'" data-voice="'+esc(L.chars[l[0]]||'female')+'">🔊</button></div><div class="en" dir="ltr">'+esc(l[1])+'</div>'+(l[2]?'<div class="note">'+esc(l[2])+'</div>':'')+'</div>';}).join('')+
+       '<h4>استماع</h4><div class="card"><div class="row"><button type="button" class="say" data-say="'+esc(L.listening)+'" data-voice="female">🔊</button><button type="button" class="say" data-show>إظهار النص</button></div><div class="en" dir="ltr" hidden>'+esc(L.listening)+'</div></div>'+
+       '<h4>قراءة مهنية</h4><div class="card" style="white-space:pre-line"><div class="en" dir="ltr">'+esc(L.reading)+'</div><button type="button" class="say" data-say="'+esc(L.reading)+'" data-voice="female">🔊</button></div>'+
+       '<h4>كتابة مهنية</h4><p>'+esc(L.writingTask)+'</p>';
+      c.appendChild(detail);
+      detail.querySelectorAll('[data-say]').forEach(function(b){
+        b.onclick=function(){try{if(typeof edSpeakNatural==='function')edSpeakNatural(b.getAttribute('data-say'),0.9,{voice:b.getAttribute('data-voice')||'female',lang:'en-US'});else if(typeof speak==='function')speak(b.getAttribute('data-say'));}catch(e){}};
+      });
+      var show=detail.querySelector('[data-show]');
+      if(show)show.onclick=function(){var t=show.parentNode.nextElementSibling;if(t)t.hidden=!t.hidden;};
+      var ta=document.createElement('textarea');ta.rows=6;ta.dir='ltr';ta.placeholder='Write here...';
+      S.spec.pathWrite=S.spec.pathWrite||{};var wkey=tr.id+'-'+i;ta.value=S.spec.pathWrite[wkey]||'';
+      var cnt=document.createElement('div');cnt.className='note';
+      var upd=function(){S.spec.pathWrite[wkey]=ta.value;cnt.textContent='عدد الكلمات: '+((ta.value.trim().match(/\S+/g)||[]).length);};
+      ta.addEventListener('input',upd);ta.addEventListener('change',function(){try{save();}catch(e){}});upd();
+      c.appendChild(ta);c.appendChild(cnt);
+      var modelBtn=document.createElement('button');modelBtn.type='button';modelBtn.className='btn ghost';modelBtn.textContent='قارن مع النموذج';
+      var modelBox=document.createElement('div');
+      modelBtn.onclick=function(){modelBox.innerHTML='<div class="card" style="white-space:pre-line"><b>نموذج استرشادي</b><div class="en" dir="ltr">'+esc(L.writingModel)+'</div></div>';};
+      c.appendChild(modelBtn);c.appendChild(modelBox);
+      var sp=document.createElement('div');
+      sp.innerHTML='<h4>🎙️ محادثة بصوتك</h4><div class="card"><div class="en" dir="ltr">'+esc(L.speak)+'</div></div>';
+      c.appendChild(sp);
+      var recBtn=document.createElement('button');recBtn.type='button';recBtn.className='btn';recBtn.textContent='🎙️ سجّل صوتك';
+      var playBtn=document.createElement('button');playBtn.type='button';playBtn.className='btn ghost';playBtn.textContent='▶️ استمع لتسجيلك';playBtn.disabled=true;
+      var recOut=document.createElement('p');recOut.className='note';
+      c.appendChild(recBtn);c.appendChild(playBtn);c.appendChild(recOut);
+      (function(){
+        var chunks=[],rec=null,url=null,stream=null;
+        recBtn.onclick=function(){
+          if(rec&&rec.state==='recording'){rec.stop();return;}
+          if(!navigator.mediaDevices||!window.MediaRecorder){recOut.textContent='التسجيل غير متاح هنا. انطق ردّك بصوت عالٍ ثم تابع.';return;}
+          navigator.mediaDevices.getUserMedia({audio:true}).then(function(st){
+            stream=st;chunks=[];rec=new MediaRecorder(st);
+            rec.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data);};
+            rec.onstop=function(){
+              try{stream.getTracks().forEach(function(t){t.stop();});}catch(e){}
+              if(url)URL.revokeObjectURL(url);
+              url=URL.createObjectURL(new Blob(chunks,{type:rec.mimeType||'audio/webm'}));
+              playBtn.disabled=false;recBtn.textContent='🎙️ سجّل من جديد';
+              recOut.textContent='أحسنت. استمع لتسجيلك وقارنه بالحوار.';
+              try{S.spec.pathSpeak=S.spec.pathSpeak||{};S.spec.pathSpeak[tr.id+'-'+i]=1;save();}catch(e){}
+            };
+            rec.start();recBtn.textContent='⏹️ إيقاف التسجيل';recOut.textContent='جارٍ التسجيل... تحدث بالإنجليزية.';
+          }).catch(function(){recOut.textContent='لم يُسمح بالميكروفون. فعّل الإذن أو انطق ردّك بصوت عالٍ.';});
+        };
+        playBtn.onclick=function(){if(url)new Audio(url).play();};
+      })();
+      var qh=document.createElement('h4');qh.textContent='اختبار الدرس (10 أسئلة · الاجتياز 75%)';c.appendChild(qh);
+      var qbox=document.createElement('div');c.appendChild(qbox);
+      var prev=state.scores&&state.scores[i];
+      if(prev!=null){var pn=document.createElement('p');pn.className='note';pn.textContent='آخر نتيجة: '+prev+'%';qbox.appendChild(pn);}
+      var start=document.createElement('button');start.type='button';start.className='btn';start.textContent='ابدأ الاختبار';
+      start.onclick=function(){
+        var n=0,score=0;
+        var draw=function(){
+          qbox.textContent='';
+          if(n>=L.quiz.length){
+            var pct=Math.round(score/L.quiz.length*100);
+            state.scores=state.scores||{};state.scores[i]=pct;
+            if(pct>=75)state.done[i]=true;
+            S.spec.path[tr.id]=state;save();
+            qbox.innerHTML='<div class="card"><b>النتيجة: '+pct+'%</b><p>'+(pct>=75?'أحسنت! تم اجتياز الدرس وفتح الدرس التالي.':'لم تصل إلى 75%. راجع الدرس وحاول مرة أخرى.')+'</p></div>';
+            var again=document.createElement('button');again.type='button';again.className='btn ghost';again.textContent='إعادة الاختبار';
+            again.onclick=function(){n=0;score=0;draw();};qbox.appendChild(again);
+            return;
+          }
+          var q=L.quiz[n];
+          var pn2=document.createElement('p');pn2.className='note';pn2.textContent='سؤال '+(n+1)+' من '+L.quiz.length;qbox.appendChild(pn2);
+          var qc=document.createElement('div');qc.className='card';
+          var qd=document.createElement('div');qd.innerHTML='<b class="en" dir="ltr">'+esc(q[0])+'</b>';qc.appendChild(qd);
+          var order=q[1].map(function(o,j){return j;}).sort(function(){return Math.random()-0.5;});
+          order.forEach(function(j){
+            var b=document.createElement('button');b.type='button';b.className='opt';b.dir='ltr';b.textContent=q[1][j];
+            b.onclick=function(){
+              qc.querySelectorAll('button.opt').forEach(function(x,k){x.disabled=true;if(order[k]===q[2])x.classList.add('ok');});
+              var ok=j===q[2];if(ok)score++;else b.classList.add('no');
+              var fb=document.createElement('p');fb.className='fb';fb.textContent=(ok?'✓ صحيح. ':'✗ غير صحيح. ')+(q[3]||'');qc.appendChild(fb);
+              var nx=document.createElement('button');nx.type='button';nx.className='btn';nx.textContent='متابعة';
+              nx.onclick=function(){n++;draw();};qbox.appendChild(nx);
+            };
+            qc.appendChild(b);
+          });
+          qbox.appendChild(qc);
+        };
+        draw();
+      };
+      qbox.appendChild(start);
+    }
+    box.appendChild(c);
+  });
+  if(lessons.length===30&&passed===30){
+    var cert=document.createElement('div');cert.className='card edsp-cert';
+    var name='';try{name=(S.profile&&S.profile.name)||'';}catch(e){}
+    cert.innerHTML='<div class="seal">🏅</div><h3>شهادة إتمام تخصص</h3>'+
+     '<p>تشهد منصة ديبلوما لتعليم الإنجليزية بأن '+(name?esc(name):'الطالب')+
+     ' أكمل تخصص <b>'+esc(tr.t)+'</b> بمستوياته الثلاثة (30 درساً).</p>'+
+     '<p class="note">'+new Date().toLocaleDateString('ar-SA')+' · Diploma English</p>';
+    box.appendChild(cert);
+    try{S.spec.certs=S.spec.certs||{};if(!S.spec.certs[tr.id]){S.spec.certs[tr.id]=Date.now();save();}}catch(e){}
+  }
+}
+try{var SP2=window.__edSpec||{};if(SP2.F)SP2.F.path=renderPath3;}catch(e){}
+/* ---- training section level locks ---- */
+function decorateTrainingLevels(){
+  var my=studentLevelIdx();
+  document.querySelectorAll('button[data-lv]').forEach(function(b){
+    var lv=b.getAttribute('data-lv'),idx=LV.indexOf(lv);
+    if(idx>my){
+      if(!b.classList.contains('edsp-locked')){
+        b.classList.add('edsp-locked');
+        var tag=document.createElement('span');tag.className='edsp-locktag';
+        tag.textContent=' 🔒 يُفتح عند وصولك إلى '+lv;
+        b.appendChild(tag);
+      }
+    }
+  });
+}
+document.addEventListener('click',function(e){
+  var b=e.target&&e.target.closest?e.target.closest('button[data-lv]'):null;
+  if(!b)return;
+  var lv=b.getAttribute('data-lv'),idx=LV.indexOf(lv);
+  if(idx>studentLevelIdx()){
+    e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+    try{toast('🔒 مستوى '+lv+' مقفل: أكمل مستواك الحالي ('+LV[studentLevelIdx()]+') أولاً أو اجتز اختبار تخطيه لفتحه.');}catch(err){}
+  }
+},true);
+try{
+  var mo=new MutationObserver(function(){decorateTrainingLevels();});
+  mo.observe(document.body,{childList:true,subtree:true});
+}catch(e){}
+decorateTrainingLevels();
+window.__edSpecComplete={data:DATA,renderPath:renderPath3,studentLevelIdx:studentLevelIdx,makeLesson:makeLesson};
 })();
 </script>
 
