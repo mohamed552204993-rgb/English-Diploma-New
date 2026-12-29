@@ -210,6 +210,26 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
   // Explanation language follows the app UI: English mode stays fully
   // English; Arabic mode (and any missing/unknown value, since the
   // learners are Arabic speakers) explains in Arabic.
+  // Voice chat trial: one session/day, max 12 turns, enforced here.
+  // Fail closed for voice_chat if the cap RPC is unavailable.
+  if (scenario.startsWith("voice_chat_")) {
+    ctx.stage = "voice_chat_cap";
+    const svcVc = env("SUPABASE_SERVICE_ROLE_KEY");
+    if (!svcVc) return json({ error: "voice_chat_not_configured" }, 501);
+    try {
+      const r = await fetch(`${supabaseUrl}/rest/v1/rpc/ed_voice_chat_turn`, {
+        method: "POST",
+        headers: { apikey: svcVc,
+          ...(svcVc.startsWith("sb_") ? {} : { Authorization: `Bearer ${svcVc}` }),
+          "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({ p_user: user.id, p_new: scenario.endsWith("_new") }),
+      });
+      const q = r.ok ? await r.json().catch(() => null) : null;
+      if (!q) return json({ error: "voice_chat_not_configured" }, 501);
+      if (q.allowed === false) return json({ error: "voice_chat_daily_limit", turns: q.turns }, 429);
+    } catch { return json({ error: "voice_chat_not_configured" }, 501); }
+  }
   const uiLang = payload.ui_lang === "en" ? "en" : "ar";
   const ar = uiLang === "ar";
   const isWriting = mode === "check" && scenario === "writing_check";
@@ -318,6 +338,7 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
   } else {
     task = [
       "Role-play the scenario '" + scenario + "' and keep the conversation going.",
+      ...(scenario.startsWith("voice_chat_") ? ["This is a spoken conversation: reply in 1-2 short sentences at the learner level, react to what they actually said, and always end with one follow-up question. Never interrupt to correct grammar inside reply; put corrections only in the corrections array."] : []),
       "The \"reply\" itself is the role-play: simple English suited to",
       "level " + level + ", short (2-4 sentences), ending with a question",
       "so the learner keeps practising.",
