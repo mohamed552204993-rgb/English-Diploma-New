@@ -22264,6 +22264,7 @@ function errText(r){var v=vs();var m=(r&&r.j&&(r.j.message||r.j.error))||'';
  if(/requests_closed/.test(m))return'هذا الطالب أغلق استقبال طلبات الصداقة.';
  if(/blocked/.test(m))return'لا يمكن إتمام هذا الإجراء بسبب الحظر.';
  if(/not_friends/.test(m))return'لستم أصدقاء.';
+ if(/not_found/.test(m))return'لم يعد الطلب موجوداً.';
  if(/username_taken/.test(m))return'اسم المستخدم محجوز، جرّب غيره.';
  if(/invalid_username/.test(m))return'اسم المستخدم: حروف إنجليزية صغيرة وأرقام و_ (3-24).';
  return v&&v.errText?v.errText(r):'تعذّر إتمام الطلب الآن.';}
@@ -22374,11 +22375,14 @@ async function renderRequests(el){
  var r=await rpc('ed_friend_requests_list',{});
  if(!r.ok){el.innerHTML='<div class="card">'+esc(errText(r))+'</div>';return;}
  var inc=(r.j&&r.j.incoming)||[],out=(r.j&&r.j.outgoing)||[];
+ /* Live ed_friend_requests_list returns request_id (repo SQL returned id):
+    read both so accept/reject always sends a real request uuid. */
+ function reqId(x){return (x&&(x.request_id||x.id))||'';}
  var h='<h3>📩 طلبات واردة ('+inc.length+')</h3>';
  h+=inc.length?inc.map(function(x){
    return userRow(x.user,'<div style="display:flex;gap:8px;margin-top:8px">'+
-    '<button type="button" class="btn" data-soc-accept="'+esc(x.id)+'">✅ قبول</button>'+
-    '<button type="button" class="btn ghost" data-soc-reject="'+esc(x.id)+'">رفض</button></div>');
+    '<button type="button" class="btn" data-soc-accept="'+esc(reqId(x))+'">✅ قبول</button>'+
+    '<button type="button" class="btn ghost" data-soc-reject="'+esc(reqId(x))+'">رفض</button></div>');
   }).join(''):'<div class="card">لا طلبات واردة.</div>';
  h+='<h3>📤 طلبات مرسلة ('+out.length+')</h3>';
  h+=out.length?out.map(function(x){
@@ -22388,9 +22392,11 @@ async function renderRequests(el){
  el.innerHTML=h;wireCommon(el,render);
  el.querySelectorAll('[data-soc-accept],[data-soc-reject]').forEach(function(b){
   b.onclick=async function(){var acc=b.hasAttribute('data-soc-accept');
-   var rr=await rpc('ed_friend_request_respond',
-    {p_request:b.getAttribute(acc?'data-soc-accept':'data-soc-reject'),p_accept:acc});
-   toast2(rr.ok?(acc?'🤝 صار صديقك':'تم رفض الطلب'):errText(rr));render();};});
+   var rid=b.getAttribute(acc?'data-soc-accept':'data-soc-reject');
+   if(!rid){toast2('لم يعد الطلب موجوداً');render();return;}
+   var rr=await rpc('ed_friend_request_respond',{p_request:rid,p_accept:acc});
+   var good=rr&&rr.ok&&!(rr.j&&rr.j.ok===false);
+   toast2(good?(acc?'🤝 صار صديقك':'تم رفض الطلب'):errText(rr));render();};});
  el.querySelectorAll('[data-soc-cancel]').forEach(function(b){
   b.onclick=async function(){
    var rr=await rpc('ed_friend_request_cancel',{p_request:b.getAttribute('data-soc-cancel')});
@@ -29948,12 +29954,14 @@ async function openStudent(userId,name){
   return async function(){
    var list=await rpc('ed_friend_requests_list',{});
    var inc=(list.j&&(list.j.incoming||list.j.requests))||rowsOf(list.j);
-   var req=inc.filter(function(x){return (x.requester_id||x.user_id||x.from_id)===uid;})[0];
+   var req=inc.filter(function(x){var u=(x&&x.user)||x||{};
+    return (x.requester_id||x.user_id||x.from_id||u.user_id||u.id)===uid;})[0];
    if(!req){toast2('لم يعد الطلب موجوداً');wrap.remove();return;}
    var rr=await rpc('ed_friend_request_respond',
     {p_request:req.request_id||req.id,p_accept:accept});
-   toast2(rr.ok?(accept?'🤝 صرتما صديقين':'تم رفض الطلب'):'تعذّر إتمام الطلب');
-   wrap.remove();if(rr.ok)openStudent(uid,name);}; }
+   var good=rr&&rr.ok&&!(rr.j&&rr.j.ok===false);
+   toast2(good?(accept?'🤝 صرتما صديقين':'تم رفض الطلب'):'تعذّر إتمام الطلب');
+   wrap.remove();if(good)openStudent(uid,name);}; }
  var acc=wrap.querySelector('[data-lb2-accept]');if(acc)acc.onclick=respond(true);
  var rej=wrap.querySelector('[data-lb2-reject]');if(rej)rej.onclick=respond(false);
 }
@@ -30479,55 +30487,86 @@ function num(v){var n=Number(v);return isFinite(n)?n:null;}
 function rowsOf(j){
  if(Array.isArray(j))return j;
  if(j&&Array.isArray(j.rows))return j.rows;
+ if(j&&Array.isArray(j.friends))return j.friends;
+ if(j&&Array.isArray(j.leaderboard))return j.leaderboard;
  return[];
 }
 
 /* ---------------- CSS ---------------- */
 var CSS=
 /* leaderboard */
-'.edlb3-tabs{grid-template-columns:1fr 1fr 1fr!important}'+
-'.edlb3-tabs .edlb2-tab{min-height:52px;font-size:.98rem}'+
-'.edlb3-podium{display:grid;grid-template-columns:1fr 1.22fr 1fr;gap:8px;align-items:end;margin:10px 0 16px}'+
-'.edlb3-pod{position:relative;border-radius:20px;padding:16px 5px 13px;text-align:center;cursor:pointer;'+
-'border:2px solid;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:5px;min-width:0;box-sizing:border-box}'+
-'.edlb3-pod.p1{background:linear-gradient(180deg,#fff8d6,#fde68a);border-color:#d97706;min-height:254px;'+
-'box-shadow:0 12px 26px rgba(217,119,6,.35);padding-top:12px}'+
-'.edlb3-pod.p2{background:linear-gradient(180deg,#fbfdff,#dbe4ee);border-color:#94a3b8;min-height:218px}'+
-'.edlb3-pod.p3{background:linear-gradient(180deg,#fff7ed,#f3c48f);border-color:#b87333;min-height:176px}'+
+'body[data-tab="leaderboard"] #dsTop{gap:5px!important;padding-inline:10px!important}'+
+'body[data-tab="leaderboard"] #dsTop .ibtn{width:38px!important;height:38px!important;min-width:38px!important}'+
+'body[data-tab="leaderboard"] #dsTop .brand img{width:32px!important;height:32px!important}'+
+'body[data-tab="leaderboard"] #dsTop .ttl{font-size:.9rem!important;line-height:1.2;overflow:visible!important;text-overflow:clip!important}'+
+'@media (max-width:380px){body[data-tab="leaderboard"] #dsTop{gap:4px!important;padding-inline:8px!important}'+
+'body[data-tab="leaderboard"] #dsTop .ibtn{width:34px!important;height:34px!important;min-width:34px!important}'+
+'body[data-tab="leaderboard"] #dsTop .brand img{width:28px!important;height:28px!important}'+
+'body[data-tab="leaderboard"] #dsTop .ttl{font-size:.8rem!important}}'+
+'[data-edlb] .edlb-sub{font-size:.86rem}'+
+'[data-edlb]{padding-bottom:112px!important}'+
+'[data-edlb] .edlb-sub{text-align:center;font-size:.9rem;line-height:1.75;margin:0 2px 14px;opacity:.78}'+
+'.edlb3-tabs{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important;margin:12px 0 16px!important}'+
+'.edlb3-tabs .edlb2-tab{display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:3px;'+
+'min-height:64px!important;padding:8px 4px!important;font-size:.86rem!important;line-height:1.25!important;border-radius:16px!important}'+
+'.edlb3-tico{font-size:1.08rem;line-height:1.15}'+
+'.edlb3-tlab{display:block;white-space:nowrap;font-weight:800}'+
+'.edlb3-podium{display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:8px;align-items:end;margin:10px 0 18px}'+
+'.edlb3-pod{position:relative;border-radius:20px;padding:12px 4px 11px;text-align:center;cursor:pointer;'+
+'border:2px solid;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;'+
+'min-width:0;min-height:204px;box-sizing:border-box;transition:transform .15s ease}'+
+'.edlb3-pod:active{transform:scale(.98)}'+
+'.edlb3-pod.p1{background:linear-gradient(180deg,#fff8d6,#fde68a);border-color:#d97706;min-height:226px;'+
+'box-shadow:0 10px 24px rgba(217,119,6,.32);padding-top:10px}'+
+'.edlb3-pod.p2{background:linear-gradient(180deg,#fbfdff,#dbe4ee);border-color:#94a3b8;box-shadow:0 6px 16px rgba(100,116,139,.16)}'+
+'.edlb3-pod.p3{background:linear-gradient(180deg,#fff7ed,#f3c48f);border-color:#b87333;box-shadow:0 6px 16px rgba(184,115,51,.16)}'+
 ':root[data-theme="dark"] .edlb3-pod.p1{background:linear-gradient(180deg,#4a3a08,#6b5410);color:#fef3c7}'+
 ':root[data-theme="dark"] .edlb3-pod.p2{background:linear-gradient(180deg,#26313f,#334155);color:#e2e8f0}'+
 ':root[data-theme="dark"] .edlb3-pod.p3{background:linear-gradient(180deg,#4a2c14,#6b3d1a);color:#ffedd5}'+
-'.edlb3-crown{line-height:0;margin-bottom:-4px}'+
-'.edlb3-medal{font-size:1.9rem;line-height:1}'+
+'.edlb3-crown{line-height:0;margin-bottom:-2px}'+
+'.edlb3-medal{display:inline-flex;align-items:center;justify-content:center;line-height:0}'+
 '.edlb3-avwrap{position:relative;display:inline-flex;align-items:center;justify-content:center}'+
 '.edlb3-laurel{position:absolute;top:50%;width:22px;height:52px;transform:translateY(-50%);pointer-events:none}'+
 '.edlb3-laurel.l{left:-17px}.edlb3-laurel.r{right:-17px;transform:translateY(-50%) scaleX(-1)}'+
 '.edlb3-av{width:48px;height:48px;border-radius:50%;object-fit:cover;background:#0f766e;color:#fff;'+
 'display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:1.15rem;flex:0 0 auto;border:2.5px solid rgba(255,255,255,.85)}'+
-'.edlb3-pod.p1 .edlb3-av{width:62px;height:62px;font-size:1.45rem;border-color:#f59e0b}'+
+'.edlb3-pod.p1 .edlb3-av{width:60px;height:60px;font-size:1.4rem;border-color:#f59e0b}'+
 '.edlb3-pod.p2 .edlb3-av{border-color:#94a3b8}.edlb3-pod.p3 .edlb3-av{border-color:#b87333}'+
-'.edlb3-name{font-weight:800;overflow-wrap:break-word;word-break:normal;line-height:1.35;max-width:100%;font-size:.94rem}'+
-'.edlb3-pod .edlb3-name{overflow-wrap:anywhere}'+'.edlb3-pod.p1 .edlb3-name{font-size:1.04rem}'+
-'.edlb3-xp{font-weight:800;opacity:.9;font-size:.9rem;white-space:normal;line-height:1.4}'+
-'.edlb3-lvl{font-size:.8rem;opacity:.75;font-weight:700}'+
+'.edlb3-name{font-weight:800;overflow-wrap:break-word;word-break:normal;line-height:1.35;max-width:100%;font-size:.95rem}'+
+'.edlb3-pod .edlb3-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;'+
+'overflow-wrap:break-word;word-break:normal;min-height:2.7em;font-size:.9rem;line-height:1.35}'+
+'.edlb3-pod.p1 .edlb3-name{font-size:.98rem}'+
+'.edlb3-you{font-weight:700;opacity:.75;white-space:nowrap}'+
+'.edlb3-meta{display:flex;flex-direction:column;align-items:center;gap:3px;margin-top:1px}'+
+'.edlb3-rankpill{font-size:.76rem;font-weight:800;opacity:.8;line-height:1.2}'+
+'.edlb3-xp{font-weight:800;font-size:.86rem;line-height:1.2;white-space:nowrap;direction:ltr;unicode-bidi:isolate}'+
+'.edlb3-pod .edlb3-xp{background:rgba(255,255,255,.55);border-radius:999px;padding:4px 9px;box-shadow:0 1px 2px rgba(0,0,0,.06)}'+
+':root[data-theme="dark"] .edlb3-pod .edlb3-xp{background:rgba(255,255,255,.14)}'+
+'.edlb3-lvl{font-size:.78rem;opacity:.75;font-weight:700}'+
 '.edlb3-row{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;'+
 'background:var(--paper,#fff);color:var(--ink,#14202e);border:1.5px solid var(--line,#d7dde6);'+
-'border-radius:16px;padding:9px 10px;margin:0 0 9px;min-height:62px}'+
-'.edlb3-row.me{border-color:#0f766e;outline:2px solid rgba(15,118,110,.45)}'+
+'border-radius:16px;padding:9px 10px;margin:0 0 9px;min-height:64px;box-shadow:0 1px 2px rgba(15,23,42,.04)}'+
+'.edlb3-row.me{border-color:#0f766e;background:color-mix(in srgb,#0f766e 6%,var(--paper,#fff))}'+
 '.edlb3-row .edlb3-main{display:flex;align-items:center;gap:9px;flex:1;min-width:0;cursor:pointer;'+
 'background:none;border:0;padding:0;font:inherit;color:inherit;text-align:start}'+
-'.edlb3-rank{font-weight:900;min-width:30px;text-align:center;font-size:1.02rem;flex:0 0 auto}'+
+'.edlb3-rank{font-weight:900;min-width:26px;text-align:center;font-size:1.02rem;flex:0 0 auto;opacity:.9}'+
 '.edlb3-row .edlb3-av{width:44px;height:44px}'+
-'.edlb3-row .edlb3-name{flex:1;min-width:0}'+
-'.edlb3-row .edlb3-xp{white-space:nowrap}'+
-'.edlb3-add{flex:0 0 auto;background:#065f46;color:#fff;border:0;border-radius:999px;min-height:40px;'+
-'padding:7px 13px;font:inherit;font-size:.86rem;font-weight:800;cursor:pointer}'+
-'.edlb3-add[disabled]{background:rgba(100,116,139,.22);color:inherit;cursor:default}'+
-'.edlb3-rel{flex:0 0 auto;font-size:.86rem;font-weight:800;opacity:.85;white-space:nowrap}'+
-'.edlb3-note{text-align:center;opacity:.78;font-size:.9rem;line-height:1.8;margin:16px 4px 4px}'+
-'@media (max-width:380px){.edlb3-pod.p1{min-height:254px}.edlb3-pod.p2{min-height:222px}'+
-'.edlb3-pod.p3{min-height:166px}.edlb3-add{padding:7px 10px;font-size:.82rem}'+
-'.edlb3-row .edlb3-xp{font-size:.84rem}}'+
+'.edlb3-info{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;text-align:start}'+
+'.edlb3-row .edlb3-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;'+
+'overflow-wrap:anywhere;font-size:.95rem;line-height:1.35;min-width:0}'+
+'.edlb3-sub{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:.84rem;opacity:.9}'+
+'.edlb3-row .edlb3-xp{font-size:.84rem;font-weight:800}'+
+'.edlb3-add{flex:0 0 auto;background:#065f46;color:#fff;border:0;border-radius:999px;min-height:38px;'+
+'padding:6px 11px;font:inherit;font-size:.82rem;font-weight:800;cursor:pointer;white-space:nowrap}'+
+'.edlb3-add[disabled]{background:rgba(100,116,139,.18);color:var(--ink,#14202e);opacity:.8;cursor:default}'+
+'.edlb3-rel{flex:0 0 auto;font-size:.8rem;font-weight:800;opacity:.85;white-space:nowrap;'+
+'background:rgba(100,116,139,.12);border-radius:999px;padding:5px 9px}'+
+'.edlb3-note{text-align:center;opacity:.72;font-size:.84rem;line-height:1.8;margin:14px 4px 4px}'+
+'@media (max-width:380px){.edlb3-tabs .edlb2-tab{font-size:.78rem!important;min-height:60px!important}'+
+'.edlb3-pod{min-height:196px}.edlb3-pod.p1{min-height:218px}'+
+'.edlb3-pod .edlb3-name{font-size:.8rem}.edlb3-pod.p1 .edlb3-name{font-size:.84rem}'+
+'.edlb3-add{padding:6px 9px;font-size:.78rem}'+
+'.edlb3-row .edlb3-xp{font-size:.8rem}[data-edlb] .edlb-sub{font-size:.82rem}}'+
 /* training */
 '#edLbTrainTitle{font-size:1.02rem;font-weight:800;line-height:1.7;margin:2px 2px 14px;color:var(--ink,#14202b)}'+
 'body[data-tab="practice"] .dsPage:has(#edLbTrainTitle) .dsh small{display:none}'+
@@ -30603,6 +30642,17 @@ function laurelSvg(side){
   'xmlns="http://www.w3.org/2000/svg"><path d="M14 54C6 40 5 20 12 3" fill="none" '+
   'stroke="#15803d" stroke-width="2.4" stroke-linecap="round"/>'+leaves+'</svg>';
 }
+function medalSvg(rank){
+ var c=rank===2?['#e2e8f0','#64748b']:['#f3c48f','#9a5b2b'];
+ var lbl=rank===2?'المركز الثاني':'المركز الثالث';
+ return '<span class="edlb3-medal" role="img" aria-label="'+lbl+'">'+
+ '<svg width="38" height="42" viewBox="0 0 38 42" xmlns="http://www.w3.org/2000/svg">'+
+ '<path d="M11 1h16l-4 15H15z" fill="'+c[0]+'" stroke="'+c[1]+'" stroke-width="1.5" stroke-linejoin="round"/>'+
+ '<circle cx="19" cy="27" r="12.5" fill="'+c[0]+'" stroke="'+c[1]+'" stroke-width="2"/>'+
+ '<circle cx="19" cy="27" r="9" fill="none" stroke="rgba(255,255,255,.65)" stroke-width="1.2"/>'+
+ '<text x="19" y="32" text-anchor="middle" font-size="13" font-weight="800" fill="#334155">'+rank+'</text>'+
+ '</svg></span>';
+}
 function podiumHtml(rows){
  var top=rows.slice(0,3);if(!top.length)return'';
  /* dir=ltr fixes the visual order Mohammed asked for:
@@ -30610,15 +30660,17 @@ function podiumHtml(rows){
  var order=top.length===3?[top[1],top[0],top[2]]:top;
  var medal={2:'🥈',3:'🥉'};
  return '<div class="edlb3-podium" dir="ltr">'+order.map(function(r){
-  var head=r.rank===1?crownSvg():'<span class="edlb3-medal">'+(medal[r.rank]||'🏅')+'</span>';
+  var head=r.rank===1?crownSvg():medalSvg(r.rank);
   var av=r.rank===1
    ?'<span class="edlb3-avwrap">'+laurelSvg('l')+avatar(r)+laurelSvg('r')+'</span>'
    :avatar(r);
   return '<div class="edlb3-pod p'+r.rank+'" data-lb2-user="'+esc(r.user_id||'')+
    '" data-lb2-name="'+esc(r.name)+'" role="button" tabindex="0" aria-label="'+esc(r.name)+'">'+
    head+av+
-   '<span class="edlb3-name" dir="auto">'+esc(r.name)+(r.me?' (أنت)':'')+'</span>'+
-   '<span class="edlb3-xp" dir="rtl">المركز '+r.rank+' · ⚡ '+r.xp+' XP</span>'+
+   '<span class="edlb3-name" dir="auto" title="'+esc(r.name)+'">'+esc(r.name)+
+   (r.me?' <span class="edlb3-you">(أنت)</span>':'')+'</span>'+
+   '<span class="edlb3-meta"><span class="edlb3-rankpill">المركز '+r.rank+'</span>'+
+   '<span class="edlb3-xp">⚡ '+r.xp+' XP</span></span>'+
    (r.level?'<span class="edlb3-lvl" dir="rtl">المستوى '+esc(r.level)+'</span>':'')+
    '</div>';}).join('')+'</div>';
 }
@@ -30633,16 +30685,19 @@ function actionHtml(r){
  if(rel==='blocked_by_me')return '<span class="edlb3-rel">⛔ محظور</span>';
  if(!r.user_id)return'';
  return '<button type="button" class="edlb3-add" data-edlb3-add="'+esc(r.user_id)+
-  '" data-edlb3-name="'+esc(r.name)+'">➕ إضافة صديق</button>';
+  '" data-edlb3-name="'+esc(r.name)+'" aria-label="إضافة صديق">➕ إضافة</button>';
 }
+var MEDAL={1:'🏆',2:'🥈',3:'🥉'};
 function rowHtml(r){
  return '<div class="edlb3-row'+(r.me?' me':'')+'">'+
   '<button type="button" class="edlb3-main" data-lb2-user="'+esc(r.user_id||'')+
   '" data-lb2-name="'+esc(r.name)+'" aria-label="'+esc(r.name)+'">'+
-  '<span class="edlb3-rank">'+r.rank+'</span>'+avatar(r)+
-  '<span class="edlb3-name" dir="auto">'+esc(r.name)+(r.me?' (أنت)':'')+
-  '<br><span class="edlb3-xp">⚡ '+r.xp+' XP</span>'+
-  (r.level?' · <span class="edlb3-lvl">المستوى '+esc(r.level)+'</span>':'')+'</span></button>'+
+  '<span class="edlb3-rank">'+(MEDAL[r.rank]||r.rank)+'</span>'+avatar(r)+
+  '<span class="edlb3-info"><span class="edlb3-name" dir="auto" title="'+esc(r.name)+'">'+esc(r.name)+
+  (r.me?' <span class="edlb3-you">(أنت)</span>':'')+'</span>'+
+  '<span class="edlb3-sub"><span class="edlb3-xp">⚡ '+r.xp+' XP</span>'+
+  (r.level?'<span class="edlb3-lvl">· المستوى '+esc(r.level)+'</span>':'')+
+  '</span></span></button>'+
   actionHtml(r)+'</div>';
 }
 function currentRows(){
@@ -30678,13 +30733,14 @@ function renderLeaderboard3(){
  var hasData=state.tab==='friends'?state.friends!==null
   :state.tab==='weekly'?(state.weekly!==null||state.league!==null)
   :state.global!==null;
- var tabs=[['all','🌍 الكل'],['friends','🤝 أصدقائي'],['weekly','🗓️ الدوري الأسبوعي']];
+ var tabs=[['all','🌍','الكل'],['friends','🤝','أصدقائي'],['weekly','🗓️','الدوري الأسبوعي']];
  var html='<h1>المتصدرون 🏆</h1>'+
-  '<p class="edlb-sub">تنافس مع الطلاب في نقاط الخبرة XP واصعد بين الدوريات.</p>'+
+  '<p class="edlb-sub">تنافس مع الطلاب في نقاط الخبرة (XP) واصعد بين الدوريات.</p>'+
   /* class edlb2-tabs keeps the previous redesign layer from re-rendering over us */
   '<div class="edlb2-tabs edlb3-tabs" role="tablist">'+tabs.map(function(t){
-   return '<button type="button" class="edlb2-tab" role="tab" data-edlb3-tab="'+t[0]+
-    '" aria-selected="'+(state.tab===t[0])+'">'+t[1]+'</button>';}).join('')+'</div>';
+   return '<button type="button" class="edlb2-tab edlb3-tab" role="tab" data-edlb3-tab="'+t[0]+
+    '" aria-selected="'+(state.tab===t[0])+'"><span class="edlb3-tico" aria-hidden="true">'+t[1]+
+    '</span><span class="edlb3-tlab">'+t[2]+'</span></button>';}).join('')+'</div>';
  if(state.loading&&!hasData){
   html+='<div class="edlb-empty">جارٍ تحميل الترتيب…</div>';
  }else if(!rows.length){
@@ -30720,13 +30776,13 @@ function renderLeaderboard3(){
  }
  if(state.tab==='friends'){
   var gme=state.global&&state.global.me?normRow(state.global.me,0,'all'):null;
-  if(gme)html+='<div class="edlb-mebar"><b>نقاطك: ⚡ '+gme.xp+' XP</b>'+
+  if(gme)html+='<div class="edlb-mebar"><b>نقاطك: <span class="edlb3-xp">⚡ '+gme.xp+' XP</span></b>'+
    ' · مركزك العام: '+gme.rank+'</div>';
  }else{
   var me=myRow(rows);
-  if(me)html+='<div class="edlb-mebar"><b>مركزك: '+me.rank+'</b> · ⚡ '+me.xp+' XP</div>';
+  if(me)html+='<div class="edlb-mebar"><b>مركزك: '+me.rank+'</b> · <span class="edlb3-xp">⚡ '+me.xp+' XP</span></div>';
   else if(sess()&&rows.length)
-   html+='<div class="edlb-mebar">لم تظهر في الترتيب بعد — أكمل درساً أو اختباراً لتكسب XP.</div>';
+   html+='<div class="edlb-mebar">لم تظهر في الترتيب بعد — أكمل درساً أو اختباراً لتكسب نقاط الخبرة <span dir="ltr">(XP)</span>.</div>';
  }
  html+='<p class="edlb3-note">يتم تحديث الترتيب بشكل دوري حسب نقاط الخبرة (XP)</p>';
  page.setAttribute('data-edlb3','1');
@@ -30750,7 +30806,7 @@ function renderLeaderboard3(){
     toast2('✅ أُرسل طلب الصداقة');
     renderLeaderboard3();
    }else{
-    b.disabled=false;b.textContent='➕ إضافة صديق';
+    b.disabled=false;b.textContent='➕ إضافة';
     var m=(r.j&&(r.j.message||r.j.error))||'';
     toast2(/already/.test(m)?'أرسلت له طلباً من قبل، بانتظار رده.'
      :'تعذّر إرسال الطلب الآن، حاول مرة أخرى.');
