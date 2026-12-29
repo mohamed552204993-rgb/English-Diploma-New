@@ -16475,7 +16475,7 @@ function applyNav(){
      in EVERY view, including inside lessons, exams and training. */
   nav.style.setProperty('display','flex','important');
   nav.style.setProperty('z-index','100050','important');
-  var order=['home','practice','leaderboard','profile'];
+  var order=['home','leaderboard','practice','profile'];
   var curOrder=Array.prototype.map.call(
     nav.querySelectorAll('[data-tab]'),function(b){return b.getAttribute('data-tab');})
     .filter(function(id){return order.indexOf(id)>=0;});
@@ -22342,18 +22342,49 @@ async function render(){
  if(tab==='privacy')return renderPrivacy(el);
  if(tab==='notif')return renderNotif(el);
 }
+function edfrRows(j){
+ if(Array.isArray(j))return j;
+ if(j&&typeof j==='object'){
+  var ks=['friends','rows','data','items','results'];
+  for(var i=0;i<ks.length;i++)if(Array.isArray(j[ks[i]]))return j[ks[i]];
+ }
+ return [];
+}
+function edfrTint(u){
+ var lv=String((u&&u.level)||'A1').toUpperCase();
+ var m={A1:'#0d9488',A2:'#2563eb',B1:'#4f46e5',B2:'#7c3aed',C1:'#db2777',C2:'#d97706'};
+ return m[lv]||'#0d9488';
+}
+function edfrCard(u,i){
+ u=u||{};
+ var nm=String(u.display_name||u.name||'طالب');
+ var lv=String(u.level||'A1').toUpperCase();
+ var uid=esc(u.user_id||u.id||'');
+ var img=(u.avatar_url&&/^https:/.test(String(u.avatar_url)))?'<img src="'+esc(u.avatar_url)+'" alt="" loading="lazy" onerror="this.remove()">':'';
+ var pills='<span class="edfr-pill friend">🤝 صديق</span>';
+ if(u.xp!=null)pills+='<span class="edfr-pill xp">⚡ '+esc(u.xp)+' XP</span>';
+ if(u.friends_count!=null)pills+='<span class="edfr-pill friends">👥 '+esc(u.friends_count)+' صديق</span>';
+ return '<div class="edfr-card" style="--tint:'+edfrTint(u)+';animation-delay:'+(i*50)+'ms">'+
+  '<div class="edfr-top">'+
+   '<span class="edfr-av"><span class="in"><span class="ph">'+esc(nm.trim().charAt(0)||'ط')+'</span>'+img+'</span></span>'+
+   '<span class="edfr-id"><b class="edfr-name" dir="auto">'+esc(nm)+'</b>'+(u.username?'<span class="edfr-user">@'+esc(u.username)+'</span>':'')+'</span>'+
+   '<span class="edfr-badge">'+esc(lv)+'</span>'+
+  '</div>'+
+  '<div class="edfr-meta">'+pills+'</div>'+
+  '<div class="edfr-actions">'+
+   '<button type="button" class="edfr-btn main" data-soc-openprofile="'+uid+'">👤 فتح الملف</button>'+
+   '<button type="button" class="edfr-btn danger" data-soc-remove="'+uid+'">💔 حذف صديق</button>'+
+   '<button type="button" class="edfr-btn danger" data-soc-block="'+uid+'">⛔ حظر</button>'+
+   '<button type="button" class="edfr-btn" data-soc-report="'+uid+'">🚩 إبلاغ</button>'+
+  '</div>'+
+ '</div>';
+}
 async function renderFriends(el){
  var r=await rpc('ed_friends_list',{});
  if(!r.ok){el.innerHTML='<div class="card">'+esc(errText(r))+'</div>';return;}
- var rows=Array.isArray(r.j)?r.j:[];
- el.innerHTML=rows.length?rows.map(function(u){
-   return userRow(u,'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'+
-    '<button type="button" class="btn ghost" data-soc-openprofile="'+esc(u.user_id)+'">👤 الملف الشخصي</button>'+
-    '<button type="button" class="btn ghost" data-soc-remove="'+esc(u.user_id)+'">حذف صديق</button>'+
-    '<button type="button" class="btn ghost" data-soc-block="'+esc(u.user_id)+'">⛔ حظر</button>'+
-    '<button type="button" class="btn ghost" data-soc-report="'+esc(u.user_id)+'">🚩 إبلاغ</button></div>');
-  }).join('')
-  :'<div class="card" style="line-height:1.9">لا أصدقاء بعد. ابحث عن زملائك من تبويب «بحث» وأرسل لهم طلب صداقة 🤝</div>';
+ var rows=edfrRows(r.j);
+ el.innerHTML=rows.length?('<div class="edfr-sum"><span class="n">'+rows.length+'</span><span>صديق في ديبلوما<small>اضغط «فتح الملف» لتشوف تقدمه وأوسمته</small></span></div>'+rows.map(edfrCard).join(''))
+  :'<div class="edfr-empty"><span class="e">👋</span><b>لا أصدقاء بعد</b>ابحث عن زملائك من تبويب «بحث» وأرسل لهم طلب صداقة 🤝</div>';
  wireCommon(el,render);
  el.querySelectorAll('[data-soc-openprofile]').forEach(function(b){
   b.onclick=function(){openProfile(b.getAttribute('data-soc-openprofile'));};});
@@ -22488,6 +22519,7 @@ function renderSearch(el){
   if(e.key==='Enter')go();});
 }
 function profileHtml(p){
+ if(window.__edProfileV2&&window.__edProfileV2.html)return window.__edProfileV2.html(p,false);
  var h='<div class="card" style="margin:0 0 12px;line-height:1.9;text-align:center">'+
   avatar(p.display_name,p.avatar_url,84)+
   '<h3 style="margin:8px 0 0">'+esc(p.display_name||'طالب')+'</h3>'+
@@ -22518,6 +22550,7 @@ function profileHtml(p){
  return h;
 }
 async function openProfile(userId){
+ if(window.__edProfileV2&&window.__edProfileV2.open)return window.__edProfileV2.open(userId);
  var r=await rpc('ed_social_profile',{p_user:userId||null});
  if(!r.ok||!r.j){toast2(errText(r));return;}
  var p=r.j;
@@ -22740,7 +22773,7 @@ function injectCard(){
 }
 setInterval(function(){injectCard();injectAudience();decoratePosts();},1100);
 injectCard();
-window.__edSocialUI={open:openSocial,openProfile:openProfile};
+window.__edSocialUI={open:openSocial,openProfile:openProfile,refresh:render};
 })();
 </script>
 <style id="english-diploma-phase-a-css">
@@ -31820,4 +31853,430 @@ window.__edProfileLiveFallbackUI={open:openProfileLive,harvest:harvest,cache:CAC
    above every overlay. */
 body > div:has(> div > [data-p-back]){z-index:100080!important}
 </style>
+<style id="english-diploma-profile-v2-css">
+/* ===== Student profile v2 (colourful, level-themed, interactive) =====
+   Used by openProfile (friends / search / suggestions / code) and by the
+   leaderboard student card through window.__edProfileV2. Colours come from
+   the app tokens so the dark theme follows automatically. */
+/* hide the thin grey scrollbar (page + full-screen layers); scrolling itself is unchanged */
+html,body{scrollbar-width:none;-ms-overflow-style:none}
+html::-webkit-scrollbar,body::-webkit-scrollbar,#edSocOv::-webkit-scrollbar,.edpv-ov::-webkit-scrollbar{display:none;width:0;height:0}
+#edSocOv,.edpv-ov{scrollbar-width:none;-ms-overflow-style:none}
+.edpv-ov{position:fixed;inset:0;z-index:100080;background:var(--bg,#F7F8FC);overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;animation:edpvFade .2s ease both}
+.edpv-wrap{max-width:680px;margin:0 auto;padding:12px 14px calc(28px + env(safe-area-inset-bottom,0px))}
+.edpv-top{display:flex;align-items:center;gap:10px;margin:0 0 10px;min-height:44px}
+.edpv-back{display:inline-flex;align-items:center;gap:6px;min-height:42px;padding:0 16px;border-radius:999px;border:1.5px solid var(--line-strong,#C9D0DF);background:var(--paper,#fff);color:var(--ink,#172033);font:700 .9rem/1 var(--ff-ar,inherit);cursor:pointer;box-shadow:var(--sh-1);transition:transform .15s,background .15s}
+.edpv-back:hover{background:var(--paper-2,#F1F3FA)}
+.edpv-back:active{transform:scale(.95)}
+.edpv-title{margin:0;font-size:.95rem;font-weight:800;color:var(--muted,#566178)}
+/* hero */
+.edpv-hero{position:relative;overflow:hidden;isolation:isolate;border-radius:26px;padding:22px 16px 18px;color:#fff;text-align:center;box-shadow:0 16px 36px rgba(16,27,51,.22);animation:edpvUp .35s var(--ease,cubic-bezier(.2,.7,.2,1)) both}
+.edpv-hero:before{content:"";position:absolute;z-index:-1;width:230px;height:230px;border-radius:50%;background:rgba(255,255,255,.16);top:-130px;left:-80px;animation:edpvFloat 7s ease-in-out infinite alternate}
+.edpv-hero:after{content:"";position:absolute;z-index:-1;width:190px;height:190px;border-radius:50%;background:rgba(255,255,255,.10);bottom:-100px;right:-60px;animation:edpvFloat 9s ease-in-out infinite alternate-reverse}
+.edpv-hero>*{position:relative;z-index:1}
+.edpv-hero.lv-a1{background:linear-gradient(140deg,#0f766e 0%,#0d9488 45%,#2dd4bf 100%)}
+.edpv-hero.lv-a2{background:linear-gradient(140deg,#1e40af 0%,#2563eb 45%,#38bdf8 100%)}
+.edpv-hero.lv-b1{background:linear-gradient(140deg,#3730a3 0%,#4f46e5 45%,#818cf8 100%)}
+.edpv-hero.lv-b2{background:linear-gradient(140deg,#5b21b6 0%,#7c3aed 45%,#a78bfa 100%)}
+.edpv-hero.lv-c1{background:linear-gradient(140deg,#9d174d 0%,#db2777 45%,#f472b6 100%)}
+.edpv-hero.lv-c2{background:linear-gradient(140deg,#92400e 0%,#d97706 45%,#fbbf24 100%)}
+.edpv-av{position:relative;display:inline-block;width:100px;height:100px;border-radius:50%;padding:4px;background:linear-gradient(135deg,rgba(255,255,255,.98),rgba(255,255,255,.55));box-shadow:0 10px 26px rgba(0,0,0,.28)}
+.edpv-avimg{position:relative;display:grid;place-items:center;width:100%;height:100%;border-radius:50%;overflow:hidden;background:rgba(15,23,42,.25)}
+.edpv-avimg .ph{font-weight:900;font-size:2.4rem;line-height:1;color:#fff}
+.edpv-avimg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.edpv-lvlchip{position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);background:#fff;color:#101B33;font:900 .74rem/1 var(--ff-ar,inherit);font-style:normal;letter-spacing:.5px;padding:4px 11px;border-radius:999px;box-shadow:0 4px 12px rgba(0,0,0,.22);white-space:nowrap}
+.edpv-name{margin:18px 0 0;font-size:1.55rem;font-weight:900;line-height:1.35;overflow-wrap:anywhere;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.18)}
+.edpv-user{display:inline-block;margin-top:3px;direction:ltr;font-size:.86rem;font-weight:700;opacity:.95;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.28);padding:2px 12px;border-radius:999px}
+.edpv-chips{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:10px}
+.edpv-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:999px;font-size:.8rem;font-weight:800;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.35);color:#fff}
+.edpv-chip.friend{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
+.edpv-chip.sent{background:#fff7ed;color:#b45309;border-color:#fed7aa}
+.edpv-chip.recv{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe}
+.edpv-chip.blocked{background:#fef2f2;color:#b91c1c;border-color:#fecaca}
+.edpv-chip.self{background:#101b33;color:#fff;border-color:transparent}
+.edpv-bio{margin:12px auto 0;max-width:430px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.22);border-radius:16px;padding:8px 12px;font-size:.92rem;line-height:1.8;color:#fff}
+.edpv-meta{display:flex;gap:6px 14px;justify-content:center;flex-wrap:wrap;margin-top:10px;font-size:.8rem;font-weight:600;opacity:.94}
+.edpv-prog{max-width:340px;margin:14px auto 0}
+.edpv-prog .lb{display:flex;justify-content:space-between;align-items:center;font-size:.78rem;font-weight:800;margin-bottom:5px;opacity:.97}
+.edpv-prog .bar{height:9px;border-radius:999px;background:rgba(0,0,0,.18);overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,.15)}
+.edpv-prog .bar>i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#fff,#fef08a);width:var(--w,0%);animation:edpvGrow 1s .2s var(--ease,cubic-bezier(.2,.7,.2,1)) both}
+/* stats */
+.edpv-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+@media (min-width:380px){.edpv-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.edpv-stat{--tint:#4f46e5;position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:110px;padding:12px 8px 10px;border-radius:20px;background:linear-gradient(180deg,color-mix(in srgb,var(--tint) 14%,var(--paper,#fff)) 0%,var(--paper,#fff) 78%);border:1px solid color-mix(in srgb,var(--tint) 26%,var(--line,#E1E6F0));box-shadow:var(--sh-1);text-align:center;cursor:default;animation:edpvUp .4s var(--ease,cubic-bezier(.2,.7,.2,1)) both;transition:transform .18s var(--ease),box-shadow .18s,border-color .18s}
+.edpv-stat:hover{transform:translateY(-3px);box-shadow:0 10px 22px color-mix(in srgb,var(--tint) 26%,transparent)}
+.edpv-stat:active{transform:scale(.96)}
+.edpv-stat .ic{display:grid;place-items:center;width:38px;height:38px;border-radius:13px;font-size:1.15rem;background:color-mix(in srgb,var(--tint) 18%,var(--paper,#fff));box-shadow:0 3px 8px color-mix(in srgb,var(--tint) 22%,transparent);margin-bottom:4px}
+.edpv-stat b{font-size:1.4rem;font-weight:900;line-height:1.15;color:var(--ink,#172033);font-variant-numeric:tabular-nums}
+.edpv-stat .lb{font-size:.75rem;font-weight:700;color:var(--muted,#566178);line-height:1.4}
+.edpv-stat .mb{display:block;direction:rtl;width:78%;height:6px;border-radius:999px;background:color-mix(in srgb,var(--tint) 16%,var(--paper,#fff));overflow:hidden;margin-top:5px}
+.edpv-stat .mb>i{display:block;height:100%;border-radius:999px;background:var(--tint);width:var(--w,0%);animation:edpvGrow .9s .3s var(--ease,cubic-bezier(.2,.7,.2,1)) both}
+.edpv-stat.c-amber{--tint:#f59e0b}
+.edpv-stat.c-emerald{--tint:#10b981}
+.edpv-stat.c-red{--tint:#ef4444}
+.edpv-stat.c-sky{--tint:#0ea5e9}
+.edpv-stat.c-violet{--tint:#8b5cf6}
+.edpv-stat.c-indigo{--tint:#6366f1}
+/* actions */
+.edpv-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;animation:edpvUp .4s .05s var(--ease,cubic-bezier(.2,.7,.2,1)) both}
+.edpv-actions .btn{flex:1 1 130px;min-height:46px;border-radius:14px;font-weight:800}
+.edpv-actions .btn.edpv-main{background:linear-gradient(135deg,#4f46e5,#6366f1 55%,#8b5cf6);color:#fff;box-shadow:0 8px 18px rgba(79,70,229,.32)}
+.edpv-actions .btn.edpv-main:hover:not(:disabled){background:linear-gradient(135deg,#4338ca,#4f46e5 55%,#7c3aed)}
+.edpv-actions .btn.edpv-danger{background:var(--bad-bg,#FDECEA);color:var(--bad,#B42318);border:1.5px solid color-mix(in srgb,var(--bad,#B42318) 35%,transparent)}
+.edpv-actions .btn.edpv-danger:hover:not(:disabled){background:color-mix(in srgb,var(--bad,#B42318) 16%,var(--paper,#fff))}
+.edpv-actions .btn.ghost{background:transparent;color:var(--ink,#172033);border:1.5px solid var(--line-strong,#C9D0DF)}
+.edpv-actions .btn.ghost:hover:not(:disabled){background:var(--paper-2,#F1F3FA)}
+.edpv-note{flex:1 1 100%;text-align:center;font-size:.86rem;font-weight:700;color:var(--muted,#566178);background:var(--paper,#fff);border:1px dashed var(--line-strong,#C9D0DF);border-radius:14px;padding:10px}
+/* sections */
+.edpv-sec{margin-top:14px;padding:14px;border-radius:22px;background:var(--paper,#fff);border:1px solid var(--line,#E1E6F0);box-shadow:var(--sh-1);animation:edpvUp .45s var(--ease,cubic-bezier(.2,.7,.2,1)) both}
+.edpv-sec h3{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:1rem;font-weight:900;color:var(--ink,#172033)}
+.edpv-count{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 7px;border-radius:999px;background:var(--accent-soft,#EEF0FF);color:var(--accent-ink,#3730A3);font-size:.78rem;font-weight:900}
+.edpv-awards,.edpv-certs{display:grid;gap:8px}
+.edpv-award{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:16px;background:linear-gradient(135deg,color-mix(in srgb,var(--gold,#D4AF77) 24%,var(--paper,#fff)),var(--paper,#fff));border:1px solid color-mix(in srgb,var(--gold,#D4AF77) 46%,transparent);transition:transform .18s var(--ease),box-shadow .18s}
+.edpv-award:hover{transform:translateX(-4px);box-shadow:0 6px 14px color-mix(in srgb,var(--gold,#D4AF77) 30%,transparent)}
+.edpv-award .m{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;font-size:1.25rem;background:linear-gradient(135deg,#fde68a,#f59e0b);box-shadow:0 4px 10px rgba(245,158,11,.35)}
+.edpv-award .tx{min-width:0}
+.edpv-award b{display:block;font-size:.95rem;font-weight:800;color:var(--ink,#172033);overflow-wrap:anywhere}
+.edpv-award small{display:block;font-size:.75rem;font-weight:600;color:var(--muted,#566178)}
+.edpv-cert{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:16px;background:linear-gradient(135deg,color-mix(in srgb,#3b82f6 18%,var(--paper,#fff)),var(--paper,#fff));border:1px solid color-mix(in srgb,#3b82f6 38%,transparent);transition:transform .18s var(--ease),box-shadow .18s}
+.edpv-cert:hover{transform:translateX(-4px);box-shadow:0 6px 14px rgba(59,130,246,.25)}
+.edpv-cert .m{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;font-size:1.25rem;background:linear-gradient(135deg,#bfdbfe,#3b82f6);box-shadow:0 4px 10px rgba(59,130,246,.35)}
+.edpv-cert b{display:block;font-size:.95rem;font-weight:800;color:var(--ink,#172033)}
+.edpv-cert small{display:block;font-size:.75rem;font-weight:600;color:var(--muted,#566178)}
+.edpv-empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:14px 8px 8px;color:var(--muted,#566178);font-size:.9rem;font-weight:700;text-align:center;line-height:1.8}
+.edpv-empty .e{font-size:1.7rem}
+.edpv-load{display:flex;flex-direction:column;align-items:center;gap:12px;padding:64px 10px;color:var(--muted,#566178);font-weight:700}
+.edpv-sp{width:38px;height:38px;border-radius:50%;border:4px solid var(--line,#E1E6F0);border-top-color:var(--accent,#4F46E5);animation:edpvSpin .8s linear infinite}
+/* ===== friends list cards ===== */
+.edfr-sum{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:12px 14px;border-radius:20px;background:linear-gradient(135deg,#ecfdf5,#d1fae5);border:1px solid #a7f3d0;color:#065f46;font-weight:800;box-shadow:var(--sh-1)}
+.edfr-sum .n{flex:none;display:inline-grid;place-items:center;min-width:32px;height:32px;padding:0 8px;border-radius:999px;background:#047857;color:#fff;font-size:.95rem;font-weight:900}
+.edfr-sum small{display:block;font-weight:600;font-size:.78rem;opacity:.85}
+.edfr-card{--tint:#4f46e5;position:relative;overflow:hidden;margin:0 0 10px;padding:12px 12px 10px;border-radius:22px;background:var(--paper,#fff);border:1px solid var(--line,#E1E6F0);box-shadow:var(--sh-1);animation:edfrIn .32s var(--ease,cubic-bezier(.2,.7,.2,1)) both;transition:transform .18s var(--ease),box-shadow .18s,border-color .18s}
+.edfr-card:hover{box-shadow:var(--sh-2);border-color:color-mix(in srgb,var(--tint) 40%,var(--line,#E1E6F0))}
+.edfr-card:before{content:"";position:absolute;inset-inline-start:0;top:0;bottom:0;width:5px;background:linear-gradient(180deg,var(--tint),color-mix(in srgb,var(--tint) 45%,#fff))}
+.edfr-top{display:flex;align-items:center;gap:10px}
+.edfr-av{position:relative;flex:none;width:52px;height:52px;border-radius:50%;padding:3px;background:linear-gradient(135deg,var(--tint),color-mix(in srgb,var(--tint) 40%,#fff));box-shadow:0 4px 10px color-mix(in srgb,var(--tint) 30%,transparent)}
+.edfr-av .in{position:relative;display:grid;place-items:center;width:100%;height:100%;border-radius:50%;overflow:hidden;background:var(--paper,#fff)}
+.edfr-av .ph{font-weight:900;font-size:1.3rem;color:var(--tint)}
+.edfr-av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.edfr-id{flex:1;min-width:0}
+.edfr-name{display:block;font-size:1rem;font-weight:900;color:var(--ink,#172033);line-height:1.4;overflow-wrap:anywhere}
+.edfr-user{display:block;direction:ltr;text-align:right;font-size:.8rem;font-weight:700;color:var(--muted,#566178);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.edfr-badge{flex:none;display:inline-grid;place-items:center;min-width:40px;padding:4px 9px;border-radius:999px;font-size:.78rem;font-weight:900;letter-spacing:.3px;color:#fff;background:var(--tint);box-shadow:0 3px 8px color-mix(in srgb,var(--tint) 35%,transparent)}
+.edfr-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.edfr-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:.76rem;font-weight:800;background:var(--paper-2,#F1F3FA);color:var(--ink,#172033);border:1px solid var(--line,#E1E6F0)}
+.edfr-pill.xp{background:#fff7ed;color:#b45309;border-color:#fed7aa}
+.edfr-pill.friends{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe}
+.edfr-pill.friend{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
+.edfr-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.edfr-btn{flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:40px;padding:0 12px;border-radius:12px;border:1.5px solid var(--line-strong,#C9D0DF);background:var(--paper,#fff);color:var(--ink,#172033);font:800 .82rem/1 var(--ff-ar,inherit);cursor:pointer;transition:transform .14s,background .14s,border-color .14s}
+.edfr-btn:hover{background:var(--paper-2,#F1F3FA)}
+.edfr-btn:active{transform:scale(.95)}
+.edfr-btn.main{flex:1 1 100%;background:linear-gradient(135deg,#4f46e5,#6366f1 55%,#8b5cf6);color:#fff;border-color:transparent;box-shadow:0 6px 14px rgba(79,70,229,.3)}
+.edfr-btn.main:hover{background:linear-gradient(135deg,#4338ca,#4f46e5 55%,#7c3aed)}
+.edfr-btn.danger{color:var(--bad,#B42318);border-color:color-mix(in srgb,var(--bad,#B42318) 35%,transparent);background:var(--bad-bg,#FDECEA)}
+.edfr-btn.danger:hover{background:color-mix(in srgb,var(--bad,#B42318) 15%,var(--paper,#fff))}
+.edfr-empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 14px;border-radius:22px;background:var(--paper,#fff);border:1px dashed var(--line-strong,#C9D0DF);text-align:center;color:var(--muted,#566178);font-size:.9rem;font-weight:600;line-height:1.8}
+.edfr-empty .e{font-size:2rem}
+.edfr-empty b{font-size:1rem;color:var(--ink,#172033);font-weight:900}
+@keyframes edpvFade{from{opacity:0}to{opacity:1}}
+@keyframes edpvUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@keyframes edpvGrow{from{width:0}to{width:var(--w,0%)}}
+@keyframes edpvSpin{to{transform:rotate(360deg)}}
+@keyframes edpvFloat{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(14px,10px,0) scale(1.08)}}
+@keyframes edfrIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+/* dark theme: the pastel summary strip and pills would glare on the night palette */
+:root[data-theme="dark"] .edfr-sum{background:linear-gradient(135deg,#0d2b27,#123a34);border-color:#115e59;color:#99f6e4}:root[data-theme="dark"] .edfr-sum .n{background:#2dd4bf;color:#04211d}:root[data-theme="dark"] .edfr-pill{background:#1e293b;color:#e2e8f0;border-color:#334155}:root[data-theme="dark"] .edfr-pill.friend{background:#0d2b27;color:#5eead4;border-color:#115e59}:root[data-theme="dark"] .edfr-pill.xp{background:#3b2a12;color:#fcd34d;border-color:#78350f}:root[data-theme="dark"] .edfr-pill.friends{background:#10233f;color:#93c5fd;border-color:#1e3a8a}:root[data-theme="dark"] .edfr-btn.danger{background:#3b1512;color:#fca5a5;border-color:#7f1d1d}:root[data-theme="dark"] .edfr-btn.main{box-shadow:0 6px 14px rgba(0,0,0,.45)}:root[data-theme="dark"] .edfr-empty{background:var(--paper);border-color:var(--line-strong)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .edfr-sum{background:linear-gradient(135deg,#0d2b27,#123a34);border-color:#115e59;color:#99f6e4}:root:not([data-theme="light"]) .edfr-sum .n{background:#2dd4bf;color:#04211d}:root:not([data-theme="light"]) .edfr-pill{background:#1e293b;color:#e2e8f0;border-color:#334155}:root:not([data-theme="light"]) .edfr-pill.friend{background:#0d2b27;color:#5eead4;border-color:#115e59}:root:not([data-theme="light"]) .edfr-pill.xp{background:#3b2a12;color:#fcd34d;border-color:#78350f}:root:not([data-theme="light"]) .edfr-pill.friends{background:#10233f;color:#93c5fd;border-color:#1e3a8a}:root:not([data-theme="light"]) .edfr-btn.danger{background:#3b1512;color:#fca5a5;border-color:#7f1d1d}:root:not([data-theme="light"]) .edfr-btn.main{box-shadow:0 6px 14px rgba(0,0,0,.45)}:root:not([data-theme="light"]) .edfr-empty{background:var(--paper);border-color:var(--line-strong)}}
+@media (prefers-reduced-motion:reduce){.edpv-ov *,.edfr-card{animation:none!important;transition:none!important}}
+</style>
+<script id="english-diploma-profile-v2">
+(function(){
+'use strict';
+/* 2026-12-30: one colourful, interactive student-profile screen shared by
+   every entry point (leaderboard rows/podium, friends list, search,
+   suggestions, friend-code lookup and "ملفي"). It reads the same live
+   profile card from window.__edVoiceShare.rpc('ed_social_profile') and
+   keeps every action that existed before: add friend, accept / reject,
+   remove friend, block / unblock, report, back. */
+if(window.__edProfileV2)return;window.__edProfileV2=true;
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function vs(){return window.__edVoiceShare||null;}
+function rpc(fn,body){var v=vs();return v&&v.rpc?v.rpc(fn,body):Promise.resolve({ok:false,status:0,j:null});}
+function toast2(t){try{if(typeof window.toast==='function')window.toast(t);}catch(e){}}
+function errText(r){
+ var v=vs();var m=(r&&r.j&&(r.j.message||r.j.error))||'';
+ if(/already_friends/.test(m))return 'أنتم أصدقاء أصلاً 🤝';
+ if(/already_sent/.test(m))return 'أرسلت له طلباً من قبل، بانتظار رده.';
+ if(/request_received_already/.test(m))return 'هو أرسل لك طلباً، اقبله من الطلبات الواردة.';
+ if(/requests_closed/.test(m))return 'هذا الطالب أغلق استقبال طلبات الصداقة.';
+ if(/blocked/.test(m))return 'لا يمكن إتمام هذا الإجراء بسبب الحظر.';
+ if(/not_friends/.test(m))return 'لستم أصدقاء.';
+ if(/not_found/.test(m))return 'لم يعد الطلب موجوداً.';
+ try{if(v&&v.errText)return v.errText(r);}catch(e){}
+ return 'تعذّر إتمام الطلب الآن.';
+}
+function fmtDate(iso){try{return new Date(iso).toLocaleDateString('ar-EG-u-nu-latn',{day:'numeric',month:'long',year:'numeric'});}catch(e){return'';}}
+var LV={A1:['#0d9488','lv-a1'],A2:['#2563eb','lv-a2'],B1:['#4f46e5','lv-b1'],B2:['#7c3aed','lv-b2'],C1:['#db2777','lv-c1'],C2:['#d97706','lv-c2']};
+function lvKey(l){l=String(l||'').toUpperCase();return LV[l]?LV[l][1]:'lv-a1';}
+function lvTint(l){l=String(l||'').toUpperCase();return LV[l]?LV[l][0]:'#0d9488';}
+function num(v){return (typeof v==='number'&&isFinite(v))?v:(typeof v==='string'&&v!==''&&isFinite(Number(v))?Number(v):null);}
+function fmtNum(v){var n=num(v);if(n==null)return (v==null||v==='')?'—':String(v);return String(n);}
+function avImg(p){
+ var u=p&&p.avatar_url;
+ if(u&&/^https:/.test(String(u)))return '<img src="'+esc(u)+'" alt="" loading="lazy" onerror="this.remove()">';
+ return '';
+}
+function chips(p){
+ var r=p.relation||'';var a=[];
+ if(r==='self')a.push('<span class="edpv-chip self">👤 هذا أنت</span>');
+ else if(r==='friend')a.push('<span class="edpv-chip friend">🤝 صديق</span>');
+ else if(r==='request_sent')a.push('<span class="edpv-chip sent">⏳ طلب مرسل</span>');
+ else if(r==='request_received')a.push('<span class="edpv-chip recv">📩 أرسل لك طلباً</span>');
+ else if(r==='blocked_by_me')a.push('<span class="edpv-chip blocked">⛔ محظور</span>');
+ else a.push('<span class="edpv-chip">👋 زميل في ديبلوما</span>');
+ if(p.requests_closed&&r!=='friend'&&r!=='self')a.push('<span class="edpv-chip">🔒 لا يستقبل طلبات</span>');
+ return a.join('');
+}
+function metaHtml(p){
+ var m=[];
+ if(p.joined_at)m.push('<span>🗓️ انضم في '+esc(fmtDate(p.joined_at))+'</span>');
+ if(p.last_active_at)m.push('<span>🟢 آخر نشاط '+esc(fmtDate(p.last_active_at))+'</span>');
+ return m.length?'<div class="edpv-meta">'+m.join('')+'</div>':'';
+}
+function statsHtml(st,pct){
+ var cells=[
+  ['c-indigo','🎓',fmtNum(st.level||'A1'),'المستوى الحالي',''],
+  ['c-amber','⚡',fmtNum(st.xp),'نقاط الخبرة XP',''],
+  ['c-emerald','📈',(pct!=null?pct+'%':'—'),'نسبة التقدّم',(pct!=null?'<span class="mb"><i style="--w:'+esc(pct)+'%"></i></span>':'')],
+  ['c-red','🔥',fmtNum(st.streak_days),'سلسلة الأيام',''],
+  ['c-sky','🤝',fmtNum(st.friends_count),'الأصدقاء',''],
+  ['c-violet','🏅',fmtNum(st.levels_passed),'مستويات مجتازة','']
+ ];
+ return '<div class="edpv-stats">'+cells.map(function(c,i){
+  return '<div class="edpv-stat '+c[0]+'" style="animation-delay:'+(40+i*45)+'ms"><span class="ic">'+c[1]+'</span><b>'+esc(c[2])+'</b><span class="lb">'+c[3]+'</span>'+c[4]+'</div>';
+ }).join('')+'</div>';
+}
+function awardMedal(a){
+ var k=String((a&&(a.kind||a.type))||'');
+ if(/gold|champion|first/.test(k))return '🏆';
+ if(/silver/.test(k))return '🥈';
+ if(/bronze/.test(k))return '🥉';
+ if(/promot|league|tier|up/.test(k))return '🚀';
+ if(/streak/.test(k))return '🔥';
+ if(/exam|perfect|score/.test(k))return '🎯';
+ return '🏅';
+}
+function awardsHtml(p){
+ var list=Array.isArray(p.awards)?p.awards:[];
+ return '<div class="edpv-sec" style="animation-delay:120ms"><h3>🏆 الأوسمة والشارات'+(list.length?'<span class="edpv-count">'+list.length+'</span>':'')+'</h3>'+
+  (list.length?'<div class="edpv-awards">'+list.map(function(a){
+   var t=(a&&(a.title_ar||a.title||a.name||a.kind))||'وسام';
+   var dt=a&&(a.created_at||a.awarded_at||a.date);
+   return '<div class="edpv-award"><span class="m">'+awardMedal(a)+'</span><span class="tx"><b>'+esc(t)+'</b>'+(dt?'<small>'+esc(fmtDate(dt))+'</small>':'')+'</span></div>';
+  }).join('')+'</div>':'<div class="edpv-empty"><span class="e">🏅</span>لا أوسمة أو شارات بعد.</div>')+'</div>';
+}
+function certsHtml(p){
+ var list=Array.isArray(p.certificates)?p.certificates:[];
+ return '<div class="edpv-sec" style="animation-delay:180ms"><h3>📜 الشهادات'+(list.length?'<span class="edpv-count">'+list.length+'</span>':'')+'</h3>'+
+  (list.length?'<div class="edpv-certs">'+list.map(function(c){
+   var dt=c&&(c.issued_at||c.created_at);
+   return '<div class="edpv-cert"><span class="m">🎓</span><span class="tx"><b>شهادة مستوى '+esc((c&&c.level)||'')+'</b>'+(dt?'<small>'+esc(fmtDate(dt))+'</small>':'')+'</span></div>';
+  }).join('')+'</div>':'<div class="edpv-empty"><span class="e">📜</span>لا شهادات بعد.</div>')+'</div>';
+}
+function actionsHtml(p){
+ var r=p.relation||'none';var b=[];
+ if(r==='self')return '';
+ if(r==='friend'){
+  b.push('<button type="button" class="btn edpv-danger" data-p-remove>💔 حذف صديق</button>');
+  b.push('<button type="button" class="btn edpv-danger" data-p-block>⛔ حظر</button>');
+  b.push('<button type="button" class="btn ghost" data-p-report>🚩 إبلاغ</button>');
+ }else if(r==='blocked_by_me'){
+  b.push('<button type="button" class="btn edpv-main" data-p-unblock>🔓 رفع الحظر</button>');
+ }else if(r==='request_sent'){
+  b.push('<button type="button" class="btn" disabled>⏳ طلب الصداقة قيد الانتظار</button>');
+  b.push('<button type="button" class="btn ghost" data-p-block>⛔ حظر</button>');
+  b.push('<button type="button" class="btn ghost" data-p-report>🚩 إبلاغ</button>');
+ }else if(r==='request_received'){
+  b.push('<button type="button" class="btn edpv-main" data-p-accept>✅ قبول الصداقة</button>');
+  b.push('<button type="button" class="btn ghost" data-p-reject>رفض</button>');
+  b.push('<button type="button" class="btn ghost" data-p-block>⛔ حظر</button>');
+  b.push('<button type="button" class="btn ghost" data-p-report>🚩 إبلاغ</button>');
+ }else{
+  if(p.requests_closed)b.push('<span class="edpv-note">🔒 هذا الطالب أغلق استقبال طلبات الصداقة</span>');
+  else b.push('<button type="button" class="btn edpv-main" data-p-add>➕ إضافة صديق</button>');
+  b.push('<button type="button" class="btn ghost" data-p-block>⛔ حظر</button>');
+  b.push('<button type="button" class="btn ghost" data-p-report>🚩 إبلاغ</button>');
+ }
+ return b.length?'<div class="edpv-actions">'+b.join('')+'</div>':'';
+}
+function html(p,withActions){
+ p=p||{};
+ var st=(p.stats&&typeof p.stats==='object')?p.stats:null;
+ var lvl=(st&&st.level)||p.level||'A1';
+ var pct=null;
+ if(st){
+  if(st.progress_pct!=null)pct=num(st.progress_pct);
+  else if(num(st.lessons_done)!=null)pct=Math.min(100,Math.round(num(st.lessons_done)/167*100));
+ }
+ var nm=String(p.display_name||'طالب');
+ var h='<div class="edpv-hero '+lvKey(lvl)+'">'+
+  '<div class="edpv-av"><span class="edpv-avimg"><span class="ph">'+esc(nm.trim().charAt(0)||'ط')+'</span>'+avImg(p)+'</span><i class="edpv-lvlchip">'+esc(lvl)+'</i></div>'+
+  '<h2 class="edpv-name" dir="auto">'+esc(nm)+'</h2>'+
+  (p.username?'<div class="edpv-user">@'+esc(p.username)+'</div>':'')+
+  '<div class="edpv-chips">'+chips(p)+'</div>'+
+  (p.bio?'<p class="edpv-bio" dir="auto">'+esc(p.bio)+'</p>':'')+
+  (pct!=null?'<div class="edpv-prog"><div class="lb"><span>التقدّم في المسار</span><span>'+esc(pct)+'%</span></div><div class="bar"><i style="--w:'+esc(pct)+'%"></i></div></div>':'')+
+  metaHtml(p)+
+ '</div>';
+ if(p.restricted){
+  h+='<div class="edpv-sec" style="animation-delay:90ms"><div class="edpv-empty"><span class="e">🔒</span>هذا الملف خاص، يراه الأصدقاء فقط.</div></div>';
+  if(withActions)h+=actionsHtml(p);
+  return h;
+ }
+ if(withActions)h+=actionsHtml(p);
+ if(st)h+=statsHtml(st,pct);
+ else h+='<div class="edpv-sec" style="animation-delay:90ms"><div class="edpv-empty"><span class="e">🔒</span>الإحصائيات مخفية من صاحب الملف.</div></div>';
+ h+=awardsHtml(p)+certsHtml(p);
+ return h;
+}
+function topBar(title){
+ return '<div class="edpv-top"><button type="button" class="edpv-back" data-p-back>← رجوع</button><span class="edpv-title">'+esc(title||'ملف الطالب')+'</span></div>';
+}
+var CUR=null,KEYH=null;
+function closeOv(){
+ if(CUR&&CUR.parentNode)CUR.parentNode.removeChild(CUR);
+ CUR=null;
+ if(KEYH){try{document.removeEventListener('keydown',KEYH);}catch(e){}KEYH=null;}
+}
+function refreshSocial(){
+ if(document.getElementById('edSocOv')){try{if(window.__edSocialUI&&window.__edSocialUI.refresh)window.__edSocialUI.refresh();}catch(e){}}
+}
+function bindBack(ov){var b=ov.querySelector('[data-p-back]');if(b)b.onclick=function(){closeOv();};}
+function rowsOf(j){
+ if(Array.isArray(j))return j;
+ if(j&&typeof j==='object'){
+  var ks=['rows','friends','users','results','data','items','profiles','students','matches','list'];
+  for(var i=0;i<ks.length;i++)if(Array.isArray(j[ks[i]]))return j[ks[i]];
+  if(j.user&&typeof j.user==='object')return [j.user];
+  if(j.user_id||j.id)return [j];
+ }
+ return [];
+}
+async function resolveName(name){
+ var nm=String(name||'').trim();if(nm.length<2)return null;
+ var tries=[['ed_search_users',{p_query:nm}],['ed_social_search',{p_q:nm}],['ed_social_search',{p_query:nm}],['ed_social_search',{p_search:nm}],['ed_friend_code_lookup',{p_code:nm}]];
+ for(var i=0;i<tries.length;i++){
+  var r=null;try{r=await rpc(tries[i][0],tries[i][1]);}catch(e){}
+  if(!r||!r.ok||!r.j||r.j.ok===false)continue;
+  var rows=rowsOf(r.j);
+  var exact=rows.filter(function(u){return u&&(u.display_name||u.name)===nm;})[0]||rows[0];
+  if(exact&&(exact.user_id||exact.id))return exact.user_id||exact.id;
+ }
+ return null;
+}
+function findReq(inc,uid){
+ for(var i=0;i<(inc||[]).length;i++){
+  var x=inc[i]||{};var u=(x.user&&typeof x.user==='object')?x.user:{};
+  if((u.user_id||u.id)===uid||x.user_id===uid||x.requester_id===uid||x.from_id===uid||x.sender_id===uid)return x;
+ }
+ return null;
+}
+async function open(userId,name){
+ var nm=name||null;
+ closeOv();
+ var ov=document.createElement('div');
+ ov.className='edpv-ov';ov.setAttribute('data-edpv','1');
+ ov.innerHTML='<div class="edpv-wrap">'+topBar('ملف الطالب')+'<div class="edpv-load"><span class="edpv-sp"></span>جارٍ فتح الملف…</div></div>';
+ document.body.appendChild(ov);CUR=ov;
+ bindBack(ov);
+ KEYH=function(e){if(e.key==='Escape'&&CUR===ov)closeOv();};
+ document.addEventListener('keydown',KEYH);
+ var uid=userId||null;
+ if(!uid)uid=await resolveName(nm);
+ if(CUR!==ov)return;
+ if(!uid){
+  ov.querySelector('.edpv-wrap').innerHTML=topBar('ملف الطالب')+'<div class="edpv-sec"><div class="edpv-empty"><span class="e">😕</span>تعذّر العثور على هذا الطالب.</div></div>';
+  bindBack(ov);return;
+ }
+ var r=null;try{r=await rpc('ed_social_profile',{p_user:uid,p_name:nm});}catch(e){}
+ if(CUR!==ov)return;
+ if(!r||!r.ok||!r.j||r.j.ok===false){
+  ov.querySelector('.edpv-wrap').innerHTML=topBar('ملف الطالب')+'<div class="edpv-sec"><div class="edpv-empty"><span class="e">😕</span>'+esc(errText(r))+'</div></div>';
+  bindBack(ov);
+  toast2('تعذّر فتح ملف هذا الطالب الآن');
+  return;
+ }
+ var p=r.j;
+ var self=(p.relation==='self');
+ ov.innerHTML='<div class="edpv-wrap">'+topBar(self?'ملفي الشخصي':'ملف الطالب')+'<div class="edpv-body">'+html(p,true)+'</div></div>';
+ bindBack(ov);
+ wire(ov,p,uid,nm);
+}
+function wire(ov,p,uid,nm){
+ var q=function(s){return ov.querySelector(s);};
+ function reload(){open(uid,nm);}
+ function afterRemove(){closeOv();refreshSocial();}
+ if(q('[data-p-add]'))q('[data-p-add]').onclick=async function(){
+  var b=this;b.disabled=true;b.textContent='جارٍ الإرسال…';
+  var rr=await rpc('ed_friend_request_send',{p_user:uid});
+  if(rr&&rr.ok&&!(rr.j&&rr.j.ok===false)){toast2('✅ أُرسل طلب الصداقة');reload();}
+  else{b.disabled=false;b.textContent='➕ إضافة صديق';toast2(errText(rr));}
+ };
+ async function respond(acc){
+  var list=await rpc('ed_friend_requests_list',{});
+  var inc=(list&&list.j&&(list.j.incoming||list.j.requests))||rowsOf(list&&list.j);
+  var req=findReq(inc,uid);
+  if(!req){toast2('لم يعد الطلب موجوداً');reload();return;}
+  var rid=req.request_id||req.id;
+  var rr=await rpc('ed_friend_request_respond',{p_request:rid,p_accept:acc});
+  var good=rr&&rr.ok&&!(rr.j&&rr.j.ok===false);
+  toast2(good?(acc?'🤝 صارت صداقتكما':'تم رفض الطلب'):errText(rr));
+  if(good){refreshSocial();reload();}
+ }
+ if(q('[data-p-accept]'))q('[data-p-accept]').onclick=function(){respond(true);};
+ if(q('[data-p-reject]'))q('[data-p-reject]').onclick=function(){respond(false);};
+ if(q('[data-p-remove]'))q('[data-p-remove]').onclick=async function(){
+  if(!window.confirm('تحذف هذا الصديق من قائمتك؟'))return;
+  var rr=await rpc('ed_friend_remove',{p_user:uid});
+  toast2(rr&&rr.ok?'تم حذف الصديق':errText(rr));
+  if(rr&&rr.ok)afterRemove();
+ };
+ if(q('[data-p-block]'))q('[data-p-block]').onclick=async function(){
+  if(!window.confirm('تحظر هذا المستخدم؟ لن يقدر يرسل لك طلبات ولا يشاهد منشوراتك.'))return;
+  var rr=await rpc('ed_user_block',{p_user:uid,p_block:true});
+  toast2(rr&&rr.ok?'⛔ تم الحظر':errText(rr));
+  if(rr&&rr.ok)afterRemove();
+ };
+ if(q('[data-p-unblock]'))q('[data-p-unblock]').onclick=async function(){
+  var rr=await rpc('ed_user_block',{p_user:uid,p_block:false});
+  toast2(rr&&rr.ok?'تم رفع الحظر':errText(rr));
+  if(rr&&rr.ok)reload();
+ };
+ if(q('[data-p-report]'))q('[data-p-report]').onclick=async function(){
+  var reason=window.prompt('سبب الإبلاغ (اختياري):','');
+  if(reason===null)return;
+  var rr=await rpc('ed_user_report',{p_user:uid,p_reason:reason||null});
+  toast2(rr&&rr.ok?'وصل بلاغك، شكراً':errText(rr));
+ };
+}
+/* Leaderboard rows and podium cards carry [data-lb2-user]; the old
+   lb-profile-fix layer listens on document (capture) and opens its flat
+   card. A window-level capture listener runs first, so every leaderboard
+   click opens this screen instead. */
+window.addEventListener('click',function(e){
+ var el=(e.target&&e.target.closest)?e.target.closest('[data-lb2-user]'):null;
+ if(!el)return;
+ e.preventDefault();e.stopPropagation();
+ if(e.stopImmediatePropagation)e.stopImmediatePropagation();
+ open(el.getAttribute('data-lb2-user')||'',el.getAttribute('data-lb2-name')||'');
+},true);
+function hookGlobals(){
+ try{if(window.__edLb2&&window.__edLb2.openStudent)window.__edLb2.openStudent=function(u,n){return open(u,n);};}catch(e){}
+ try{if(window.__edLbFixOpen)window.__edLbFixOpen=function(u,n){return open(u,n);};}catch(e){}
+}
+hookGlobals();setTimeout(hookGlobals,1200);setTimeout(hookGlobals,3500);
+window.__edProfileV2={open:open,html:html,close:closeOv,wire:wire};
+})();
+</script>
 </body></html>
