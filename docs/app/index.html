@@ -28215,27 +28215,33 @@ var ALT={
 };
 function normProfile(j,pUser){
  var c=j||{};
+ if(Array.isArray(c))c=c[0]||{};
+ if(c.data&&typeof c.data==='object'&&!Array.isArray(c.data))c=Object.assign({},c.data,c);
+ if(Array.isArray(c.rows)&&c.rows[0])c=Object.assign({},c.rows[0],c);
  if(c.user&&typeof c.user==='object')c=c.user;
  if(c.profile&&typeof c.profile==='object')c=Object.assign({},c.profile,c);
  if(c.card&&typeof c.card==='object')c=Object.assign({},c.card,c);
  var restricted=!!c.restricted;
  var hide=!!c.hide_stats;
  var stats=null;
- if(!restricted&&!hide&&(c.level||c.xp!=null||c.friends_count!=null||c.stats)){
+ if(!restricted&&!hide&&(c.level||c.xp!=null||c.total_xp!=null||c.friends_count!=null||c.stats)){
   var s=c.stats||{};
-  stats={level:s.level||c.level||'A1',
-   xp:(s.xp!=null?s.xp:(c.xp||0)),
+  stats={level:s.level||c.level||c.cefr_level||'A1',
+   xp:(s.xp!=null?s.xp:(c.xp!=null?c.xp:(c.total_xp||0))),
    lessons_done:(s.lessons_done!=null?s.lessons_done:'—'),
    levels_passed:(s.levels_passed!=null?s.levels_passed:'—'),
-   streak_days:(s.streak_days!=null?s.streak_days:(c.streak!=null?c.streak:'—')),
-   friends_count:(s.friends_count!=null?s.friends_count:(c.friends_count||0))};
+   streak_days:(s.streak_days!=null?s.streak_days:(c.streak!=null?c.streak:(c.streak_days!=null?c.streak_days:'—'))),
+   friends_count:(s.friends_count!=null?s.friends_count:(c.friends_count!=null?c.friends_count:(c.friends||0))),
+   progress_pct:(s.progress_pct!=null?s.progress_pct:(c.progress_pct!=null?c.progress_pct:null))};
  }
  return {
   user_id:c.user_id||c.id||pUser||null,
-  display_name:c.display_name||c.name||'طالب',
+  display_name:c.display_name||c.name||c.full_name||c.student_name||'طالب',
   username:c.username||null,
-  avatar_url:c.avatar_url||c.avatar||null,
-  relation:c.relation||(pUser?'none':'self'),
+  avatar_url:c.avatar_url||c.avatar||c.photo_url||c.picture||null,
+  relation:({pending_sent:'request_sent',sent:'request_sent',outgoing:'request_sent',
+   pending_received:'request_received',received:'request_received',incoming:'request_received',
+   friends:'friend',blocked:'blocked_by_me'})[c.relation]||c.relation||(pUser?'none':'self'),
   bio:restricted?null:(c.bio||null),
   joined_at:c.joined_at||c.created_at||null,
   last_active_at:(restricted||hide)?null:(c.last_active_at||c.last_active||null),
@@ -30164,12 +30170,16 @@ async function openStudent(userId,name){
  if(!sess()){toast('سجّل الدخول لفتح ملف الطالب');return;}
  var uid=await resolve(userId,name);
  if(!uid){toast('تعذّر فتح ملف هذا الطالب الآن، جرّب بعد قليل');return;}
- var r=await rpc('ed_social_profile',{p_user:uid});
- if(!r.ok||!r.j)r=await rpc('ed_social_card',{p_user:uid});
+ var r=await rpc('ed_social_card',{p_user:uid});
+ if(!r.ok||!r.j||r.j.ok===false)r=await rpc('ed_social_profile',{p_user:uid});
  if(!r.ok||!r.j){toast('تعذّر فتح ملف هذا الطالب الآن، جرّب بعد قليل');return;}
- var p=Array.isArray(r.j)?r.j[0]:r.j;if(!p){toast('تعذّر فتح ملف هذا الطالب الآن');return;}
+ var p=Array.isArray(r.j)?r.j[0]:r.j;
+ if(p&&p.data&&typeof p.data==='object')p=p.data;
+ if(p&&p.profile&&typeof p.profile==='object')p=Object.assign({},p.profile,p);
+ if(p&&p.card&&typeof p.card==='object')p=Object.assign({},p.card,p);
+ if(!p){toast('تعذّر فتح ملف هذا الطالب الآن');return;}
  var st=p.stats||p;
- var pct=st.lessons_done!=null?Math.min(100,Math.round(st.lessons_done/167*100)):null;
+ var pct=st.progress_pct!=null?st.progress_pct:(st.lessons_done!=null&&isFinite(st.lessons_done)?Math.min(100,Math.round(st.lessons_done/167*100)):null);
  var rel=p.relation||'';
  var btn=rel==='self'?'<p>هذا حسابك</p>':rel==='friend'?'<p>🤝 صديق</p>'
   :rel==='request_sent'?'<button disabled>⏳ طلب الصداقة قيد الانتظار</button>'
@@ -30184,7 +30194,8 @@ async function openStudent(userId,name){
  var add=o.querySelector('#edLbFixAdd');
  if(add)add.onclick=async function(){
   add.disabled=true;
-  var rr=await rpc('ed_friend_request_send',{p_user:uid});
+  var rr=await rpc('ed_friend_request_send',{p_user_id:uid});
+  if(!rr.ok)rr=await rpc('ed_friend_request_send',{p_user:uid});
   if(!rr.ok)rr=await rpc('ed_friend_request',{p_target:uid});
   if(rr.ok){add.textContent='⏳ طلب الصداقة قيد الانتظار';toast('تم إرسال طلب الصداقة');}
   else{add.disabled=false;toast('تعذّر إرسال الطلب الآن');}
@@ -30341,18 +30352,24 @@ if(window.__edSocialLiveSig)return;window.__edSocialLiveSig=true;
    signatures the app sends do not exist live. Live signatures are
    ed_friend_request_send(p_user_id), ed_friend_request_respond
    (p_accept,p_request_id), ed_friend_remove(p_user_id),
-   ed_block_user(p_other,p_block), ed_social_card(p_me,p_uid);
+   ed_block_user(p_other,p_block), ed_social_card(p_user).
    ed_social_profile / ed_user_block / ed_friend_request_cancel do
    not exist at all. That is why add-friend failed with a generic
    toast and the profile said the community is still activating.
-   Translate every social call to the live signature before it
-   leaves the app; fall back to the previous divergent names only
-   if the live one 404s. */
+   NOTE 2026-12-29 evening: ed_social_card(p_me,p_uid) ALSO exists
+   live but is the internal helper whose EXECUTE is revoked from
+   authenticated (repo migrations revoke it), so calling it from
+   the app returns 401 42501 and the profile failed everywhere
+   with the generic toast while friend-request (p_user_id) worked.
+   The callable live overload is ed_social_card(p_user). Try it
+   first, then the two-arg helper, then the canonical name; accept
+   the first usable profile shape. */
 function myId(){
  try{
   var v=window.__edVoiceShare,s=v&&v.sess?v.sess():null;
   if(!s||!s.access_token)return null;
   var p=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+  while(p.length%4)p+='=';
   return JSON.parse(atob(p)).sub||null;
  }catch(e){return null;}
 }
@@ -30360,6 +30377,15 @@ function norm(j,pUser){
  var ui=window.__edSocialAlignUI;
  if(ui&&ui.normProfile)return ui.normProfile(j,pUser);
  return j;
+}
+function usable(j){
+ if(!j)return false;
+ var c=Array.isArray(j)?j[0]:j;
+ if(!c||typeof c!=='object'||c.ok===false)return false;
+ if(c.data&&typeof c.data==='object')c=c.data;
+ if(c.profile&&typeof c.profile==='object')c=c.profile;
+ if(c.card&&typeof c.card==='object')c=c.card;
+ return !!(c.display_name||c.name||c.username||c.user_id||c.id||c.relation||c.stats);
 }
 function install(){
  var vs=window.__edVoiceShare;
@@ -30375,10 +30401,16 @@ function install(){
   }
   if(fn==='ed_social_profile'){
    var target=body.p_user||myId();
-   var r2=await orig('ed_social_card',{p_me:myId(),p_uid:target});
-   if(r2&&r2.ok&&r2.j)return{ok:true,status:200,j:norm(r2.j,target)};
-   if(r2&&r2.status!==404)return r2;
-   return orig(fn,body);
+   var tries=[['ed_social_card',{p_user:target}],
+              ['ed_social_card',{p_me:myId(),p_uid:target}],
+              ['ed_social_profile',{p_user:target}]];
+   var last=null;
+   for(var i=0;i<tries.length;i++){
+    var r2=await orig(tries[i][0],tries[i][1]);
+    if(r2&&r2.ok&&usable(r2.j))return{ok:true,status:200,j:norm(r2.j,target)};
+    if(r2)last=r2;
+   }
+   return last||{ok:false,j:null,status:0};
   }
   if(fn==='ed_friend_request_respond'&&body.p_request&&!body.p_request_id){
    var r3=await orig(fn,{p_accept:!!body.p_accept,p_request_id:body.p_request});
@@ -30402,7 +30434,7 @@ if(!install()){
  var tries=0;
  var iv=setInterval(function(){if(install()||++tries>80)clearInterval(iv);},250);
 }
-window.__edSocialLiveSigUI={install:install,myId:myId};
+window.__edSocialLiveSigUI={install:install,myId:myId,usable:usable};
 })();
 </script>
 
