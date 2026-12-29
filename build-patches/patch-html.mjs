@@ -17096,9 +17096,9 @@ window.__edLessonTime={
   const layer = '<style id="english-diploma-podium-height">' +
     '.edlb-podium{display:flex;align-items:flex-end;gap:8px;justify-content:center}' +
     '.edlb-pod{flex:1 1 0;min-width:0;box-sizing:border-box}' +
-    '.edlb-pod.p1{min-height:196px;padding-top:30px;background:rgba(245,158,11,.30);border:2px solid #f59e0b;box-shadow:0 10px 24px rgba(245,158,11,.35);z-index:1}' +
-    '.edlb-pod.p2{min-height:156px;padding-top:20px;background:rgba(148,163,184,.22);border:1.5px solid #94a3b8}' +
-    '.edlb-pod.p3{min-height:128px;padding-top:14px;background:rgba(217,119,6,.16);border:1.5px solid #d97706}' +
+    '.edlb-pod.p1{height:212px;padding-top:30px;background:rgba(245,158,11,.30);border:2px solid #f59e0b;box-shadow:0 10px 24px rgba(245,158,11,.35);z-index:1}' +
+    '.edlb-pod.p2{height:172px;padding-top:20px;background:rgba(148,163,184,.22);border:1.5px solid #94a3b8}' +
+    '.edlb-pod.p3{height:142px;padding-top:14px;background:rgba(217,119,6,.16);border:1.5px solid #d97706}' +
     '.edlb-pod.p1 .cup{font-size:2.6rem}' +
     '.edlb-pod.p1 b{font-size:1.08rem}' +
     '@media (max-width:380px){.edlb-pod.p1{min-height:178px}.edlb-pod.p2{min-height:142px}.edlb-pod.p3{min-height:118px}}' +
@@ -17470,4 +17470,281 @@ window.__edFix358={decorateSpec:decorateSpec};
   fs.writeFileSync('www/sw.js', sw358.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v38'),'utf8');
   console.log('FIX358: PDF items 1,2,3,4,7,8,9,10 + specialization opening levels on cards.');
 }
+
+/* LEADERBOARD-REDESIGN (2026-12-29): Mohammed order. Tabs global/weekly,
+   podium 1 centre gold biggest, 2 right silver, 3 left bronze, clickable
+   rows -> real student profile (progress % only, never lesson counts),
+   add-friend via existing social system, leaderboard search REMOVED
+   (friends search untouched), translate buttons removed from leaderboard/
+   home/non-learning screens (kept in lessons/exercises/pieces/sentences
+   and error notebook), home top bar crowding fixed. */
+if(!html.includes('english-diploma-leaderboard-redesign')){
+  const lbLayer = `<style id="english-diploma-leaderboard-redesign">
+/* home top bar: no clipped title, no crowding */
+body[data-tab="home"] #dsTop .ttl{display:none!important}
+#dsTop{gap:6px!important;padding-inline:12px!important}
+#dsTop .ibtn{width:42px!important;height:42px!important;flex:0 0 auto}
+#dsTop .brand{flex:0 0 auto}
+#dsTop .ttl{min-width:0}
+@media (max-width:400px){#dsTop .ibtn{width:40px!important;height:40px!important}#dsTop{gap:5px!important}}
+/* translate only inside learning: hide on leaderboard/home/profile/social */
+[data-edlb] .ed-tr-wrap,#edSocOv .ed-tr-wrap,#page:has(#edHomeIcons) .ed-tr-wrap,#page:has(#edTrainingIcons) .ed-tr-wrap{display:none!important}
+/* leaderboard redesign */
+.edlb2-tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 16px}
+.edlb2-tab{min-height:56px;border-radius:16px;border:1.5px solid var(--line,#d7dde6);
+ background:var(--paper,#fff);color:var(--ink,#14202e);font:inherit;font-weight:800;
+ font-size:1.02rem;cursor:pointer;padding:8px 6px}
+.edlb2-tab[aria-selected="true"]{background:#065f46;border-color:#065f46;color:#fff}
+.edlb2-podium{display:grid;grid-template-columns:1fr 1.18fr 1fr;gap:10px;align-items:end;margin:6px 0 16px}
+.edlb2-pod{border-radius:18px;padding:14px 6px 12px;text-align:center;cursor:pointer;
+ border:2px solid;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.edlb2-pod.p1{background:linear-gradient(180deg,#fff7d6,#fde68a);border-color:#d97706;height:212px;justify-content:center}
+.edlb2-pod.p2{background:linear-gradient(180deg,#f8fafc,#e2e8f0);border-color:#94a3b8;height:172px;justify-content:center}
+.edlb2-pod.p3{background:linear-gradient(180deg,#fff7ed,#fed7aa);border-color:#c2703d;height:142px;justify-content:center}
+:root[data-theme="dark"] .edlb2-pod.p1{background:linear-gradient(180deg,#4a3a08,#6b5410);color:#fef3c7}
+:root[data-theme="dark"] .edlb2-pod.p2{background:linear-gradient(180deg,#26313f,#334155);color:#e2e8f0}
+:root[data-theme="dark"] .edlb2-pod.p3{background:linear-gradient(180deg,#4a2c14,#6b3d1a);color:#ffedd5}
+.edlb2-medal{font-size:2rem;line-height:1}
+.edlb2-pod.p1 .edlb2-medal{font-size:2.7rem}
+.edlb2-name{font-weight:800;overflow-wrap:anywhere;word-break:normal;line-height:1.35;max-width:100%}
+.edlb2-pod.p1 .edlb2-name{font-size:1.08rem}
+.edlb2-xp{font-weight:700;opacity:.85;font-size:.92rem}
+.edlb2-av{width:46px;height:46px;border-radius:50%;object-fit:cover;background:#0f766e;color:#fff;
+ display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:1.15rem;flex:0 0 auto}
+.edlb2-pod .edlb2-av{width:52px;height:52px}
+.edlb2-row{display:flex;align-items:center;gap:10px;width:100%;text-align:start;font:inherit;
+ background:var(--paper,#fff);color:var(--ink,#14202e);border:1.5px solid var(--line,#d7dde6);
+ border-radius:16px;padding:10px 12px;margin:0 0 10px;cursor:pointer;min-height:64px}
+.edlb2-row.me{border-color:#0f766e;background:color-mix(in srgb,#0f766e 8%,var(--paper,#fff))}
+.edlb2-rank{font-weight:900;min-width:34px;text-align:center;font-size:1.05rem}
+.edlb2-row .edlb2-name{flex:1;min-width:0}
+.edlb2-lvl{font-size:.82rem;opacity:.75;font-weight:700}
+.edlb2-prof{position:fixed;inset:0;z-index:100002;background:var(--bg,#f6f7fb);overflow:auto;padding:16px}
+.edlb2-card{background:var(--paper,#fff);color:var(--ink,#14202e);border:1.5px solid var(--line,#d7dde6);
+ border-radius:18px;padding:18px 14px;margin:0 0 12px;text-align:center}
+.edlb2-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px}
+.edlb2-stat{background:var(--paper,#fff);border:1.5px solid var(--line,#d7dde6);border-radius:14px;
+ padding:10px 4px;text-align:center;color:var(--ink,#14202e)}
+.edlb2-stat b{display:block;font-size:1.12rem}
+.edlb2-stat span{font-size:.82rem;opacity:.78}
+.edlb2-add{background:#065f46;color:#fff;border:0;border-radius:14px;min-height:50px;
+ padding:10px 22px;font:inherit;font-weight:800;cursor:pointer}
+.edlb2-add[disabled]{opacity:.65;cursor:default}
+.edlb2-ghost{background:transparent;color:var(--ink,#14202e);border:1.5px solid var(--line,#d7dde6);
+ border-radius:14px;min-height:46px;padding:8px 16px;font:inherit;font-weight:700;cursor:pointer}
+</style>
+<script id="english-diploma-leaderboard-redesign-js">
+(function(){
+if(window.__edLb2)return;window.__edLb2=true;
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){
+ return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function vs(){return window.__edVoiceShare||null;}
+function rpc(fn,body){var v=vs();return v&&v.rpc?v.rpc(fn,body):Promise.resolve({ok:false,j:null});}
+function toast2(t){try{if(typeof toast==='function')toast(t);}catch(e){}}
+function rowsOf(j){if(Array.isArray(j))return j;if(j&&Array.isArray(j.rows))return j.rows;return[];}
+function num(v){var n=Number(v);return isFinite(n)?n:null;}
+function norm(r,i){
+ if(!r||typeof r!=='object')return null;
+ return{rank:num(r.rank!=null?r.rank:r.position)||i+1,
+  name:String(r.display_name||r.nickname||r.name||r.username||'طالب'),
+  xp:num(r.xp!=null?r.xp:r.total_xp!=null?r.total_xp:r.weekly_xp)||0,
+  user_id:r.user_id||r.id||null,avatar_url:r.avatar_url||null,
+  level:r.level||null,me:!!(r.is_me||r.me),zone:r.zone||null};}
+function avatar(r,size){
+ if(r.avatar_url&&/^https:\\/\\//.test(r.avatar_url))
+  return '<img class="edlb2-av" src="'+esc(r.avatar_url)+'" alt="" onerror="this.style.display=\\'none\\'">';
+ return '<span class="edlb2-av">'+esc(String(r.name||'ط').trim().charAt(0)||'ط')+'</span>';}
+var MEDAL={1:'🏆',2:'🥈',3:'🥉'};
+var state={tab:'global',global:null,weekly:null,league:null,loading:false,renderedFor:null};
+function podium(rows){
+ var top=rows.slice(0,3);if(!top.length)return'';
+ var order=top.length===3?[top[1],top[0],top[2]]:top;
+ /* RTL grid: first cell is right. Reference: 2nd right, 1st centre, 3rd left. */
+ return '<div class="edlb2-podium">'+order.map(function(r){
+  return '<div class="edlb2-pod p'+r.rank+'" data-lb2-user="'+esc(r.user_id||'')+'" data-lb2-name="'+esc(r.name)+'" role="button" tabindex="0" aria-label="'+esc(r.name)+'">'+
+   '<span class="edlb2-medal">'+(MEDAL[r.rank]||'🏅')+'</span>'+avatar(r)+
+   '<span class="edlb2-name" dir="auto">'+esc(r.name)+(r.me?' (أنت)':'')+'</span>'+
+   '<span class="edlb2-xp">المركز '+r.rank+' · ⚡ '+r.xp+' XP</span>'+
+   (r.level?'<span class="edlb2-lvl">المستوى '+esc(r.level)+'</span>':'')+'</div>';}).join('')+'</div>';}
+function rowHtml(r){
+ return '<button type="button" class="edlb2-row'+(r.me?' me':'')+'" data-lb2-user="'+esc(r.user_id||'')+'" data-lb2-name="'+esc(r.name)+'">'+
+  '<span class="edlb2-rank">'+(MEDAL[r.rank]||r.rank)+'</span>'+avatar(r)+
+  '<span class="edlb2-name" dir="auto">'+esc(r.name)+(r.me?' (أنت)':'')+
+  (r.level?'<br><span class="edlb2-lvl">المستوى '+esc(r.level)+'</span>':'')+'</span>'+
+  '<span class="edlb2-xp">⚡ '+r.xp+' XP</span></button>';}
+function render(){
+ var page=document.querySelector('[data-edlb]');if(!page)return;
+ var data=state.tab==='global'?state.global:state.weekly;
+ var rows=data?rowsOf(data).map(norm).filter(Boolean).sort(function(a,b){return a.rank-b.rank;}):[];
+ var leagueRows=state.league?rowsOf(state.league).map(norm).filter(Boolean).sort(function(a,b){return a.rank-b.rank;}):[];
+ var listRows=(state.tab==='weekly'&&leagueRows.length)?leagueRows:rows;
+ var me=listRows.filter(function(r){return r.me;})[0]||
+   (data&&data.me?norm(data.me,0):null);
+ var html='<h1>المتصدرون 🏆</h1><p class="edlb-sub">تنافس مع الطلاب في نقاط الخبرة XP واصعد بين الدوريات.</p>'+
+  '<div class="edlb2-tabs" role="tablist">'+
+  '<button type="button" class="edlb2-tab" role="tab" data-lb2-tab="global" aria-selected="'+(state.tab==='global')+'">🌐 الترتيب العام</button>'+
+  '<button type="button" class="edlb2-tab" role="tab" data-lb2-tab="weekly" aria-selected="'+(state.tab==='weekly')+'">🗓️ الدوري الأسبوعي</button></div>';
+ if(state.loading&&!data)html+='<div class="edlb-empty">جارٍ تحميل الترتيب…</div>';
+ else if(!listRows.length)
+  html+='<div class="edlb-empty">🏆<br><b>لا يوجد متصدرون بعد</b><br>أكمل درساً أو اختباراً لتكسب XP وتظهر هنا.</div>';
+ else{
+  html+=podium(listRows);
+  if(state.tab==='weekly'){
+   var ws=(data&&data.week_start)||(state.league&&state.league.week_start)||'';
+   var we=(data&&data.week_end)||(state.league&&state.league.week_end)||'';
+   html+='<div class="edlb-legend"><span class="edlb-zone-up">▲ منطقة الصعود: 1–10</span>'+
+    '<span class="edlb-zone-mid">➖ المنطقة الآمنة: 11–25</span>'+
+    '<span class="edlb-zone-down">▼ منطقة الهبوط: آخر 5</span></div>'+
+    '<p style="opacity:.8;margin:4px 0">نقاط هذا الأسبوع فقط'+
+    (ws?' · من '+esc(String(ws).slice(0,10)):'')+(we?' إلى '+esc(String(we).slice(0,10)):'')+
+    ' (بتوقيت السعودية)</p>';
+  }
+  html+='<div id="edLb2List">'+listRows.map(rowHtml).join('')+'</div>';
+ }
+ if(me)html+='<div class="edlb-mebar"><b>مركزك: '+me.rank+'</b> · ⚡ '+me.xp+' XP</div>';
+ page.innerHTML=html;
+ page.querySelectorAll('[data-lb2-tab]').forEach(function(b){
+  b.onclick=function(){state.tab=b.getAttribute('data-lb2-tab');render();};});
+ page.querySelectorAll('[data-lb2-user]').forEach(function(el){
+  el.onclick=function(){openStudent(el.getAttribute('data-lb2-user'),el.getAttribute('data-lb2-name'));};
+  el.onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();el.onclick();}};});
+}
+async function load(){
+ if(state.loading)return;state.loading=true;render();
+ try{
+  var g=await rpc('ed_leaderboard_global',{p_limit:50});
+  if(g.ok)state.global=g.j;
+  var w=await rpc('ed_leaderboard_weekly',{p_limit:50});
+  if(w.ok)state.weekly=w.j;
+  var l=await rpc('ed_my_league',{});
+  if(l.ok)state.league=l.j;
+ }catch(e){}
+ state.loading=false;render();
+}
+async function resolveUser(userId,name){
+ if(userId)return userId;
+ /* pre-migration rows have no user_id: resolve via existing friends search */
+ var r=await rpc('ed_social_search',{p_query:name});
+ var rows=rowsOf(r.j);
+ var exact=rows.filter(function(u){return (u.display_name||u.name)===name;})[0]||rows[0];
+ return exact?(exact.user_id||exact.id):null;
+}
+function relHtml(p){
+ if(p.relation==='self')return '<span style="opacity:.8;font-weight:700">هذا حسابك</span>';
+ if(p.relation==='friend')return '<span style="color:#047857;font-weight:800">🤝 صديق</span>';
+ if(p.relation==='request_sent')
+  return '<button type="button" class="edlb2-add" disabled>⏳ طلب الصداقة قيد الانتظار</button>';
+ if(p.relation==='request_received')
+  return '<span style="color:#b45309;font-weight:800">📩 أرسل لك طلب صداقة</span>'+
+   '<div style="display:flex;gap:8px;justify-content:center;margin-top:10px">'+
+   '<button type="button" class="edlb2-add" data-lb2-accept>قبول</button>'+
+   '<button type="button" class="edlb2-ghost" data-lb2-reject>رفض</button></div>';
+ if(p.relation==='blocked_by_me')return '<span style="color:#b91c1c;font-weight:700">⛔ محظور</span>';
+ if(p.requests_closed)return '<span style="opacity:.8">هذا الطالب أغلق استقبال طلبات الصداقة</span>';
+ return '<button type="button" class="edlb2-add" data-lb2-add>➕ إضافة صديق</button>';
+}
+async function openStudent(userId,name){
+ var uid=await resolveUser(userId,name);
+ if(!uid){toast2('سجّل الدخول لفتح ملف الطالب');return;}
+ var r=await rpc('ed_social_profile',{p_user:uid});
+ if(!r.ok||!r.j){toast2('تعذّر فتح ملف الطالب الآن');return;}
+ var p=r.j,s=p.stats||null;
+ var pct=s&&s.lessons_done!=null?Math.min(100,Math.round(s.lessons_done/167*100)):null;
+ var wrap=document.createElement('div');wrap.className='edlb2-prof';
+ var stats='';
+ if(s){
+  var cells=[['🎓 المستوى',s.level||p.level||'A1'],['⚡ نقاط XP',s.xp!=null?s.xp:(p.xp||0)],
+   ['📈 نسبة التقدم',pct!=null?pct+'%':'—'],['🔥 سلسلة الأيام',s.streak_days||0],
+   ['🤝 الأصدقاء',s.friends_count!=null?s.friends_count:(p.friends_count||0)],
+   ['🏅 مستويات مجتازة',s.levels_passed||0]];
+  stats='<div class="edlb2-stats">'+cells.map(function(c){
+   return '<div class="edlb2-stat"><b>'+esc(c[1])+'</b><span>'+c[0]+'</span></div>';}).join('')+'</div>';
+ }else if(!p.restricted)stats='<div class="edlb2-card">🔒 الإحصائيات مخفية من صاحب الملف.</div>';
+ var awards=(p.awards&&p.awards.length)?
+  '<div class="edlb2-card" style="text-align:start"><b>🏆 الإنجازات والشارات</b>'+
+  p.awards.map(function(a){return '<div>🏅 '+esc(a.title_ar||a.kind||'بطولة')+'</div>';}).join('')+'</div>':'';
+ var certs=(p.certificates&&p.certificates.length)?
+  '<div class="edlb2-card" style="text-align:start"><b>📜 الشهادات</b>'+
+  p.certificates.map(function(c){return '<div>🎓 شهادة مستوى '+esc(c.level)+'</div>';}).join('')+'</div>':'';
+ wrap.innerHTML='<div style="max-width:680px;margin:0 auto">'+
+  '<button type="button" class="edlb2-ghost" data-lb2-back style="margin-bottom:10px">← رجوع</button>'+
+  '<div class="edlb2-card">'+avatar({name:p.display_name,avatar_url:p.avatar_url})+
+  '<h2 dir="auto" style="margin:8px 0 0;overflow-wrap:anywhere">'+esc(p.display_name||name||'طالب')+'</h2>'+
+  (p.username?'<div dir="ltr" style="opacity:.7">@'+esc(p.username)+'</div>':'')+
+  (p.bio?'<p style="margin:6px 0">'+esc(p.bio)+'</p>':'')+
+  (p.restricted?'<p>🔒 هذا الملف خاص، يراه الأصدقاء فقط.</p>':'')+
+  '<div style="margin-top:12px">'+relHtml(p)+'</div></div>'+
+  stats+awards+certs+'</div>';
+ document.body.appendChild(wrap);
+ wrap.querySelector('[data-lb2-back]').onclick=function(){wrap.remove();};
+ var add=wrap.querySelector('[data-lb2-add]');
+ if(add)add.onclick=async function(){
+  add.disabled=true;add.textContent='جارٍ الإرسال…';
+  var rr=await rpc('ed_friend_request_send',{p_user:uid});
+  if(rr.ok){toast2('✅ أُرسل طلب الصداقة');wrap.remove();openStudent(uid,name);}
+  else{add.disabled=false;add.textContent='➕ إضافة صديق';toast2('تعذّر إرسال الطلب، ربما أرسلته من قبل');}};
+ function respond(accept){
+  return async function(){
+   var list=await rpc('ed_friend_requests_list',{});
+   var inc=(list.j&&(list.j.incoming||list.j.requests))||rowsOf(list.j);
+   var req=inc.filter(function(x){return (x.requester_id||x.user_id||x.from_id)===uid;})[0];
+   if(!req){toast2('لم يعد الطلب موجوداً');wrap.remove();return;}
+   var rr=await rpc('ed_friend_request_respond',
+    {p_request:req.request_id||req.id,p_accept:accept});
+   toast2(rr.ok?(accept?'🤝 صرتما صديقين':'تم رفض الطلب'):'تعذّر إتمام الطلب');
+   wrap.remove();if(rr.ok)openStudent(uid,name);}; }
+ var acc=wrap.querySelector('[data-lb2-accept]');if(acc)acc.onclick=respond(true);
+ var rej=wrap.querySelector('[data-lb2-reject]');if(rej)rej.onclick=respond(false);
+}
+/* translate guard: remove outside learning. Learning = lesson/exercise/
+   piece/sentence surfaces + error notebook (Mohammed kept it there). */
+function nonLearning(w){
+ if(w.closest('[data-edlb],#edSocOv'))return true;
+ if(w.closest('#edCurrOv'))return false;
+ var page=document.getElementById('page');
+ if(!page||!page.contains(w))return false;
+ var head=(page.textContent||'').slice(0,300);
+ if(/دفتر أخطائي/.test(head))return false;
+ if(page.querySelector('#edHomeIcons,.edlb2-tabs,#edTrainingIcons'))return true;
+ if(/الملف الشخصي|المتصدرون|مجتمع|الأصدقاء|الإعدادات|الدعم الفني|الاشتراك/.test(head))return true;
+ return false;
+}
+function guardTranslate(){
+ document.querySelectorAll('.ed-tr-wrap').forEach(function(w){
+  if(nonLearning(w))w.remove();
+ });
+ /* profile lesson-count cell -> progress % (Mohammed: no lesson counts) */
+ document.querySelectorAll('#edSocOv .card').forEach(function(c){
+  if(c.dataset.lb2Pct)return;
+  if(/دروس مكتملة/.test(c.textContent)){
+   var b=c.querySelector('div');var n=b?Number(b.textContent):NaN;
+   if(isFinite(n)){c.dataset.lb2Pct='1';
+    if(b)b.textContent=Math.min(100,Math.round(n/167*100))+'%';
+    c.innerHTML=c.innerHTML.replace('📚 دروس مكتملة','📈 نسبة التقدم');}
+  }});
+}
+var timer=0;
+function schedule(){
+ if(timer)return;timer=setTimeout(function(){timer=0;
+  try{
+   guardTranslate();
+   var page=document.querySelector('[data-edlb]');
+   if(page&&!page.querySelector('.edlb2-tabs')){render();load();}
+   var s=document.getElementById('edLbSearch');if(s)s.remove();
+  }catch(e){}
+ },80);
+}
+try{new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true});}catch(e){}
+schedule();
+window.__edLb2={render:render,load:load,openStudent:openStudent,state:state};
+})();
+<\/script>`;
+  const atLb = html.lastIndexOf('</body>');
+  if (atLb < 0) throw new Error('LEADERBOARD-REDESIGN: </body> not found');
+  html = html.slice(0, atLb) + lbLayer + '\n' + html.slice(atLb);
+  const swLb = fs.readFileSync('www/sw.js','utf8');
+  fs.writeFileSync('www/sw.js', swLb.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v39'),'utf8');
+  console.log('LEADERBOARD-REDESIGN: podium/tabs/profile/add-friend, search removed, translate scoped, home bar fixed.');
+}
+
 fs.writeFileSync(file, html, 'utf8');
