@@ -17779,7 +17779,7 @@ window.__edLb2={render:render,load:load,openStudent:openStudent,state:state};
 
 /* LB FIXES + err badge stable (Mohammed) */
 {
-  const lbFix = "<style id=\"english-diploma-lb-fixes\">\n.edlb2-pod{height:auto!important;justify-content:flex-start!important;overflow:visible}\n.edlb2-pod.p1{min-height:272px}.edlb2-pod.p2{min-height:232px}.edlb2-pod.p3{min-height:202px}\n.edlb2-name{overflow-wrap:normal!important;word-break:normal!important;hyphens:none;font-size:.95rem}\n.edlb2-pod.p1 .edlb2-name{font-size:1rem}\n.edlb2-xp{white-space:normal;line-height:1.4}\n</style>\n<script id=\"english-diploma-lb-profile-fix\">\n(function(){\nif(window.__edLbFix)return;window.__edLbFix=true;\nfunction esc(s){return String(s==null?'':s).replace(/[&<>\"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c];});}\nfunction sess(){try{var j=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}\nasync function rpc(name,body){\n var cfg=window.SUPABASE_CONFIG||{},s=sess();if(!cfg.url||!s)return{ok:false};\n try{var r=await fetch(String(cfg.url).replace(/\\/$/,'')+'/rest/v1/rpc/'+name,{method:'POST',\n  headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.access_token,'apikey':cfg.key},\n  body:JSON.stringify(body||{})});\n  var j=await r.json().catch(function(){return null;});\n  return{ok:r.ok,j:j,status:r.status};}catch(e){return{ok:false};}\n}\nfunction rowsOf(j){return Array.isArray(j)?j:(j&&Array.isArray(j.rows)?j.rows:[]);}\nasync function resolve(userId,name){\n if(userId)return userId;\n var tries=[['ed_social_search',{p_q:name}],['ed_social_search',{p_query:name}],\n  ['ed_social_search',{p_search:name}],['ed_friend_code_lookup',{p_code:name}]];\n for(var i=0;i<tries.length;i++){\n  var r=await rpc(tries[i][0],tries[i][1]);if(!r.ok)continue;\n  var rows=rowsOf(r.j);if(r.j&&r.j.user_id)rows=[r.j];\n  var exact=rows.filter(function(u){return (u.display_name||u.name)===name;})[0]||rows[0];\n  if(exact&&(exact.user_id||exact.id))return exact.user_id||exact.id;\n }\n return null;\n}\nfunction toast(t){try{if(typeof window.toast==='function')window.toast(t);}catch(e){}}\nasync function openStudent(userId,name){\n if(!sess()){toast('\u0633\u062c\u0651\u0644 \u0627\u0644\u062f\u062e\u0648\u0644 \u0644\u0641\u062a\u062d \u0645\u0644\u0641 \u0627\u0644\u0637\u0627\u0644\u0628');return;}\n var uid=await resolve(userId,name);\n if(!uid){toast('\u062a\u0639\u0630\u0651\u0631 \u0641\u062a\u062d \u0645\u0644\u0641 \u0647\u0630\u0627 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0622\u0646\u060c \u062c\u0631\u0651\u0628 \u0628\u0639\u062f \u0642\u0644\u064a\u0644');return;}\n var r=await rpc('ed_social_card',{p_user:uid});\n if(!r.ok||!r.j||r.j.ok===false)r=await rpc('ed_social_profile',{p_user:uid});\n if(!r.ok||!r.j){toast('\u062a\u0639\u0630\u0651\u0631 \u0641\u062a\u062d \u0645\u0644\u0641 \u0647\u0630\u0627 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0622\u0646\u060c \u062c\u0631\u0651\u0628 \u0628\u0639\u062f \u0642\u0644\u064a\u0644');return;}\n var p=Array.isArray(r.j)?r.j[0]:r.j;\n if(p&&p.data&&typeof p.data==='object')p=p.data;\n if(p&&p.profile&&typeof p.profile==='object')p=Object.assign({},p.profile,p);\n if(p&&p.card&&typeof p.card==='object')p=Object.assign({},p.card,p);\n if(!p){toast('\u062a\u0639\u0630\u0651\u0631 \u0641\u062a\u062d \u0645\u0644\u0641 \u0647\u0630\u0627 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0622\u0646');return;}\n var st=p.stats||p;\n var pct=st.progress_pct!=null?st.progress_pct:(st.lessons_done!=null&&isFinite(st.lessons_done)?Math.min(100,Math.round(st.lessons_done/167*100)):null);\n var rel=p.relation||'';\n var btn=rel==='self'?'<p>\u0647\u0630\u0627 \u062d\u0633\u0627\u0628\u0643</p>':rel==='friend'?'<p>\ud83e\udd1d \u0635\u062f\u064a\u0642</p>'\n  :rel==='request_sent'?'<button disabled>\u23f3 \u0637\u0644\u0628 \u0627\u0644\u0635\u062f\u0627\u0642\u0629 \u0642\u064a\u062f \u0627\u0644\u0627\u0646\u062a\u0638\u0627\u0631</button>'\n  :'<button id=\"edLbFixAdd\" class=\"btn\" style=\"padding:12px 22px;border-radius:14px\">\u2795 \u0625\u0636\u0627\u0641\u0629 \u0635\u062f\u064a\u0642</button>';\n var o=document.createElement('div');o.className='edlb2-prof';o.id='edLbFixProf';\n o.innerHTML='<button id=\"edLbFixClose\" style=\"float:inline-end\" aria-label=\"\u0625\u063a\u0644\u0627\u0642\">\u2715</button>'\n  +'<div class=\"edlb2-card\"><h2 dir=\"auto\">'+esc(p.display_name||p.name||name)+'</h2>'\n  +'<p>\ud83c\udf93 \u0627\u0644\u0645\u0633\u062a\u0648\u0649 '+esc(st.level||p.level||'A1')+' \u00b7 \u26a1 '+(st.xp!=null?st.xp:(p.xp||0))+' XP'\n  +(pct!=null?' \u00b7 \ud83d\udcc8 \u0646\u0633\u0628\u0629 \u0627\u0644\u062a\u0642\u062f\u0645 '+pct+'%':'')+'</p>'+btn+'</div>';\n document.body.appendChild(o);\n o.querySelector('#edLbFixClose').onclick=function(){o.remove();};\n var add=o.querySelector('#edLbFixAdd');\n if(add)add.onclick=async function(){\n  add.disabled=true;\n  var rr=await rpc('ed_friend_request_send',{p_user_id:uid});\n  if(!rr.ok)rr=await rpc('ed_friend_request_send',{p_user:uid});\n  if(!rr.ok)rr=await rpc('ed_friend_request',{p_target:uid});\n  if(rr.ok){add.textContent='\u23f3 \u0637\u0644\u0628 \u0627\u0644\u0635\u062f\u0627\u0642\u0629 \u0642\u064a\u062f \u0627\u0644\u0627\u0646\u062a\u0638\u0627\u0631';toast('\u062a\u0645 \u0625\u0631\u0633\u0627\u0644 \u0637\u0644\u0628 \u0627\u0644\u0635\u062f\u0627\u0642\u0629');}\n  else{add.disabled=false;toast('\u062a\u0639\u0630\u0651\u0631 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u0622\u0646');}\n };\n}\ndocument.addEventListener('click',function(e){\n var el=e.target.closest&&e.target.closest('[data-lb2-user]');\n if(!el)return;\n e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();\n openStudent(el.dataset.lb2User||'',el.dataset.lb2Name||'');\n},true);\nwindow.__edLbFixOpen=openStudent;\n})();\n</script>\n<script id=\"english-diploma-errbadge-stable\">\n(function(){\nif(window.__edErrBadgeStable)return;window.__edErrBadgeStable=true;\nvar KEY='ed-errbadge-last',opened=false;\nfunction cached(){try{return localStorage.getItem(KEY)||'';}catch(e){return '';}}\nfunction setCache(v){try{v?localStorage.setItem(KEY,v):localStorage.removeItem(KEY);}catch(e){}}\nfunction badges(){return document.querySelectorAll('#edHomeIcons .edhi-count');}\nfunction pin(){\n badges().forEach(function(b){\n  var t=(b.textContent||'').trim();\n  if(t&&t!=='0'){if(cached()!==t)setCache(t);}\n  else if(!opened&&cached()){b.textContent=cached();}\n });\n}\ndocument.addEventListener('click',function(e){\n var tile=e.target.closest&&e.target.closest('#edHomeIcons .edhi-tile');\n if(tile&&/\u062f\u0641\u062a\u0631 \u0623\u062e\u0637\u0627\u0626\u064a/.test(tile.textContent)){opened=true;setCache('');\n  setTimeout(function(){opened=false;},3000);}\n},true);\ntry{new MutationObserver(function(){pin();}).observe(document.body,{childList:true,subtree:true,characterData:true});}catch(e){}\npin();\nwindow.__edErrBadgeStablePin=pin;\n})();\n</script>\n";
+  const lbFix = "<style id=\"english-diploma-lb-fixes\">\n.edlb2-pod{height:auto!important;justify-content:flex-start!important;overflow:visible}\n.edlb2-pod.p1{min-height:272px}.edlb2-pod.p2{min-height:232px}.edlb2-pod.p3{min-height:202px}\n.edlb2-name{overflow-wrap:normal!important;word-break:normal!important;hyphens:none;font-size:.95rem}\n.edlb2-pod.p1 .edlb2-name{font-size:1rem}\n.edlb2-xp{white-space:normal;line-height:1.4}\n</style>\n<script id=\"english-diploma-lb-profile-fix\">\n(function(){\nif(window.__edLbFix)return;window.__edLbFix=true;\nfunction esc(s){return String(s==null?'':s).replace(/[&<>\"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c];});}\nfunction sess(){try{var j=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}\nasync function rpc(name,body){\n var v=window.__edVoiceShare;if(v&&v.rpc)return v.rpc(name,body);\n var cfg=window.SUPABASE_CONFIG||{},s=sess();if(!cfg.url||!s)return{ok:false};\n try{var r=await fetch(String(cfg.url).replace(/\\/$/,'')+'/rest/v1/rpc/'+name,{method:'POST',\n  headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.access_token,'apikey':cfg.key},\n  body:JSON.stringify(body||{})});\n  var j=await r.json().catch(function(){return null;});\n  return{ok:r.ok,j:j,status:r.status};}catch(e){return{ok:false};}\n}\nfunction rowsOf(j){return Array.isArray(j)?j:(j&&Array.isArray(j.rows)?j.rows:[]);}\nasync function resolve(userId,name){\n if(userId)return userId;\n var tries=[['ed_social_search',{p_q:name}],['ed_social_search',{p_query:name}],\n  ['ed_social_search',{p_search:name}],['ed_friend_code_lookup',{p_code:name}]];\n for(var i=0;i<tries.length;i++){\n  var r=await rpc(tries[i][0],tries[i][1]);if(!r.ok)continue;\n  var rows=rowsOf(r.j);if(r.j&&r.j.user_id)rows=[r.j];\n  var exact=rows.filter(function(u){return (u.display_name||u.name)===name;})[0]||rows[0];\n  if(exact&&(exact.user_id||exact.id))return exact.user_id||exact.id;\n }\n return null;\n}\nfunction toast(t){try{if(typeof window.toast==='function')window.toast(t);}catch(e){}}\nasync function openStudent(userId,name){\n if(!sess()){toast('\u0633\u062c\u0651\u0644 \u0627\u0644\u062f\u062e\u0648\u0644 \u0644\u0641\u062a\u062d \u0645\u0644\u0641 \u0627\u0644\u0637\u0627\u0644\u0628');return;}\n var uid=await resolve(userId,name);\n if(!uid){toast('\u062a\u0639\u0630\u0651\u0631 \u0641\u062a\u062d \u0645\u0644\u0641 \u0647\u0630\u0627 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0622\u0646\u060c \u062c\u0631\u0651\u0628 \u0628\u0639\u062f \u0642\u0644\u064a\u0644');return;}\n var r=await rpc('ed_social_profile',{p_user:uid});\n if(!r.ok||!r.j||r.j.ok===false)r=await rpc('ed_social_card',{p_user:uid});\n if(!r.ok||!r.j){toast('\u062a\u0639\u0630\u0651\u0631 \u0641\u062a\u062d \u0645\u0644\u0641 \u0647\u0630\u0627 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0622\u0646\u060c \u062c\u0631\u0651\u0628 \u0628\u0639\u062f \u0642\u0644\u064a\u0644');return;}\n var p=Array.isArray(r.j)?r.j[0]:r.j;\n if(p&&p.data&&typeof p.data==='object')p=p.data;\n if(p&&p.profile&&typeof p.profile==='object')p=Object.assign({},p.profile,p);\n if(p&&p.card&&typeof p.card==='object')p=Object.assign({},p.card,p);\n if(!p){toast('\u062a\u0639\u0630\u0651\u0631 \u0641\u062a\u062d \u0645\u0644\u0641 \u0647\u0630\u0627 \u0627\u0644\u0637\u0627\u0644\u0628 \u0627\u0644\u0622\u0646');return;}\n var st=p.stats||p;\n var pct=st.progress_pct!=null?st.progress_pct:(st.lessons_done!=null&&isFinite(st.lessons_done)?Math.min(100,Math.round(st.lessons_done/167*100)):null);\n var rel=p.relation||'';\n var btn=rel==='self'?'<p>\u0647\u0630\u0627 \u062d\u0633\u0627\u0628\u0643</p>':rel==='friend'?'<p>\ud83e\udd1d \u0635\u062f\u064a\u0642</p>'\n  :rel==='request_sent'?'<button disabled>\u23f3 \u0637\u0644\u0628 \u0627\u0644\u0635\u062f\u0627\u0642\u0629 \u0642\u064a\u062f \u0627\u0644\u0627\u0646\u062a\u0638\u0627\u0631</button>'\n  :'<button id=\"edLbFixAdd\" class=\"btn\" style=\"padding:12px 22px;border-radius:14px\">\u2795 \u0625\u0636\u0627\u0641\u0629 \u0635\u062f\u064a\u0642</button>';\n var o=document.createElement('div');o.className='edlb2-prof';o.id='edLbFixProf';\n o.innerHTML='<button id=\"edLbFixClose\" style=\"float:inline-end\" aria-label=\"\u0625\u063a\u0644\u0627\u0642\">\u2715</button>'\n  +'<div class=\"edlb2-card\"><h2 dir=\"auto\">'+esc(p.display_name||p.name||name)+'</h2>'\n  +'<p>\ud83c\udf93 \u0627\u0644\u0645\u0633\u062a\u0648\u0649 '+esc(st.level||p.level||'A1')+' \u00b7 \u26a1 '+(st.xp!=null?st.xp:(p.xp||0))+' XP'\n  +(pct!=null?' \u00b7 \ud83d\udcc8 \u0646\u0633\u0628\u0629 \u0627\u0644\u062a\u0642\u062f\u0645 '+pct+'%':'')+'</p>'+btn+'</div>';\n document.body.appendChild(o);\n o.querySelector('#edLbFixClose').onclick=function(){o.remove();};\n var add=o.querySelector('#edLbFixAdd');\n if(add)add.onclick=async function(){\n  add.disabled=true;\n  var rr=await rpc('ed_friend_request_send',{p_user_id:uid});\n  if(!rr.ok)rr=await rpc('ed_friend_request_send',{p_user:uid});\n  if(!rr.ok)rr=await rpc('ed_friend_request',{p_target:uid});\n  if(rr.ok){add.textContent='\u23f3 \u0637\u0644\u0628 \u0627\u0644\u0635\u062f\u0627\u0642\u0629 \u0642\u064a\u062f \u0627\u0644\u0627\u0646\u062a\u0638\u0627\u0631';toast('\u062a\u0645 \u0625\u0631\u0633\u0627\u0644 \u0637\u0644\u0628 \u0627\u0644\u0635\u062f\u0627\u0642\u0629');}\n  else{add.disabled=false;toast('\u062a\u0639\u0630\u0651\u0631 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0637\u0644\u0628 \u0627\u0644\u0622\u0646');}\n };\n}\ndocument.addEventListener('click',function(e){\n var el=e.target.closest&&e.target.closest('[data-lb2-user]');\n if(!el)return;\n e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();\n openStudent(el.dataset.lb2User||'',el.dataset.lb2Name||'');\n},true);\nwindow.__edLbFixOpen=openStudent;\n})();\n</script>\n<script id=\"english-diploma-errbadge-stable\">\n(function(){\nif(window.__edErrBadgeStable)return;window.__edErrBadgeStable=true;\nvar KEY='ed-errbadge-last',opened=false;\nfunction cached(){try{return localStorage.getItem(KEY)||'';}catch(e){return '';}}\nfunction setCache(v){try{v?localStorage.setItem(KEY,v):localStorage.removeItem(KEY);}catch(e){}}\nfunction badges(){return document.querySelectorAll('#edHomeIcons .edhi-count');}\nfunction pin(){\n badges().forEach(function(b){\n  var t=(b.textContent||'').trim();\n  if(t&&t!=='0'){if(cached()!==t)setCache(t);}\n  else if(!opened&&cached()){b.textContent=cached();}\n });\n}\ndocument.addEventListener('click',function(e){\n var tile=e.target.closest&&e.target.closest('#edHomeIcons .edhi-tile');\n if(tile&&/\u062f\u0641\u062a\u0631 \u0623\u062e\u0637\u0627\u0626\u064a/.test(tile.textContent)){opened=true;setCache('');\n  setTimeout(function(){opened=false;},3000);}\n},true);\ntry{new MutationObserver(function(){pin();}).observe(document.body,{childList:true,subtree:true,characterData:true});}catch(e){}\npin();\nwindow.__edErrBadgeStablePin=pin;\n})();\n</script>\n";
   const atF = html.lastIndexOf('</body>');
   html = html.slice(0, atF) + lbFix + '\n' + html.slice(atF);
   console.log('LB-FIXES: podium/names/profile/badge.');
@@ -18963,6 +18963,113 @@ window.__edExplainFlow = {
   const sw = fs.readFileSync('www/sw.js','utf8');
   fs.writeFileSync('www/sw.js', sw.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v44'),'utf8');
   console.log('LB-TRAINING-EXPLAIN-SOCIAL: leaderboard/training/social/explain.');
+}
+
+
+/* PROFILE OPEN ROOT FIX (2026-12-29 night): opening a student profile
+   still failed generally after the ed_social_profile migration ran
+   Success live. Diagnosis: the canonical function exists live
+   (anon probe: 42501 permission denied, not 404) and works as the
+   authenticated role in local Postgres, but the client tried the
+   divergent live ed_social_card(p_user) FIRST and the leaderboard
+   path used a direct fetch with no session refresh, so a broken
+   card body or an expired access token failed the whole open.
+   This final layer wraps __edVoiceShare.rpc last and, for
+   ed_social_profile only, calls the RPCs directly (with one
+   refresh-token retry on 401): canonical ed_social_profile first,
+   then ed_social_card(p_user), then the two-arg helper; first
+   usable shape wins and is always normalised. */
+{
+  const layer = String.raw`<script id="english-diploma-profile-open-root">
+(function(){
+'use strict';
+if(window.__edProfileRoot)return;window.__edProfileRoot=true;
+function cfg(){return window.SUPABASE_CONFIG||{};}
+function sess(){try{var s=JSON.parse(localStorage.getItem('dipl-en-sess'));return s&&s.access_token?s:null;}catch(e){return null;}}
+function myId(){var s=sess();if(!s)return null;
+ try{var p=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+  while(p.length%4)p+='=';return JSON.parse(atob(p)).sub||null;}catch(e){return null;}}
+async function call(fn,body,retried){
+ var c=cfg(),s=sess();
+ if(!c.url||!c.key||!s)return{ok:false,status:0,j:null};
+ try{
+  var r=await fetch(String(c.url).replace(/\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',
+   headers:{'Content-Type':'application/json','apikey':c.key,
+    'Authorization':'Bearer '+s.access_token},
+   body:JSON.stringify(body||{})});
+  if(r.status===401&&!retried&&s.refresh_token){
+   var rr=await fetch(String(c.url).replace(/\/$/,'')+'/auth/v1/token?grant_type=refresh_token',
+    {method:'POST',headers:{'Content-Type':'application/json','apikey':c.key},
+     body:JSON.stringify({refresh_token:s.refresh_token})});
+   if(rr.ok){var jj=await rr.json().catch(function(){return null;});
+    if(jj&&jj.access_token){
+     try{localStorage.setItem('dipl-en-sess',JSON.stringify(
+      {access_token:jj.access_token,refresh_token:jj.refresh_token||s.refresh_token}));}catch(e){}
+     return call(fn,body,true);}}
+  }
+  var j=await r.json().catch(function(){return null;});
+  return{ok:r.ok,status:r.status,j:j};
+ }catch(e){return{ok:false,status:0,j:null};}
+}
+function usable(j){
+ if(!j)return false;
+ var c=Array.isArray(j)?j[0]:j;
+ if(!c||typeof c!=='object'||c.ok===false)return false;
+ if(c.data&&typeof c.data==='object')c=c.data;
+ if(c.profile&&typeof c.profile==='object')c=c.profile;
+ if(c.card&&typeof c.card==='object')c=c.card;
+ return !!(c.display_name||c.name||c.username||c.user_id||c.id||c.relation||c.stats);
+}
+function norm(j,target){
+ var ui=window.__edSocialAlignUI;
+ if(ui&&ui.normProfile)return ui.normProfile(j,target);
+ var c=Array.isArray(j)?(j[0]||{}):(j||{});
+ if(c.card&&typeof c.card==='object')c=Object.assign({},c.card,c);
+ return{user_id:c.user_id||c.id||target||null,
+  display_name:c.display_name||c.name||c.full_name||'طالب',
+  username:c.username||null,avatar_url:c.avatar_url||c.avatar||null,
+  relation:c.relation||(target?'none':'self'),bio:c.bio||null,
+  joined_at:c.joined_at||c.created_at||null,restricted:!!c.restricted,
+  stats:c.stats||null,certificates:c.certificates||[],awards:c.awards||[],
+  settings:c.settings||null};
+}
+async function openProfileRpc(body){
+ var target=(body&&body.p_user)||myId();
+ var tries=[['ed_social_profile',{p_user:target}],
+            ['ed_social_card',{p_user:target}],
+            ['ed_social_card',{p_me:myId(),p_uid:target}]];
+ var last=null;
+ for(var i=0;i<tries.length;i++){
+  var r=await call(tries[i][0],tries[i][1]);
+  if(r&&r.ok&&usable(r.j))return{ok:true,status:200,j:norm(r.j,target)};
+  if(r)last=r;
+ }
+ return last||{ok:false,status:0,j:null};
+}
+function install(){
+ var vs=window.__edVoiceShare;
+ if(!vs||typeof vs.rpc!=='function')return false;
+ if(vs.__profileRootWrapped)return true;
+ var orig=vs.rpc;
+ vs.rpc=function(fn,body){
+  if(fn==='ed_social_profile')return openProfileRpc(body||{});
+  return orig(fn,body);
+ };
+ vs.__profileRootWrapped=true;
+ return true;
+}
+if(!install()){
+ var n=0,iv=setInterval(function(){if(install()||++n>80)clearInterval(iv);},250);
+}
+window.__edProfileRootUI={install:install,openProfileRpc:openProfileRpc,usable:usable};
+})();
+</script>`;
+  const at = html.lastIndexOf('</body>');
+  if (at < 0) throw new Error('PROFILE-OPEN-ROOT: </body> not found');
+  html = html.slice(0, at) + layer + '\n' + html.slice(at);
+  const sw = fs.readFileSync('www/sw.js','utf8');
+  fs.writeFileSync('www/sw.js', sw.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v45'),'utf8');
+  console.log('PROFILE-OPEN-ROOT: canonical profile first, direct fetch + refresh.');
 }
 
 fs.writeFileSync(file, html, 'utf8');
