@@ -50,6 +50,22 @@ Supabase: seerwlfzfbiunhghynch · مفتاح publishable: sb_publishable_5rLCTyd
    - بلا تلميح: Test Invitee 1224 (A1/40) ولميس (A1/50) تُفتح من التجميع؛ uuid مجهول يعيد ok:false.
    - لا أخطاء JS، والدروس تفتح طبيعيًا (دخان: فتح مستوى A2 ثم درس «الماضي البسيط»).
    - نفس الاختبارات نجحت على `www/index.html` الناتج من `patch-html.mjs` (بناء APK): 10,683,712 بايت ويحتوي الطبقة.
+## تطبيق الـmigration على القاعدة الحية (29 ديسمبر 2026، بعد تفعيل موصل Supabase)
+- طُبّقت على المشروع الحي `seerwlfzfbiunhghynch` (Postgres 17.12) عبر MCP Supabase `apply_migration` باسم `fix_ed_social_profile_live` ثم `fix_ed_social_profile_avatar_enrichment` — كلتاهما رجعت `{"success":true}`.
+- ما تغيّر على الحي:
+  - حُذف الـoverload الصفري `ed_social_profile()` القديم (كان يسبب «function is not unique» مع الوسيط الافتراضي)، وبقيت دالة واحدة `ed_social_profile(p_user uuid default null)`.
+  - الدالة الجديدة table-agnostic وتقرأ أيضاً الصورة من `auth.users.raw_user_meta_data` (روابط https فقط) إن لم تكن في صف الملف.
+  - الصلاحيات: `authenticated` و`service_role` فقط (anon → 401 42501).
+- **التحقق الحي عبر PostgREST بجلسة مصادقة حقيقية** (الحساب التجريبي uid 735a9185…):
+  - `ed_social_profile({p_user: Hezam})` → 200 `ok:true` · display_name «Mohammed Hezam» · level A2 · xp 241 · lessons_done 28 · progress_pct 17 · relation `request_sent` · awards (كأس الأسبوع الفضي، صعود للدوري البرونزي) · avatar_url من Google ✓ (كان قبل التطبيق 400 22P02).
+  - `ed_social_profile({p_user: لميس})` → 200 ok:true · A1 · 50 XP · relation none · avatar Google ✓.
+  - `ed_social_profile({})` و`{p_user:null}` → 200 ok:true · relation self · C2 · lessons 167 · 100% · settings (friend_requests_from/profile_visibility/recordings_visibility/hide_stats) ✓.
+  - `ed_social_profile({p_user: uuid مجهول})` → 200 `{ok:false, error:"not_found"}` ✓.
+  - anon → 401 42501 permission denied ✓.
+  - `ed_social_update_profile` بالقيم الحالية → 200 ok:true (لم تتأثر بحذف الـoverload الصفري) ✓، و`ed_search_users` → 200 قائمة سليمة ✓.
+- **الاختبار الحي للواجهة بعد التطبيق** (Playwright 412×915، `test_profile_ui.py` + فحص الشبكة): فتح ملف Hezam من المتصدرون أرسل `POST /rpc/ed_social_profile` → 200 وعرض البطاقة «Mohammed Hezam · A2 · 241 XP · نسبة التقدم 17% · طلب الصداقة قيد الانتظار» (لقطة: `profile_fix_artifacts/shot_live_after_migration.png`)، وكذلك من البحث والاقتراحات، و«ملفي»/«الخصوصية»، بلا أخطاء JS. لا استدعاء ناجحاً آخر للـfallback القديم (الاستدعاء الوحيد لـed_social_profile هو 200).
+- طلب الصداقة التجريبي المرسل لـHezam بقي قائمًا (relation request_sent) ولم يُعد إنشاء أي حساب.
+
 ## الحالة
-- مكتمل: الطبقة الحيوية + migration جذرية مختبرة محليًا + اختبار حي بالنقر على كل مسارات الفتح + بناء APK تجريبي.
-- متبقٍ على المالك: تشغيل migration في SQL Editor بمشروع Supabase (اختياري لكنه الأفضل: يجعل الدالة نفسها سليمة لكل التطبيقات).
+- مكتمل: إصلاح قاعدة البيانات مطبَّق على الحي ومُتحقق منه بجلسة حقيقية + طبقة العميل في `docs/app/index.html` و`patch-html.mjs` + اختبار حي بالنقر على كل مسارات الفتح + حزمة الملفات.
+- متبقٍ: رفع `docs/app/index.html` (و`sw.js` v46) إلى GitHub Pages — توكن GitHub الحالي للقراءة فقط (403)، فالملفات جاهزة في `/workspace/profile_fix_artifacts/english-diploma-profile-fix-20261229.zip` والمستودع المحلي (فرع `fix-profile-live-fallback-20261229`).

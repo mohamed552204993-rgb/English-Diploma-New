@@ -40,11 +40,11 @@ create or replace function public.ed_sp_rows(p_table text)
 returns setof jsonb
 language plpgsql stable security definer set search_path = pg_catalog, public as $$
 begin
-  if p_table not in ('ed_profiles', 'profiles',
-                     'ed_xp_totals', 'xp_totals',
-                     'ed_friendships', 'friendships',
-                     'ed_friend_requests', 'friend_requests',
-                     'ed_user_blocks', 'user_blocks', 'blocks',
+  if p_table not in ('ed_profiles', 'profiles', 'user_profiles', 'students',
+                     'ed_xp_totals', 'xp_totals', 'ed_xp', 'xp', 'user_xp',
+                     'ed_friendships', 'friendships', 'friends', 'user_friends',
+                     'ed_friend_requests', 'friend_requests', 'user_friend_requests',
+                     'ed_user_blocks', 'user_blocks', 'blocks', 'blocked_users',
                      'progress', 'ed_progress', 'user_progress') then
     return;
   end if;
@@ -91,7 +91,7 @@ returns boolean
 language plpgsql stable security definer set search_path = pg_catalog, public as $$
 declare t text; found boolean;
 begin
-  foreach t in array array['ed_friendships', 'friendships'] loop
+  foreach t in array array['ed_friendships', 'friendships', 'friends', 'user_friends'] loop
     select exists(
       select 1 from public.ed_sp_rows(t) r
        where (r ->> 'user_low' = p_a::text and r ->> 'user_high' = p_b::text)
@@ -111,7 +111,7 @@ returns int
 language plpgsql stable security definer set search_path = pg_catalog, public as $$
 declare t text; n int; best int := 0;
 begin
-  foreach t in array array['ed_friendships', 'friendships'] loop
+  foreach t in array array['ed_friendships', 'friendships', 'friends', 'user_friends'] loop
     select count(*) into n from public.ed_sp_rows(t) r
      where r ->> 'user_low' = p_user::text or r ->> 'user_high' = p_user::text
         or r ->> 'user_id' = p_user::text or r ->> 'friend_id' = p_user::text
@@ -133,6 +133,23 @@ begin
                and pg_get_function_identity_arguments(pr.oid) = 'p_user uuid'
                and pr.prorettype <> 'jsonb'::regtype) then
     execute 'drop function public.ed_social_profile(uuid)';
+  end if;
+end $$;
+
+-- 2b) The live database also carries a separate zero-argument
+--    overload ed_social_profile(). Keeping it next to a function with
+--    a defaulted argument would make ed_social_profile() ambiguous
+--    ("function is not unique"), which would break the zero-arg call
+--    used by ed_social_update_profile and the app. Drop the zero-arg
+--    overload so the single defaulted function serves both forms.
+do $$
+begin
+  if exists (select 1 from pg_proc pr
+              join pg_namespace ns on ns.oid = pr.pronamespace
+             where ns.nspname = 'public'
+               and pr.proname = 'ed_social_profile'
+               and pg_get_function_identity_arguments(pr.oid) = '') then
+    execute 'drop function public.ed_social_profile()';
   end if;
 end $$;
 
@@ -205,7 +222,7 @@ begin
     exception when others then
       is_friend := false;
     end;
-    foreach t in array array['ed_user_blocks', 'user_blocks', 'blocks'] loop
+    foreach t in array array['ed_user_blocks', 'user_blocks', 'blocks', 'blocked_users'] loop
       if not blocked then
         begin
           select exists(
@@ -224,7 +241,7 @@ begin
     elsif is_friend then
       rel := 'friend';
     else
-      foreach t in array array['ed_friend_requests', 'friend_requests'] loop
+      foreach t in array array['ed_friend_requests', 'friend_requests', 'user_friend_requests'] loop
         if rel = 'none' then
           begin
             if exists(
@@ -265,20 +282,31 @@ begin
 
   dname := nullif(btrim(coalesce(prof ->> 'display_name', prof ->> 'full_name',
                                  prof ->> 'name', prof ->> 'student_name', '')), '');
-  if dname is null and to_regclass('auth.users') is not null then
+  meta := null;
+  if (dname is null or coalesce(prof ->> 'avatar_url', prof ->> 'avatar', prof ->> 'photo_url', '') = '')
+     and to_regclass('auth.users') is not null then
     begin
       execute 'select to_jsonb(u) -> ''raw_user_meta_data'' from auth.users u'
               || ' where to_jsonb(u) ->> ''id'' = $1 limit 1'
         into meta using target::text;
-      dname := nullif(btrim(coalesce(meta ->> 'full_name', meta ->> 'name',
-                                     meta ->> 'display_name', '')), '');
     exception when others then
-      dname := null;
+      meta := null;
     end;
+  end if;
+  if dname is null and meta is not null then
+    dname := nullif(btrim(coalesce(meta ->> 'full_name', meta ->> 'name',
+                                   meta ->> 'display_name', '')), '');
+  end if;
+  -- Avatar: profile row first, then the Google/email sign-up metadata
+  -- (auth.users.raw_user_meta_data), only https:// links, max 500 chars.
+  if coalesce(prof ->> 'avatar_url', prof ->> 'avatar', prof ->> 'photo_url', '') = '' and meta is not null then
+    prof := prof || jsonb_build_object('avatar_url',
+      left(case when (meta ->> 'avatar_url') like 'https://%' then meta ->> 'avatar_url'
+                when (meta ->> 'picture') like 'https://%' then meta ->> 'picture' end, 500));
   end if;
   dname := coalesce(left(dname, 40), 'متعلّم ' || upper(substr(md5(target::text), 1, 4)));
 
-  foreach t in array array['ed_xp_totals', 'xp_totals'] loop
+  foreach t in array array['ed_xp_totals', 'xp_totals', 'ed_xp', 'xp', 'user_xp'] loop
     begin
       select coalesce(max(case when (r ->> 'total_xp') ~ '^-?[0-9]+$'
                                then (r ->> 'total_xp')::int end), 0)
