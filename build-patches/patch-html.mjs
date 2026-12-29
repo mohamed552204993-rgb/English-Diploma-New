@@ -943,30 +943,35 @@ for (const [rel, content] of Object.entries(pluginFiles)) {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, content, 'utf8');
 }
-// Notification sound = the correct-answer tone (sfx(true): sine
-// 660/880/1320 Hz), rendered louder/clearer than v2: 44.1kHz, each
-// note 0.17s with a soft harmonic, the 3-note chime repeated twice,
-// peak-normalised to 0.95. Written to res/raw for the channel (v3).
+// Notification sound = the correct-answer tone exactly as the app
+// plays it (Mohammed 2026-12-29: «صوت الإشعارات يكون مثل صوت
+// الإجابة الصحيحة»): sfx(true) -> tone([660,880,1320], .11, 'sine',
+// .18): three sine notes back to back, 0.11s each, exponential
+// attack to peak in 0.02s then exponential decay to silence at
+// 95% of the note. Rendered sample-for-sample at 44.1kHz; only the
+// overall level is raised (peak 0.9) so it is audible as a
+// notification. Written to res/raw for both channels.
 const edToneDir = path.join(pluginDir, 'android/src/main/res/raw');
 fs.mkdirSync(edToneDir, { recursive: true });
 {
-  const sr = 44100, notes = [660, 880, 1320, 660, 880, 1320];
-  const noteDur = 0.17, gap = 0.05, repeatGap = 0.14;
-  const total = notes.length * noteDur + (notes.length - 2) * gap + repeatGap + 0.05;
+  const sr = 44100, notes = [660, 880, 1320], noteDur = 0.11;
+  const total = notes.length * noteDur;
   const n = Math.ceil(total * sr), raw = new Float64Array(n), pcm = new Int16Array(n);
-  let t0 = 0;
   notes.forEach((f, i) => {
-    const start = Math.floor(t0 * sr), len = Math.floor(noteDur * sr);
+    const start = Math.floor(i * noteDur * sr), len = Math.floor(noteDur * sr);
     for (let j = 0; j < len && start + j < n; j++) {
       const t = j / sr;
-      const env = Math.min(1, t / 0.008) * Math.exp(-2.2 * t / noteDur);
-      const v = Math.sin(2 * Math.PI * f * t) + 0.28 * Math.sin(4 * Math.PI * f * t);
-      raw[start + j] = env * v / 1.28;
+      // WebAudio exponentialRamp: .0001 -> peak over .02s, then
+      // peak -> .0001 ending at noteDur*.95 (tone() in the app).
+      const peak = 1, floor = 0.0001 / 0.18;
+      const env = t < 0.02
+        ? floor * Math.pow(peak / floor, t / 0.02)
+        : peak * Math.pow(floor / peak, (t - 0.02) / (noteDur * 0.95 - 0.02));
+      raw[start + j] = env * Math.sin(2 * Math.PI * f * t);
     }
-    t0 += noteDur + (i === 2 ? repeatGap : gap);
   });
   let peak = 0; for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(raw[i]));
-  const gain = peak > 0 ? 0.95 / peak : 1; // peak-normalise: clear, not clipping
+  const gain = peak > 0 ? 0.9 / peak : 1; // audible level, no clipping
   for (let i = 0; i < n; i++) pcm[i] = Math.max(-32767, Math.min(32767, Math.round(raw[i] * gain * 32767)));
   const wav = Buffer.alloc(44 + n * 2);
   wav.write('RIFF', 0); wav.writeUInt32LE(36 + n * 2, 4); wav.write('WAVE', 8);
@@ -975,6 +980,7 @@ fs.mkdirSync(edToneDir, { recursive: true });
   wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
   wav.write('data', 36); wav.writeUInt32LE(n * 2, 40);
   for (let i = 0; i < n; i++) wav.writeInt16LE(pcm[i], 44 + i * 2);
+  fs.writeFileSync(path.join(edToneDir, 'ed_correct.wav'), wav);
   fs.writeFileSync(path.join(edToneDir, 'ed_reminder.wav'), wav);
 }
 // Notification icons. Without a smallIcon Android falls back to the
@@ -1504,7 +1510,7 @@ const edLocalNotif = String.raw`<script id="english-diploma-local-notifications"
   var nativeReady = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform() && plugin);
   if (!nativeReady) return; // web: in-app reminder only, stated honestly in the UI
   var IDS = [7001, 7002, 7003, 7004, 7005, 7006, 7007];
-  var CHANNEL = 'ed-reminders-v3';
+  var CHANNEL = 'ed-reminders-v4';
   function settings() {
     try {
       var s = JSON.parse(localStorage.getItem('dipl-en-v1') || '{}');
@@ -1557,13 +1563,14 @@ const edLocalNotif = String.raw`<script id="english-diploma-local-notifications"
         if (plugin.deleteChannel) {
           await plugin.deleteChannel({ id: 'ed-reminders' }).catch(function () {});
           await plugin.deleteChannel({ id: 'ed-reminders-v2' }).catch(function () {});
+          await plugin.deleteChannel({ id: 'ed-reminders-v3' }).catch(function () {});
         }
         if (plugin.createChannel) await plugin.createChannel({
           id: CHANNEL,
           name: r.lang === 'en' ? 'Study reminder' : 'تذكير المذاكرة',
           description: r.lang === 'en' ? 'Daily study reminder' : 'تذكير المذاكرة اليومي',
           importance: 5, visibility: 1, vibration: true,
-          sound: 'ed_reminder.wav'
+          sound: 'ed_correct.wav'
         });
       } catch (e) {}
       var hm = r.time.split(':'), hour = +hm[0], minute = +hm[1];
@@ -1576,7 +1583,7 @@ const edLocalNotif = String.raw`<script id="english-diploma-local-notifications"
         if (at <= now) continue;
         if (i === 0 && goalMet()) continue; // today's goal already reached
         list.push({ id: IDS[i], title: title, body: body, channelId: CHANNEL,
-                    sound: 'ed_reminder.wav',
+                    sound: 'ed_correct.wav',
                     smallIcon: 'ic_stat_ed', largeIcon: 'ed_notif_large',
                     iconColor: '#1D4ED8',
                     schedule: { at: at, allowWhileIdle: true },
@@ -14891,7 +14898,7 @@ function openRoute(route){
 /* ---------- native scheduling ---------- */
 var OLD_IDS=[7001,7002,7003,7004,7005,7006,7007];
 var SMART_IDS=[];for(var _i=0;_i<14;_i++)SMART_IDS.push(7101+_i);
-var CHANNEL='ed-smart-v1';
+var CHANNEL='ed-smart-v2';
 function plugin(){
  try{var cap=window.Capacitor;if(!cap)return null;
   if(cap.Plugins&&cap.Plugins.LocalNotifications)return cap.Plugins.LocalNotifications;
@@ -14931,13 +14938,18 @@ async function sync(askPermission){
    }
   }catch(e){}
   try{
+   // Correct-answer tone (ed_correct.wav), same as sfx(true) in-app.
+   // New channel id: a channel's sound cannot change after creation,
+   // and ed-smart-v1 was created with the system default sound.
+   if(p.deleteChannel)await p.deleteChannel({id:'ed-smart-v1'}).catch(function(){});
    if(p.createChannel)await p.createChannel({id:CHANNEL,
     name:eff.lang==='en'?'Smart notifications':'الإشعارات الذكية',
     description:eff.lang==='en'?'Personalised study notifications':'إشعارات مذاكرة مخصصة',
-    importance:4,visibility:1,vibration:true});
+    importance:4,visibility:1,vibration:true,sound:'ed_correct.wav'});
   }catch(e){}
   var list=items.map(function(it){return {id:it.id,title:it.title,body:it.body,
-   channelId:CHANNEL,smallIcon:'ic_stat_ed',largeIcon:'ed_notif_large',
+   channelId:CHANNEL,sound:'ed_correct.wav',
+   smallIcon:'ic_stat_ed',largeIcon:'ed_notif_large',
    iconColor:'#1D4ED8',schedule:{at:new Date(it.at),allowWhileIdle:true},
    extra:{route:it.route,type:it.type}};});
   if(list.length)await p.schedule({notifications:list});
@@ -18949,7 +18961,7 @@ window.__edExplainFlow = {
   if (at < 0) throw new Error('LB-TRAINING-EXPLAIN-SOCIAL: </body> not found');
   html = html.slice(0, at) + layer + '\n' + html.slice(at);
   const sw = fs.readFileSync('www/sw.js','utf8');
-  fs.writeFileSync('www/sw.js', sw.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v43'),'utf8');
+  fs.writeFileSync('www/sw.js', sw.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v44'),'utf8');
   console.log('LB-TRAINING-EXPLAIN-SOCIAL: leaderboard/training/social/explain.');
 }
 
