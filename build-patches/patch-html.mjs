@@ -2090,7 +2090,7 @@ if (edRedesignPattern.test(html)) html = html.replace(edRedesignPattern, edRedes
 else html = html.replace('</body>', edRedesignUi + '\n</body>');
 
 
-/* Skills curriculum Phases 1-7: data-driven lessons for the six training sections.
+/* Skills curriculum Phases 1-10: data-driven lessons for the six training sections (30/section/level; dictionary search-only).
    Add future batches by extending CURR_DATA inside this module only. */
 const edCurrUi = `<script id="english-diploma-curriculum">
 /* English Diploma — expandable skills curriculum (Phase 1).
@@ -3395,6 +3395,29 @@ window.__edCurriculum={open:openSection,mock:openMock,errBook:openErrBook,mockBu
 const edCurrPattern = /<script id="english-diploma-curriculum">[\s\S]*?<\/script>/;
 if (edCurrPattern.test(html)) html = html.replace(edCurrPattern, edCurrUi);
 else html = html.replace('</body>', edCurrUi + '\n</body>');
+/* Skills phases 8-10 (Mohammed 2026-12-29): 270 new lessons
+   (9 per section/level, 22-30) from build-patches/skills30-data.json.gz.b64,
+   appended to CURR_DATA at build time so every later layer and the
+   runtime see 30 lessons per section/level. Dictionary stays search-only. */
+{
+  const zlib = await import('node:zlib');
+  const candidates = [
+    decodeURIComponent(new URL('./skills30-data.json.gz.b64', import.meta.url).pathname),
+    'build-patches/skills30-data.json.gz.b64',
+    'skills30-data.json.gz.b64'
+  ];
+  let raw = null;
+  for (const c of candidates) { try { raw = fs.readFileSync(c, 'utf8'); break; } catch (e) {} }
+  if (!raw) throw new Error('SKILLS30: data file not found');
+  const lessons = JSON.parse(zlib.gunzipSync(Buffer.from(raw.replace(/\s+/g, ''), 'base64')).toString('utf8'));
+  if (!Array.isArray(lessons) || lessons.length !== 270) throw new Error('SKILLS30: expected 270 lessons');
+  const mark = ']}];\nvar SECS=';
+  const at = html.indexOf(mark);
+  if (at < 0) throw new Error('SKILLS30: CURR_DATA end not found');
+  const json = JSON.stringify(lessons).slice(1, -1).replace(/<\/script/gi, '<\\/script');
+  html = html.slice(0, at) + ']},' + json + '];\nvar SECS=' + html.slice(at + mark.length);
+  console.log('SKILLS30: phases 8-10 appended, 30 lessons per section/level (900 training lessons).');
+}
 
 
 /* ===== Word selection / central audio / translation fix (2026-12-25) ===== */
@@ -17063,5 +17086,28 @@ window.__edLessonTime={
   const swS2 = fs.readFileSync('www/sw.js','utf8');
   fs.writeFileSync('www/sw.js', swS2.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v35'),'utf8');
   console.log('SLOW-NOW: natural slow enabled now, monthly cap stretched fallback.');
+}
+
+/* PODIUM-HEIGHT (Mohammed 2026-12-29): real victory podium — 1st raised
+   highest and most prominent, 2nd middle, 3rd lowest. Overrides the
+   UI318 equal-height podium cards. Applies to global + weekly (same
+   podiumHtml). Nothing else touched. */
+{
+  const layer = '<style id="english-diploma-podium-height">' +
+    '.edlb-podium{display:flex;align-items:flex-end;gap:8px;justify-content:center}' +
+    '.edlb-pod{flex:1 1 0;min-width:0;box-sizing:border-box}' +
+    '.edlb-pod.p1{min-height:196px;padding-top:30px;background:rgba(245,158,11,.30);border:2px solid #f59e0b;box-shadow:0 10px 24px rgba(245,158,11,.35);z-index:1}' +
+    '.edlb-pod.p2{min-height:156px;padding-top:20px;background:rgba(148,163,184,.22);border:1.5px solid #94a3b8}' +
+    '.edlb-pod.p3{min-height:128px;padding-top:14px;background:rgba(217,119,6,.16);border:1.5px solid #d97706}' +
+    '.edlb-pod.p1 .cup{font-size:2.6rem}' +
+    '.edlb-pod.p1 b{font-size:1.08rem}' +
+    '@media (max-width:380px){.edlb-pod.p1{min-height:178px}.edlb-pod.p2{min-height:142px}.edlb-pod.p3{min-height:118px}}' +
+    '</style>';
+  const at = html.lastIndexOf('</body>');
+  if (at < 0) throw new Error('PODIUM-HEIGHT: </body> not found');
+  html = html.slice(0, at) + layer + '\n' + html.slice(at);
+  const swP = fs.readFileSync('www/sw.js','utf8');
+  fs.writeFileSync('www/sw.js', swP.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v36'),'utf8');
+  console.log('PODIUM-HEIGHT: 1st highest, 2nd middle, 3rd lowest (global + weekly).');
 }
 fs.writeFileSync(file, html, 'utf8');
