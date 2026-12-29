@@ -30151,6 +30151,7 @@ if(window.__edLbFix)return;window.__edLbFix=true;
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function sess(){try{var j=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}
 async function rpc(name,body){
+ var v=window.__edVoiceShare;if(v&&v.rpc)return v.rpc(name,body);
  var cfg=window.SUPABASE_CONFIG||{},s=sess();if(!cfg.url||!s)return{ok:false};
  try{var r=await fetch(String(cfg.url).replace(/\/$/,'')+'/rest/v1/rpc/'+name,{method:'POST',
   headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.access_token,'apikey':cfg.key},
@@ -30176,8 +30177,8 @@ async function openStudent(userId,name){
  if(!sess()){toast('سجّل الدخول لفتح ملف الطالب');return;}
  var uid=await resolve(userId,name);
  if(!uid){toast('تعذّر فتح ملف هذا الطالب الآن، جرّب بعد قليل');return;}
- var r=await rpc('ed_social_card',{p_user:uid});
- if(!r.ok||!r.j||r.j.ok===false)r=await rpc('ed_social_profile',{p_user:uid});
+ var r=await rpc('ed_social_profile',{p_user:uid});
+ if(!r.ok||!r.j||r.j.ok===false)r=await rpc('ed_social_card',{p_user:uid});
  if(!r.ok||!r.j){toast('تعذّر فتح ملف هذا الطالب الآن، جرّب بعد قليل');return;}
  var p=Array.isArray(r.j)?r.j[0]:r.j;
  if(p&&p.data&&typeof p.data==='object')p=p.data;
@@ -31399,5 +31400,89 @@ window.__edExplainFlow = {
 };
 })();
 
+</script>
+<script id="english-diploma-profile-open-root">
+(function(){
+'use strict';
+if(window.__edProfileRoot)return;window.__edProfileRoot=true;
+function cfg(){return window.SUPABASE_CONFIG||{};}
+function sess(){try{var s=JSON.parse(localStorage.getItem('dipl-en-sess'));return s&&s.access_token?s:null;}catch(e){return null;}}
+function myId(){var s=sess();if(!s)return null;
+ try{var p=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+  while(p.length%4)p+='=';return JSON.parse(atob(p)).sub||null;}catch(e){return null;}}
+async function call(fn,body,retried){
+ var c=cfg(),s=sess();
+ if(!c.url||!c.key||!s)return{ok:false,status:0,j:null};
+ try{
+  var r=await fetch(String(c.url).replace(/\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',
+   headers:{'Content-Type':'application/json','apikey':c.key,
+    'Authorization':'Bearer '+s.access_token},
+   body:JSON.stringify(body||{})});
+  if(r.status===401&&!retried&&s.refresh_token){
+   var rr=await fetch(String(c.url).replace(/\/$/,'')+'/auth/v1/token?grant_type=refresh_token',
+    {method:'POST',headers:{'Content-Type':'application/json','apikey':c.key},
+     body:JSON.stringify({refresh_token:s.refresh_token})});
+   if(rr.ok){var jj=await rr.json().catch(function(){return null;});
+    if(jj&&jj.access_token){
+     try{localStorage.setItem('dipl-en-sess',JSON.stringify(
+      {access_token:jj.access_token,refresh_token:jj.refresh_token||s.refresh_token}));}catch(e){}
+     return call(fn,body,true);}}
+  }
+  var j=await r.json().catch(function(){return null;});
+  return{ok:r.ok,status:r.status,j:j};
+ }catch(e){return{ok:false,status:0,j:null};}
+}
+function usable(j){
+ if(!j)return false;
+ var c=Array.isArray(j)?j[0]:j;
+ if(!c||typeof c!=='object'||c.ok===false)return false;
+ if(c.data&&typeof c.data==='object')c=c.data;
+ if(c.profile&&typeof c.profile==='object')c=c.profile;
+ if(c.card&&typeof c.card==='object')c=c.card;
+ return !!(c.display_name||c.name||c.username||c.user_id||c.id||c.relation||c.stats);
+}
+function norm(j,target){
+ var ui=window.__edSocialAlignUI;
+ if(ui&&ui.normProfile)return ui.normProfile(j,target);
+ var c=Array.isArray(j)?(j[0]||{}):(j||{});
+ if(c.card&&typeof c.card==='object')c=Object.assign({},c.card,c);
+ return{user_id:c.user_id||c.id||target||null,
+  display_name:c.display_name||c.name||c.full_name||'طالب',
+  username:c.username||null,avatar_url:c.avatar_url||c.avatar||null,
+  relation:c.relation||(target?'none':'self'),bio:c.bio||null,
+  joined_at:c.joined_at||c.created_at||null,restricted:!!c.restricted,
+  stats:c.stats||null,certificates:c.certificates||[],awards:c.awards||[],
+  settings:c.settings||null};
+}
+async function openProfileRpc(body){
+ var target=(body&&body.p_user)||myId();
+ var tries=[['ed_social_profile',{p_user:target}],
+            ['ed_social_card',{p_user:target}],
+            ['ed_social_card',{p_me:myId(),p_uid:target}]];
+ var last=null;
+ for(var i=0;i<tries.length;i++){
+  var r=await call(tries[i][0],tries[i][1]);
+  if(r&&r.ok&&usable(r.j))return{ok:true,status:200,j:norm(r.j,target)};
+  if(r)last=r;
+ }
+ return last||{ok:false,status:0,j:null};
+}
+function install(){
+ var vs=window.__edVoiceShare;
+ if(!vs||typeof vs.rpc!=='function')return false;
+ if(vs.__profileRootWrapped)return true;
+ var orig=vs.rpc;
+ vs.rpc=function(fn,body){
+  if(fn==='ed_social_profile')return openProfileRpc(body||{});
+  return orig(fn,body);
+ };
+ vs.__profileRootWrapped=true;
+ return true;
+}
+if(!install()){
+ var n=0,iv=setInterval(function(){if(install()||++n>80)clearInterval(iv);},250);
+}
+window.__edProfileRootUI={install:install,openProfileRpc:openProfileRpc,usable:usable};
+})();
 </script>
 </body></html>
