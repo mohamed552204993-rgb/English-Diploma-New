@@ -5798,7 +5798,7 @@ function edTtsUrl(text,lang,rate,voice){
   const cfgUrl=(window.SUPABASE_CONFIG&&window.SUPABASE_CONFIG.url)||'https://seerwlfzfbiunhghynch.supabase.co';
   return cfgUrl.replace(/\/$/,'')+'/functions/v1/tts?lang='+encodeURIComponent(lang)+
     '&rate='+(rate||.85)+'&voice='+(['female','male','child-female','child-male','youth-female','youth-male','elder-female','elder-male'].indexOf(voice)>=0?voice:'female')+
-    ((rate&&rate<=0.55&&Date.now()>=Date.UTC(2027,0,1))?'&pace=slow':'')+'&v=8&text='+encodeURIComponent(String(text).slice(0,200));
+    ((rate&&rate<=0.55)?'&pace=slow':'')+'&v=8&text='+encodeURIComponent(String(text).slice(0,200));
 }
 // Natural voice only. Always attempt the fetch, even when the browser
 // reports offline: audio fetched before may be served from the HTTP cache.
@@ -5956,7 +5956,7 @@ window.__edWarmAudio=edWarmAudio;
 function edPlayOnlineChunk(text,lang,rate,token,voice){
   return new Promise(resolve=>{
     const url=edTtsUrl(text,lang,rate,voice);
-    let playbackRate=(rate&&rate<=0.55&&Date.now()>=Date.UTC(2027,0,1))?1:Math.min(1.5,Math.max(.5,(rate||.85)/0.9));
+    let playbackRate=(rate&&rate<=0.55)?1:Math.min(1.5,Math.max(.5,(rate||.85)/0.9));
     let settled=false,started=false,triedCache=false,audio=null;
     let lastTime=-1,lastAdvance=Date.now(),startWaitSince=Date.now();
     /* Watchdog, not a segment timer: it never cuts audio that is
@@ -6039,7 +6039,7 @@ function edPlayOnlineChunk(text,lang,rate,token,voice){
       fetch(url,{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:ctl?ctl.signal:undefined})
         .then(res=>{
           if(timer)clearTimeout(timer);
-          if(!res.ok){window.__edTtsFailKind='server';throw new Error('tts '+res.status);}
+          if(!res.ok){if(res.status===429&&url.indexOf('pace=slow')>=0){playbackRate=0.55;return fetch(url.replace('&pace=slow',''),{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'}).then(function(r2){if(!r2.ok){window.__edTtsFailKind='server';throw new Error('tts '+r2.status);}return r2.blob();});}window.__edTtsFailKind='server';throw new Error('tts '+res.status);}
           const engine=String(res.headers.get('x-tts-engine')||'').toLowerCase();
           if(engine==='gemini'||engine==='natural')playbackRate=1;
           return res.blob();
@@ -20928,7 +20928,7 @@ function createPlayer(cfg){
    var a=new Audio();a.preload='auto';a.__edTts=true;
    window.__edAudioOwner='sync';window.__edSyncActive=P;
    if(window.__edPauseDomAudio)window.__edPauseDomAudio(null);
-   var __rate=(typeof S!=='undefined'&&S.slow&&Date.now()<Date.UTC(2027,0,1))?0.55:1;
+   var __rate=1;
    var __applyRate=function(){try{a.defaultPlaybackRate=__rate;}catch(e){}try{a.playbackRate=__rate;}catch(e){}try{a.preservesPitch=true;}catch(e){}};
    __applyRate();a.addEventListener('loadedmetadata',__applyRate);a.addEventListener('canplay',__applyRate);a.addEventListener('playing',__applyRate);
    a.src=url;__applyRate();
