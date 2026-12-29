@@ -32279,4 +32279,122 @@ hookGlobals();setTimeout(hookGlobals,1200);setTimeout(hookGlobals,3500);
 window.__edProfileV2={open:open,html:html,close:closeOv,wire:wire};
 })();
 </script>
+<style id="english-diploma-icon-system-css">
+/* ===== Unified icon system =================================================
+   One grid (24px), one stroke (1.9, round caps and joins), one colour
+   (currentColor, so every icon follows the theme), and only three sizes:
+   24px in the top bar, bottom bar and tiles, 20px inside page content, and
+   1.05em when an icon sits inline with text. */
+svg.ic{stroke-width:1.9!important}
+#page svg.ic{width:20px!important;height:20px!important;stroke-width:1.9!important}
+#dsTop .ibtn svg,#dsTop .ibtn svg.ic{width:24px!important;height:24px!important;stroke-width:1.9!important}
+#dsNav button.nb svg,#dsNav button.nb svg.ic{width:24px!important;height:24px!important;stroke-width:1.9!important}
+#edHomeIcons .edhi-ico svg,#edTrainingIcons .edhi-ico svg{width:24px!important;height:24px!important;stroke-width:1.9!important}
+.eic{vertical-align:-.18em}
+.eic .ic,#page .eic .ic{width:1.05em!important;height:1.05em!important;stroke-width:1.9!important}
+/* top bar: the tab title stays on one line and keeps room for the buttons */
+#dsTop{gap:4px!important}
+#dsTop .ibtn{width:38px!important;min-width:38px!important;height:42px!important}
+#dsTop .ttl{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;font-size:.88rem!important;line-height:1.2!important}
+/* student profile (v2): tinted stat icons, medallions and soft empty states */
+.edpv-stat .ic{color:var(--tint)}
+.edpv-stat .ic svg{width:22px!important;height:22px!important}
+.edpv-award .m{color:#7c2d12}
+.edpv-cert .m{color:#fff}
+.edpv-meta>span{display:inline-flex;align-items:center;gap:5px}
+.edpv-actions .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.edpv-empty .e,.edfr-empty .e{display:inline-grid;place-items:center;width:58px;height:58px;border-radius:50%;background:color-mix(in srgb,var(--accent,#0F766E) 12%,var(--paper,#fff));color:var(--accent,#0F766E)}
+.edpv-empty .e svg,.edfr-empty .e svg{width:26px!important;height:26px!important}
+:root[data-theme="dark"] .edpv-empty .e,:root[data-theme="dark"] .edfr-empty .e{background:color-mix(in srgb,var(--accent,#2DD4BF) 20%,var(--paper,#131c30))}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .edpv-empty .e,:root:not([data-theme="light"]) .edfr-empty .e{background:color-mix(in srgb,var(--accent,#2DD4BF) 20%,var(--paper,#131c30))}}
+</style>
+<script id="english-diploma-icon-system">
+(function(){
+'use strict';
+/* 2026-12-30: the last UI emoji that the legacy replacer had no mapping for
+   (arrows, calendar, snowflake, phone, clipboard, broken heart, wave, face)
+   now render as the same 24px line icons as the rest of the app. Lesson and
+   exam content is never touched: the converter stops at lesson screens and
+   skill-test pages so educational text keeps its own marks. */
+if(window.__edIconSystem)return;window.__edIconSystem=true;
+var EXT={
+ snowflake:"<line x1='2' x2='22' y1='12' y2='12'/><line x1='12' x2='12' y1='2' y2='22'/><path d='m20 16-4-4 4-4'/><path d='m4 8 4 4-4 4'/><path d='m16 4-4 4-4-4'/><path d='m8 20 4-4 4 4'/>",
+ smartphone:"<rect width='14' height='20' x='5' y='2' rx='2' ry='2'/><path d='M12 18h.01'/>",
+ 'clipboard-list':"<rect width='8' height='4' x='8' y='2' rx='1' ry='1'/><path d='M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2'/><path d='M12 11h4'/><path d='M12 16h4'/><path d='M8 11h.01'/><path d='M8 16h.01'/>",
+ 'heart-crack':"<path d='M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z'/><path d='m12 13-1-1 2-2-3-3 2-2'/>",
+ 'arrow-left':"<path d='m12 19-7-7 7-7'/><path d='M19 12H5'/>",
+ 'arrow-up':"<path d='m5 12 7-7 7 7'/><path d='M12 19V5'/>",
+ 'arrow-down':"<path d='M12 5v14'/><path d='m19 12-7 7-7-7'/>",
+ frown:"<circle cx='12' cy='12' r='10'/><path d='M16 16s-1.5-2-4-2-4 2-4 2'/><line x1='9' x2='9.01' y1='9' y2='9'/><line x1='15' x2='15.01' y1='9' y2='9'/>",
+ smile:"<circle cx='12' cy='12' r='10'/><path d='M8 14s1.5 2 4 2 4-2 4-2'/><line x1='9' x2='9.01' y1='9' y2='9'/><line x1='15' x2='15.01' y1='9' y2='9'/>",
+ hand:"<path d='M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2'/><path d='M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2'/><path d='M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8'/><path d='M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15'/>",
+ 'lock-open':"<rect width='18' height='11' x='3' y='11' rx='2' ry='2'/><path d='M7 11V7a5 5 0 0 1 9.9-1'/>",
+ rocket:"<path d='M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z'/><path d='m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z'/><path d='M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0'/><path d='M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5'/>",
+ activity:"<path d='M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2'/>",
+ 'undo-2':"<path d='M9 14 4 9l5-5'/><path d='M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11'/>",
+ 'arrow-left-right':"<path d='M8 3 4 7l4 4'/><path d='M4 7h16'/><path d='m16 21 4-4-4-4'/><path d='M20 17H4'/>"
+};
+var MAP={'⬇':'download','📱':'smartphone','🧊':'snowflake','🗓':'calendar-days','▲':'arrow-up','▼':'arrow-down','←':'arrow-left','📋':'clipboard-list','💔':'heart-crack','👋':'hand','😕':'frown','🙂':'smile','🟢':'activity','🔓':'lock-open','🚀':'rocket','↩':'undo-2','↺':'rotate-ccw','⇄':'arrow-left-right','◀':'chevron-left','☆':'star','👉':'chevron-left'};
+var RE=new RegExp('('+Object.keys(MAP).join('|')+')\\uFE0F?','gu');
+var SKIP={TEXTAREA:1,INPUT:1,SCRIPT:1,STYLE:1,SELECT:1,OPTION:1,SVG:1,svg:1,CANVAS:1,CODE:1,PRE:1};
+var SKIPSEL='[data-noicon],#dsNav,.eic,[contenteditable="true"],.edxf-act,[data-edp-activity],.edp-act,.edxf-screen,#page[data-skill],.rd-text,.edp-rd,.lesson-body';
+function svg(n,cls){
+ var p=EXT[n];
+ if(p)return '<svg class="ic'+(cls?' '+cls:'')+'" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+p+'</svg>';
+ try{var d=window.__ds;return d&&d.ic?d.ic(n,cls):'';}catch(e){return '';}
+}
+/* let every other layer use the new names through window.__ds.ic too */
+function hook(){
+ try{var d=window.__ds;if(d&&typeof d.ic==='function'&&!d.ic.__edExt){
+  var orig=d.ic;var f=function(n,c){return EXT[n]?svg(n,c):orig(n,c);};
+  f.__edExt=1;d.ic=f;
+ }}catch(e){}
+}
+hook();setTimeout(hook,700);setTimeout(hook,2500);
+function conv(node){
+ var t=node.nodeValue;if(!t)return;
+ RE.lastIndex=0;if(!RE.test(t))return;RE.lastIndex=0;
+ var p=node.parentNode;if(!p||SKIP[p.nodeName])return;
+ if(p.closest&&p.closest(SKIPSEL))return;
+ var parts=t.split(RE),frag=document.createDocumentFragment(),any=false,prevIcon=false;
+ for(var i=0;i<parts.length;i++){
+  if(i%2===0){
+   var txt=parts[i];
+   if(prevIcon)txt=txt.replace(/^ +/,'');
+   if(txt)frag.appendChild(document.createTextNode(txt));
+   prevIcon=false;
+  }else{
+   var nm=MAP[parts[i]];var s=document.createElement('span');s.className='eic';s.setAttribute('data-eic','2');s.setAttribute('aria-hidden','true');s.innerHTML=svg(nm);
+   if(s.firstChild){frag.appendChild(s);any=true;prevIcon=true;}
+   else frag.appendChild(document.createTextNode(parts[i]));
+  }
+ }
+ if(any)p.replaceChild(frag,node);
+}
+function walk(root){
+ if(!root)return;
+ if(root.nodeType===3){conv(root);return;}
+ if(root.nodeType!==1)return;
+ if(root.closest&&root.closest(SKIPSEL))return;
+ var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null),list=[],n;
+ while((n=w.nextNode())){if(n.nodeValue&&n.nodeValue.length>0)list.push(n);}
+ for(var i=0;i<list.length;i++){try{conv(list[i]);}catch(e){}}
+}
+var tm=0,pending=[];
+function sched(root){if(root)pending.push(root);if(tm)return;tm=setTimeout(function(){
+ tm=0;var roots=pending.splice(0,pending.length);
+ for(var i=0;i<roots.length;i++){try{walk(roots[i]);}catch(e){}}
+},50);}
+function start(){
+ new MutationObserver(function(ms){
+  for(var i=0;i<ms.length;i++){var m=ms[i];
+   if(m.type==='characterData')sched(m.target);
+   else for(var j=0;j<m.addedNodes.length;j++)sched(m.addedNodes[j]);}
+ }).observe(document.body,{childList:true,subtree:true,characterData:true});
+ sched(document.body);
+}
+if(document.body)start();else document.addEventListener('DOMContentLoaded',start);
+window.__edIconSystemApi={map:MAP,icons:EXT,run:function(){sched(document.body);}};
+})();
+</script>
 </body></html>
