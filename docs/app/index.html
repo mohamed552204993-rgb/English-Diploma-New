@@ -29907,7 +29907,7 @@ function relHtml(p){
 async function openStudent(userId,name){
  var uid=await resolveUser(userId,name);
  if(!uid){toast2('سجّل الدخول لفتح ملف الطالب');return;}
- var r=await rpc('ed_social_profile',{p_user:uid});
+ var r=await rpc('ed_social_profile',{p_user:uid,p_name:name||null});
  if(!r.ok||!r.j){toast2('تعذّر فتح ملف الطالب الآن');return;}
  var p=r.j,s=p.stats||null;
  var pct=s&&s.lessons_done!=null?Math.min(100,Math.round(s.lessons_done/167*100)):null;
@@ -30177,7 +30177,7 @@ async function openStudent(userId,name){
  if(!sess()){toast('سجّل الدخول لفتح ملف الطالب');return;}
  var uid=await resolve(userId,name);
  if(!uid){toast('تعذّر فتح ملف هذا الطالب الآن، جرّب بعد قليل');return;}
- var r=await rpc('ed_social_profile',{p_user:uid});
+ var r=await rpc('ed_social_profile',{p_user:uid,p_name:name||null});
  if(!r.ok||!r.j||r.j.ok===false)r=await rpc('ed_social_card',{p_user:uid});
  if(!r.ok||!r.j){toast('تعذّر فتح ملف هذا الطالب الآن، جرّب بعد قليل');return;}
  var p=Array.isArray(r.j)?r.j[0]:r.j;
@@ -31485,4 +31485,283 @@ if(!install()){
 window.__edProfileRootUI={install:install,openProfileRpc:openProfileRpc,usable:usable};
 })();
 </script>
+<script id="english-diploma-profile-live-fallback">
+(function(){
+'use strict';
+/* 2026-12-29 night. Live diagnosis (authenticated session, project
+   seerwlfzfbiunhghynch): ed_social_profile({}) returns the caller's own
+   profile, but ed_social_profile({"p_user": <uuid>}) answers 400
+   22P02 invalid input syntax for type json (Token "profiles" is
+   invalid) for EVERY user, and {"p_user": null} answers P0001
+   not_found. ed_social_card(p_user) is 403 for authenticated. So every
+   profile open failed with the generic toast while friend requests
+   worked (different RPC).
+   This layer wraps __edVoiceShare.rpc LAST for ed_social_profile:
+     1. canonical ed_social_profile(p_user)  (works after the DB fix),
+     2. ed_social_card(p_user)                (works after the DB fix),
+     3. live composition: the list RPCs that DO work live
+        (ed_search_users, ed_friend_suggestions, ed_friends_list,
+        ed_friend_requests_list, ed_leaderboard_global, ed_my_league,
+        ed_friend_code_lookup) are cached by user_id on every call and
+        re-queried on demand; for the caller's own profile the zero-arg
+        ed_social_profile({}) and the own progress row are used.
+   Nothing else is intercepted; all other RPCs pass through untouched. */
+if(window.__edProfileLiveFallback)return;window.__edProfileLiveFallback=true;
+var CACHE={};
+function cfg(){return window.SUPABASE_CONFIG||{};}
+function sess(){try{var s=JSON.parse(localStorage.getItem('dipl-en-sess'));return s&&s.access_token?s:null;}catch(e){return null;}}
+function myId(){var s=sess();if(!s)return null;
+ try{var p=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+  while(p.length%4)p+='=';return JSON.parse(atob(p)).sub||null;}catch(e){return null;}}
+async function call(fn,body,retried){
+ var c=cfg(),s=sess();
+ if(!c.url||!c.key||!s)return{ok:false,status:0,j:null};
+ try{
+  var r=await fetch(String(c.url).replace(/\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',
+   headers:{'Content-Type':'application/json','apikey':c.key,
+    'Authorization':'Bearer '+s.access_token},
+   body:JSON.stringify(body||{})});
+  if(r.status===401&&!retried&&s.refresh_token){
+   var rr=await fetch(String(c.url).replace(/\/$/,'')+'/auth/v1/token?grant_type=refresh_token',
+    {method:'POST',headers:{'Content-Type':'application/json','apikey':c.key},
+     body:JSON.stringify({refresh_token:s.refresh_token})});
+   if(rr.ok){var jj=await rr.json().catch(function(){return null;});
+    if(jj&&jj.access_token){
+     try{localStorage.setItem('dipl-en-sess',JSON.stringify(
+      {access_token:jj.access_token,refresh_token:jj.refresh_token||s.refresh_token}));}catch(e){}
+     return call(fn,body,true);}}
+  }
+  var j=await r.json().catch(function(){return null;});
+  return{ok:r.ok,status:r.status,j:j};
+ }catch(e){return{ok:false,status:0,j:null};}
+}
+function mergeCard(u){
+ if(!u||typeof u!=='object')return;
+ var id=u.user_id||u.id;if(!id||typeof id!=='string')return;
+ var cur=CACHE[id]||{};
+ for(var k in u){
+  if(k==='user'||k==='profile'||k==='card'||k==='stats')continue;
+  var v=u[k];
+  if(v===undefined||v===null||v==='')continue;
+  if(k==='relation'&&v==='none'&&cur.relation&&cur.relation!=='none')continue;
+  if(k==='xp'&&cur.xp!=null&&v===0&&cur.xp>0)continue;
+  if(k==='level'&&cur.level&&v==='A1'&&cur.level!=='A1')continue;
+  cur[k]=v;
+ }
+ if(u.total_xp!=null&&(cur.xp==null))cur.xp=u.total_xp;
+ CACHE[id]=cur;
+}
+function harvest(fn,j){
+ if(!j||typeof j!=='object')return;
+ function each(a,skipTop){if(!Array.isArray(a))return;for(var i=0;i<a.length;i++){
+   var u=a[i];if(!u||typeof u!=='object')continue;
+   if(u.user&&typeof u.user==='object')mergeCard(u.user);
+   if(!skipTop)mergeCard(u);}}
+ if(fn==='ed_search_users'||fn==='ed_friend_suggestions'){each(Array.isArray(j)?j:(j.rows||j.users||[]));}
+ else if(fn==='ed_friends_list'){each(Array.isArray(j)?j:j.friends);}
+ else if(fn==='ed_friend_requests_list'){each(j.incoming,true);each(j.outgoing,true);}
+ else if(fn==='ed_leaderboard_global'||fn==='ed_leaderboard_weekly'||fn==='ed_my_league'){each(Array.isArray(j)?j:j.rows);}
+ else if(fn==='ed_friend_code_lookup'){mergeCard(j.user);}
+}
+function unwrap(j){
+ if(!j)return null;
+ var c=Array.isArray(j)?j[0]:j;
+ if(!c||typeof c!=='object')return null;
+ if(c.data&&typeof c.data==='object'&&!Array.isArray(c.data))c=Object.assign({},c.data,c);
+ if(c.profile&&typeof c.profile==='object')c=Object.assign({},c.profile,c);
+ if(c.card&&typeof c.card==='object')c=Object.assign({},c.card,c);
+ if(c.user&&typeof c.user==='object'&&!c.display_name&&!c.username)c=Object.assign({},c.user,c);
+ return c;
+}
+function usableCard(c){
+ if(!c||typeof c!=='object'||c.ok===false)return false;
+ return !!(c.display_name||c.name||c.username||c.user_id||c.id||c.relation||c.stats);
+}
+function num(v){return (typeof v==='number'&&isFinite(v))?v:(typeof v==='string'&&v!==''&&isFinite(Number(v))?Number(v):null);}
+function finalize(c,target,self){
+ c=c||{};
+ var restricted=!!c.restricted;
+ var hide=!!c.hide_stats&&!self;
+ var xp=num(c.xp);if(xp==null)xp=num(c.total_xp);
+ var lvl=c.level||c.cefr_level||null;
+ var st=(c.stats&&typeof c.stats==='object')?c.stats:null;
+ var stats=null;
+ if(restricted||hide){stats=null;}
+ else if(st){
+  stats={level:st.level||lvl||'A1',xp:(st.xp!=null?st.xp:(xp!=null?xp:0)),
+   lessons_done:(st.lessons_done!=null?st.lessons_done:'—'),
+   levels_passed:(st.levels_passed!=null?st.levels_passed:'—'),
+   streak_days:(st.streak_days!=null?st.streak_days:'—'),
+   friends_count:(st.friends_count!=null?st.friends_count:(c.friends_count!=null?c.friends_count:0)),
+   progress_pct:(st.progress_pct!=null?st.progress_pct:null)};
+ }else if(lvl||xp!=null||c.friends_count!=null||c.lessons_done!=null){
+  stats={level:lvl||'A1',xp:(xp!=null?xp:0),
+   lessons_done:(c.lessons_done!=null?c.lessons_done:'—'),
+   levels_passed:(c.levels_passed!=null?c.levels_passed:'—'),
+   streak_days:(c.streak_days!=null?c.streak_days:'—'),
+   friends_count:(c.friends_count!=null?c.friends_count:0),
+   progress_pct:(c.progress_pct!=null?c.progress_pct:null)};
+ }
+ var rel=c.relation||(self?'self':'none');
+ if(self)rel='self';
+ var settings=c.settings&&typeof c.settings==='object'?c.settings:null;
+ if(!settings&&self)settings={
+  friend_requests_from:c.friend_requests_from||'everyone',
+  profile_visibility:c.profile_visibility||'everyone',
+  recordings_visibility:c.recordings_visibility||'public',
+  hide_stats:!!c.hide_stats};
+ var _card={user_id:c.user_id||target||null,
+  display_name:c.display_name||c.name||c.full_name||'طالب',
+  username:c.username||null,
+  avatar_url:c.avatar_url||c.avatar||null,
+  relation:rel,restricted:restricted,
+  bio:(restricted?null:(c.bio||null)),
+  joined_at:c.joined_at||c.created_at||null,
+  last_active_at:(restricted||hide)?null:(c.last_active_at||null),
+  requests_closed:!!c.requests_closed,
+  level:(stats?stats.level:(lvl||null)),
+  xp:(stats?stats.xp:xp),
+  friends_count:(c.friends_count!=null?c.friends_count:null),
+  stats:stats,
+  certificates:(!restricted&&!hide&&Array.isArray(c.certificates))?c.certificates:[],
+  awards:(!restricted&&!hide&&Array.isArray(c.awards))?c.awards:[],
+  settings:settings};
+ /* every caller expects the rpc envelope {ok,status,j}; j carries the flat card */
+ return {ok:true,status:200,j:_card};
+}
+async function gather(target,hintName){
+ var jobs=[['ed_friend_suggestions',{}],['ed_friends_list',{}],
+  ['ed_friend_requests_list',{}],['ed_leaderboard_global',{p_limit:200}],
+  ['ed_my_league',{}]];
+ var nm=String(hintName||'').trim();
+ if(nm.length>=2)jobs.push(['ed_search_users',{p_q:nm}]);
+ await Promise.all(jobs.map(function(p){
+  return call(p[0],p[1]).then(function(r){
+   if(r&&r.ok){try{harvest(p[0],r.j);}catch(e){}}
+   return r;
+  }).catch(function(){return null;});
+ }));
+ if(CACHE[target])return CACHE[target];
+ var c=CACHE[target];
+ if(!c&&nm.length<2){
+  /* last resort: the profile lists carry display names; search each
+     cached name of this user (never for unknown ids). */
+ }
+ return c||null;
+}
+async function selfProfile(){
+ var r=await call('ed_social_profile',{});
+ if(r&&r.ok&&r.j){
+  var c=unwrap(r.j);
+  if(c&&(c.display_name||c.username||c.user_id))return c;
+ }
+ return null;
+}
+async function selfProgress(){
+ var c=cfg(),s=sess();if(!c.url||!c.key||!s||!myId())return null;
+ try{
+  var r=await fetch(String(c.url).replace(/\/$/,'')+'/rest/v1/progress?select=data&user_id=eq.'+
+   encodeURIComponent(myId()),{headers:{apikey:c.key,'Authorization':'Bearer '+s.access_token}});
+  if(!r.ok)return null;
+  var j=await r.json();if(!Array.isArray(j)||!j[0]||!j[0].data)return null;
+  var d=j[0].data||{};
+  var done=(d.done&&typeof d.done==='object'&&!Array.isArray(d.done))?Object.keys(d.done).length:0;
+  var xp=num(d.xp);if(xp==null)xp=0;
+  var streak=0;
+  try{
+   var mins=d.plan&&d.plan.minutes;
+   if(mins&&typeof mins==='object'){
+    function lk(dt){var y=dt.getFullYear(),m=('0'+(dt.getMonth()+1)).slice(-2),dd=('0'+dt.getDate()).slice(-2);return y+'-'+m+'-'+dd;}
+    var day=new Date();
+    if(!(Number(mins[lk(day)])>0))day.setDate(day.getDate()-1);
+    while(Number(mins[lk(day)])>0&&streak<365){streak++;day.setDate(day.getDate()-1);}
+   }
+  }catch(e){}
+  var lvl=done>=140?'C2':done>=113?'C1':done>=86?'B2':done>=58?'B1':done>=28?'A2':'A1';
+  return {level:lvl,xp:xp,lessons_done:done,streak_days:streak,
+   progress_pct:Math.min(100,Math.round(done*100/167))};
+ }catch(e){return null;}
+}
+async function openProfileLive(body){
+ body=body||{};
+ var target=body.p_user||myId();
+ var hint=body.p_name||body.name||null;
+ var self=!!target&&target===myId();
+ var last=null;
+ var r=await call('ed_social_profile',{p_user:target});
+ if(r&&r.ok&&r.j&&r.j.ok!==false){var c=unwrap(r.j);if(usableCard(c))return finalize(c,target,self);}
+ if(r)last=r;
+ var r2=await call('ed_social_card',{p_user:target});
+ if(r2&&r2.ok&&r2.j&&r2.j.ok!==false){var c2=unwrap(r2.j);if(usableCard(c2))return finalize(c2,target,self);}
+ if(r2&&(!last||r2.status!==404))last=r2;
+ if(self){
+  var sp=await selfProfile();
+  await gather(target,null);
+  var lc=CACHE[target]||{};
+  var prog=await selfProgress();
+  var fr=await call('ed_friends_list',{});
+  var fcnt=(fr&&fr.ok&&fr.j&&Array.isArray(fr.j.friends))?fr.j.friends.length:null;
+  var merged=Object.assign({},lc||{},sp||{});
+  if(merged.xp==null&&lc.xp!=null)merged.xp=lc.xp;
+  if(!merged.level&&lc.level)merged.level=lc.level;
+  if(fcnt!=null&&merged.friends_count==null)merged.friends_count=fcnt;
+  if(prog){
+   merged.level=prog.level;merged.xp=prog.xp;
+   merged.lessons_done=prog.lessons_done;merged.streak_days=prog.streak_days;
+   merged.progress_pct=prog.progress_pct;
+   if(merged.friends_count==null)merged.friends_count=0;
+  }
+  merged.relation='self';merged.hide_stats=!!(sp&&sp.hide_stats);
+  if(usableCard(merged))return finalize(merged,target,true);
+  return last||{ok:false,status:0,j:null};
+ }
+ var card=await gather(target,hint);
+ if(card)return finalize(card,target,false);
+ return last||{ok:false,status:0,j:null};
+}
+function install(){
+ var vs=window.__edVoiceShare;
+ if(!vs||typeof vs.rpc!=='function')return false;
+ if(vs.__liveFallbackWrapped)return true;
+ var orig=vs.rpc;
+ vs.rpc=function(fn,body){
+  if(fn==='ed_social_profile')return openProfileLive(body||{});
+  var p=orig(fn,body);
+  if(fn==='ed_search_users'||fn==='ed_friend_suggestions'||fn==='ed_friends_list'||
+     fn==='ed_friend_requests_list'||fn==='ed_leaderboard_global'||fn==='ed_leaderboard_weekly'||
+     fn==='ed_my_league'||fn==='ed_friend_code_lookup'){
+   try{return p.then(function(r){if(r&&r.ok){try{harvest(fn,r.j);}catch(e){}}return r;});}catch(e){}
+  }
+  return p;
+ };
+ vs.__liveFallbackWrapped=true;
+ return true;
+}
+if(!install()){
+ var n=0,iv=setInterval(function(){if(install()||++n>80)clearInterval(iv);},250);
+}
+function liftProfileWrappers(){
+ try{
+  var list=document.querySelectorAll('body > div');
+  for(var i=0;i<list.length;i++){
+   var d=list[i];
+   if(d.querySelector&&d.querySelector('[data-p-back]')){
+    var z=parseInt(getComputedStyle(d).zIndex,10);
+    if(!(z>=100080))d.style.setProperty('z-index','100080','important');
+   }
+  }
+ }catch(e){}
+}
+try{new MutationObserver(liftProfileWrappers).observe(document.body,{childList:true,subtree:false});}catch(e){}
+window.__edProfileLiveFallbackUI={open:openProfileLive,harvest:harvest,cache:CACHE,finalize:finalize};
+})();
+</script>
+<style id="english-diploma-profile-live-fallback-css">
+/* openProfile() creates its wrapper with inline z-index:100001 while the
+   community overlay (#edSocOv) sits at 100060, so a profile opened from
+   search / suggestions / me rendered BEHIND the community screen. Lift
+   any profile wrapper (it is the fixed div that holds [data-p-back])
+   above every overlay. */
+body > div:has(> div > [data-p-back]){z-index:100080!important}
+</style>
 </body></html>
