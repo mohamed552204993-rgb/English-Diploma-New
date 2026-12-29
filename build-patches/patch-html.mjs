@@ -17289,4 +17289,185 @@ try{
   fs.writeFileSync('www/sw.js', swQ.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v37'),'utf8');
   console.log('PRON-TOLERANT: HQ recording + tolerant partial scoring everywhere.');
 }
+
+/* FIX-358 + SPEC-LEVELS (Mohammed 2026-12-29): PDF fix order 1.0.358
+   items 1,2,3,4,7,8,9,10. Items 5 (restore lesson counts) and 6
+   (resume timer after back) are REJECTED by Mohammed's explicit
+   orders: lesson counts stay deleted everywhere students see, and
+   leaving by back still deletes the attempt. Energy/subscriptions/
+   payment untouched. Plus: specialization cards state clearly at
+   which level each tier opens (basic A2, professional B1, advanced
+   B2), lock state for this student, and progress when open. */
+{
+  const must358 = (from, to, label) => {
+    if (!html.includes(from)) throw new Error('FIX358 anchor missing: ' + label);
+    html = html.split(from).join(to);
+  };
+  /* 1) extended reading/listening: theme variables, no fixed light
+        backgrounds with theme-following text (dark invisibility) */
+  must358('background:#f4faf7', 'background:var(--paper-2,#f4faf7);color:var(--ink)', 'ext text bg');
+  must358('background:#eef6f2', 'background:var(--paper-2,#eef6f2);color:var(--ink)', 'ext why bg');
+  must358('background:#e9f7f1', 'background:var(--paper-2,#e9f7f1);color:var(--ink)', 'ext result bg');
+  must358('background:#fff;color:#33505f', 'background:var(--paper,#fff);color:var(--ink,#33505f)', 'ext btn');
+  must358('border:2px solid #cfe3da;background:#fff;', 'border:2px solid #cfe3da;background:var(--paper,#fff);color:var(--ink);', 'ext opt');
+  must358('color:#33505f', 'color:var(--muted,#33505f)', 'ext guidance');
+  /* 2) rating stars contrast in light mode; dark keeps bright amber */
+  must358('.edp-stars .on{color:#f59e0b}', '.edp-stars .on{color:#b45309}', 'path stars');
+  must358(".edr-stars .on{color:#f59e0b}", ".edr-stars .on{color:#b45309}", 'home stars');
+  /* 3) spec quiz: own continue sits outside the question card; the
+        generic enhancer must not add a second one inside it */
+  must358('  if(card.querySelector("button.btn")){\n   var hasNext=false;\n   card.querySelectorAll("button.btn").forEach(function(x){if(x.textContent.trim()==="متابعة")hasNext=true;});\n   if(hasNext)return; /* quiz runner already added its own */\n  }',
+          '  var hasNext=false;\n  card.querySelectorAll("button.btn").forEach(function(x){if(x.textContent.trim()==="متابعة")hasNext=true;});\n  var _nx=card.nextElementSibling;\n  if(_nx&&_nx.tagName==="BUTTON"&&_nx.textContent.trim()==="متابعة")hasNext=true;\n  if(hasNext)return; /* quiz runner already added its own */',
+          'duplicate continue');
+  /* 4) translate button: new learning screens render into #page
+        directly (no #pg), so scan #page when #pg is absent.
+        Excluded containers (mock/placement/CEFR) still excluded. */
+  must358(" var pg=document.querySelector('#page #pg');\n if(pg)total+=scanRoot(pg);",
+          " var pg=document.querySelector('#page #pg')||document.querySelector('#page');\n if(pg)total+=scanRoot(pg);",
+          'translate scan root');
+  /* 7) notifications list: one request, shared result (see script) */
+  must358("rpc('ed_voice_notifications_list',{p_limit:1})",
+          "rpc('ed_voice_notifications_list',{p_limit:30})",
+          'notif badge limit');
+  /* 10) old header title loop: MutationObserver already syncs it */
+  must358('setInterval(enforce,1500);', '/* header sync via MutationObserver only (FIX358) */', 'header interval');
+  /* flicker: SRS/plan injectors re-add the mini row every tick and
+        home icons remove it -> error-notebook icon blinks. Once the
+        icon row exists (handlers captured), injectors stand down. */
+  must358("if(!onHome){['edSrsHome','edPlanHome','edHomeMiniRow']",
+          "if(document.getElementById('edHomeIcons'))return;if(!onHome){['edSrsHome','edPlanHome','edHomeMiniRow']",
+          'mini row injector guard');
+  must358(' panel.hidden=!audioOpen;',
+          ' if(panel.hidden===audioOpen)panel.hidden=!audioOpen;',
+          'panel hidden only on change');
+  /* foundational banner must not leak onto other tabs (leaderboard):
+        only the training tile is its place */
+  must358("}else if(R.view==='index'){",
+          "}else if(R.view==='index'&&document.body.getAttribute('data-tab')==='home'){",
+          'fnd banner home only');
+  const fix358 = `<style id="english-diploma-fix358-css">
+/* 2) stars: dark keeps bright amber */
+:root[data-theme="dark"] .edp-stars .on{color:#fbbf24}
+.edp-stars,.edr-stars{color:#94a3b8}
+:root[data-theme="dark"] .edp-stars{color:#64748b}
+/* 8) one 16px content gutter on every screen */
+html,body{margin:0}
+.fnd-banner:not(.edhi-tile){display:none!important}
+body[data-tab="practice"] .fnd-banner.edhi-tile{display:flex!important}
+#page .dsPage{padding-inline:16px}
+#page .edr-page{padding-inline:0}
+#dsMain{padding-inline:16px}
+/* 9) one radius/shadow scale on home: cards 16, buttons 12,
+      pills 999, circles 50%; one card shadow */
+body.edr-home #page .card,body.edr-home #page .pcard,
+body.edr-home #page .edr-card,body.edr-home #page .edhi-tile,
+body.edr-home #page .hcard{border-radius:16px!important;box-shadow:var(--ui-shadow)!important}
+body.edr-home #page button{border-radius:12px}
+body.edr-home #page .edr-node{border-radius:50%!important}
+body.edr-home #page [class*="badge"],body.edr-home #page [class*="chip"],
+body.edr-home #page .edr-xp,body.edr-home #page .edr-xp2{border-radius:999px!important}
+/* specialization level chips on cards + level headers */
+.edsp-open{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.edsp-chip{font-size:.78rem;font-weight:700;border-radius:999px;padding:3px 10px;
+ border:1px solid var(--line,#cbd5e1);color:var(--muted,#475569);background:var(--paper-2,#f1f5f9)}
+.edsp-chip.open{color:#047857;border-color:#6ee7b7;background:rgba(16,185,129,.10)}
+.edsp-chip.locked{opacity:.75}
+.edsp-state{display:block;margin-top:8px;font-size:.85rem;font-weight:700}
+.edsp-state.locked{color:var(--muted,#64748b)}
+.edsp-state.open{color:#047857}
+</style>
+<script id="english-diploma-fix358">
+(function(){'use strict';
+/* 7) ed_voice_notifications_list: share one in-flight/cached result
+      per session window; a 404 (function not published) is cached
+      too, so the failing request is not repeated on every open. */
+try{
+  var _fetch=window.fetch,_cache=null;
+  window.fetch=function(input,init){
+    var url=typeof input==='string'?input:(input&&input.url)||'';
+    if(url.indexOf('ed_voice_notifications_list')<0)return _fetch.apply(this,arguments);
+    var now=Date.now();
+    if(_cache&&(now-_cache.at)<60000){
+      return _cache.p.then(function(r){return r.clone();});
+    }
+    var p=_fetch.apply(this,arguments);
+    _cache={at:now,p:p.then(function(r){return r.clone();},function(e){_cache=null;throw e;})};
+    return p;
+  };
+}catch(e){}
+/* Specialization cards: state at which level each tier opens,
+   this student's lock state, and progress when open. */
+var TIERS=[['الأساسي','A2',1],['المهني','B1',2],['المتقدم','B2',3]];
+function myIdx(){
+  try{if(window.__edSpecComplete)return window.__edSpecComplete.studentLevelIdx();}catch(e){}
+  return 0;
+}
+function decorateSpec(){
+  var SP=window.__edSpec;if(!SP||!SP.T)return;
+  var titles={};SP.T.forEach(function(t){titles[t.t]=t;});
+  var my=myIdx();
+  document.querySelectorAll('button.hcard').forEach(function(card){
+    var tEl=card.querySelector('.t');if(!tEl)return;
+    var tr=titles[tEl.textContent.trim()];if(!tr)return;
+    var done=0;
+    try{var st=S.spec&&S.spec.path&&S.spec.path[tr.id];
+      if(st&&st.done)done=Object.values(st.done).filter(Boolean).length;}catch(e){}
+    var pct=Math.round(done/30*100);
+    var sig=my+'|'+done;
+    var box=card.querySelector('.edsp-open');
+    if(box&&box.dataset.sig===sig)return;
+    if(!box){box=document.createElement('span');box.className='edsp-open';card.appendChild(box);}
+    box.dataset.sig=sig;
+    var chips=TIERS.map(function(tier){
+      var open=my>=tier[2];
+      return '<span class="edsp-chip '+(open?'open':'locked')+'">'+
+        (open?'✓ ':'🔒 ')+tier[0]+' يفتح من '+tier[1]+'</span>';
+    }).join('');
+    var state=my<1
+      ?'<span class="edsp-state locked">🔒 يفتح عند وصولك A2</span>'
+      :'<span class="edsp-state open">مفتوح · تقدمك '+pct+'%</span>';
+    box.innerHTML=chips+state;
+  });
+  /* inside a track: level headers already name the opening level;
+     make open/locked explicit for this student */
+  document.querySelectorAll('.edsp-lvl').forEach(function(lh){
+    if(lh.dataset.edspState)return;
+    var txt=lh.textContent;
+    for(var i=0;i<TIERS.length;i++){
+      if(txt.indexOf(TIERS[i][0])>=0){
+        lh.dataset.edspState='1';
+        var s=document.createElement('span');s.className='edsp-state '+(my>=TIERS[i][2]?'open':'locked');
+        s.textContent=my>=TIERS[i][2]
+          ?'✓ مفتوح لك (يفتح من '+TIERS[i][1]+')'
+          :'🔒 يفتح عند وصولك '+TIERS[i][1];
+        lh.appendChild(s);break;
+      }
+    }
+  });
+}
+function ensureFoundationTile(){
+  if(document.body.getAttribute('data-tab')!=='practice')return;
+  var grid=document.getElementById('edTrainingIcons');if(!grid)return;
+  if(grid.querySelector('[data-edhi-tile="التأسيسية"]'))return;
+  var b=document.createElement('button');b.type='button';b.className='edhi-tile';
+  b.setAttribute('data-edhi-tile','التأسيسية');b.setAttribute('aria-label','التأسيسية');
+  b.innerHTML='<span class="edhi-ico" style="--c:#65a30d">🌱</span><span class="edhi-lab">التأسيسية</span>';
+  b.onclick=function(){try{if(window.__dsx&&window.__dsx.foundation)window.__dsx.foundation();
+    else if(window.__fnd)window.__fnd.go('home');}catch(e){}};
+  grid.insertBefore(b,grid.firstChild);
+}
+var _t=0;
+function schedule(){clearTimeout(_t);_t=setTimeout(function(){try{decorateSpec();ensureFoundationTile();}catch(e){}},120);}
+try{new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true});}catch(e){}
+schedule();
+window.__edFix358={decorateSpec:decorateSpec};
+})();
+<\/script>`;
+  const at358 = html.lastIndexOf('</body>');
+  if (at358 < 0) throw new Error('FIX358: </body> not found');
+  html = html.slice(0, at358) + fix358 + '\n' + html.slice(at358);
+  const sw358 = fs.readFileSync('www/sw.js','utf8');
+  fs.writeFileSync('www/sw.js', sw358.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v38'),'utf8');
+  console.log('FIX358: PDF items 1,2,3,4,7,8,9,10 + specialization opening levels on cards.');
+}
 fs.writeFileSync(file, html, 'utf8');
