@@ -8834,6 +8834,7 @@ function injectReco(){
    It opens the existing دفتر أخطائي (no duplicate system); if the
    notebook is empty it falls back to the original wrong review. */
 function injectWrong(){
+ if(document.getElementById('edHomeIcons')){var _o=document.querySelector('#edPhaseAWrong');if(_o)_o.remove();return;}
  var home=document.querySelector('[data-edr-home]');if(!home)return;
  var wrongN=0,ebN=0;
  try{wrongN=Object.keys(S.wrong||{}).length;}catch(e){}
@@ -16265,13 +16266,11 @@ function homeTransform(){
  /* capture original handlers, then delete the large boxes */
  capture('edSrsHome','review');
  capture('edPlanHome','plan');
- var wrong=capture('edPhaseAWrong','errors');
- if(wrong){
-  var m=(wrong.textContent||'').match(/\((\d+)\)/);
-  if(m)wrongCount=Number(m[1])||0;
- }else{
-  try{wrongCount=window.__edErrBook?window.__edErrBook.count():wrongCount;}catch(e){}
- }
+ capture('edPhaseAWrong','errors');
+ /* single source of truth: error notebook count only. The old
+    #edPhaseAWrong text carried S.wrong count, and alternating
+    between the two sources every 900ms made the badge flicker. */
+ try{wrongCount=window.__edErrBook?window.__edErrBook.count():wrongCount;}catch(e){}
  var mini=document.getElementById('edHomeMiniRow');if(mini)mini.remove();
  ['edSrsHome','edPlanHome','edPhaseAWrong'].forEach(function(id){
   var x=document.getElementById(id);if(x)x.remove();});
@@ -16597,7 +16596,7 @@ fs.writeFileSync(file, html, 'utf8');
        'dedupe hide');
   /* error notebook badge: opening marks current errors seen */
   must("badge.textContent=wrongCount>0?String(wrongCount):'';",
-       "var _ebNew=Math.max(0,wrongCount-((typeof S!=='undefined'&&S.errBadgeSeen)||0));badge.textContent=_ebNew>0?String(_ebNew):'';",
+       "var _ebNew=Math.max(0,wrongCount-((typeof S!=='undefined'&&S.errBadgeSeen)||0));var _ebTxt=_ebNew>0?String(_ebNew):'';if(badge.textContent!==_ebTxt)badge.textContent=_ebTxt;",
        'errbook badge');
   must("function openErrBook(){\n if(window.__edIsPro!==true){try{if(window.__edProGate)window.__edProGate.upgrade();}catch(e){}return;}",
        "function openErrBook(){\n if(window.__edIsPro!==true){try{if(window.__edProGate)window.__edProGate.upgrade();}catch(e){}return;}\n try{S.errBadgeSeen=ebCount();save();var _bb=document.querySelector('[data-edhi-badge]');if(_bb)_bb.textContent='';}catch(e){}",
@@ -17767,4 +17766,124 @@ window.__edLb2={render:render,load:load,openStudent:openStudent,state:state};
   html = html.slice(0, atF) + lbFix + '\n' + html.slice(atF);
   console.log('LB-FIXES: podium/names/profile/badge.');
 }
+
+/* BADGE ROOT FIX + VOICE-CHAT MIC (Mohammed 2026-12-29) */
+{
+  const fixLayer = `<style id="english-diploma-vc-row-fix">
+#edVcOv #edVcText{min-width:0!important;flex:1 1 auto!important;box-sizing:border-box}
+#edVcOv #edVcSend{flex:0 0 auto!important;white-space:nowrap}
+</style>
+<script id="english-diploma-badge-mic-fix">
+(function(){
+if(window.__edBadgeMicFix)return;window.__edBadgeMicFix=true;
+/* --- error-notebook badge: one computed value, correct selector
+   ([data-edhi-badge]; the previous pin targeted .edhi-count which
+   is the training tile, so it never matched the home badge).
+   Correct synchronously in a MutationObserver microtask, before
+   paint, and only write when the value actually changes. --- */
+function badgeValue(){
+ try{
+  var n=window.__edErrBook?window.__edErrBook.count():0;
+  var seen=(typeof S!=='undefined'&&S.errBadgeSeen)||0;
+  var v=Math.max(0,n-seen);
+  return v>0?String(v):'';
+ }catch(e){return null;}
+}
+function pinBadge(){
+ var b=document.querySelector('[data-edhi-badge]');
+ if(!b)return;
+ var v=badgeValue();
+ if(v!==null&&b.textContent!==v)b.textContent=v;
+ var w=document.getElementById('edPhaseAWrong');
+ if(w&&document.getElementById('edHomeIcons'))w.remove();
+}
+try{new MutationObserver(pinBadge).observe(document.body,
+ {childList:true,subtree:true,characterData:true});}catch(e){}
+setInterval(pinBadge,900);
+pinBadge();
+/* --- voice chat microphone: ask Android permission first via
+   getUserMedia (like every working recorder in the app), then
+   start speech recognition. Starting recognition directly was
+   refused with not-allowed and no permission prompt. --- */
+var listening=false;
+function vcMsg(t){
+ var ov=document.getElementById('edVcOv');if(!ov)return;
+ var old=ov.querySelector('[data-vc-mic-msg]');if(old)old.remove();
+ var p=document.createElement('p');p.setAttribute('data-vc-mic-msg','1');
+ p.setAttribute('role','alert');p.textContent=t;
+ var mic=ov.querySelector('#edVcMic');
+ if(mic&&mic.parentNode)mic.parentNode.insertBefore(p,mic.nextSibling);
+}
+async function vcListen(btn){
+ if(listening)return;listening=true;
+ var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ var orig=btn.textContent;
+ function done(msg){listening=false;btn.textContent=orig;if(msg)vcMsg(msg);}
+ if(!SR){done('التعرف على الصوت غير متاح على هذا الجهاز. اكتب ردك في الخانة تحت، ومو خطأك.');return;}
+ try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}
+ btn.textContent='🎙️ أطلب إذن الميكروفون…';
+ try{
+  if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
+   var stream=await navigator.mediaDevices.getUserMedia({audio:true});
+   try{stream.getTracks().forEach(function(t){t.stop();});}catch(e){}
+   if(window.__edMicLive===stream)window.__edMicLive=null;
+   window.__edMicGranted=true;
+  }
+ }catch(e){
+  done('ما سمح الجوال بالميكروفون. اسمح به من إعدادات التطبيق في جوالك ثم حاول مرة ثانية، أو اكتب ردك تحت.');
+  return;
+ }
+ var r=new SR();r.lang='en-US';r.interimResults=true;r.continuous=false;r.maxAlternatives=3;
+ var finalText='',interim='',errored=false;
+ btn.textContent='🎙️ أسمعك… تكلّم الآن';
+ r.onresult=function(e){
+  interim='';
+  for(var i=0;i<e.results.length;i++){
+   var t=e.results[i][0].transcript;
+   if(e.results[i].isFinal)finalText+=t+' ';else interim+=t;
+  }
+ };
+ r.onerror=function(e){
+  errored=true;
+  var c=e&&e.error;
+  if(c==='not-allowed'||c==='service-not-allowed')
+   done('ما سمح الجوال بالميكروفون. اسمح به من إعدادات التطبيق في جوالك ثم حاول مرة ثانية، أو اكتب ردك تحت.');
+  else if(c==='no-speech')
+   done('ما سمعت كلاماً، ومو خطأك. قرّب الميكروفون وتكلّم بصوت أوضح ثم حاول مرة ثانية.');
+  else if(c==='network')
+   done('التعرف على الصوت يحتاج اتصالاً بالإنترنت. تأكد من اتصالك وحاول مرة ثانية، أو اكتب ردك تحت.');
+  else if(c==='audio-capture')
+   done('ما قدرت أوصل للميكروفون. أغلق أي تطبيق يستخدمه وحاول مرة ثانية، أو اكتب ردك تحت.');
+  else if(c!=='aborted')
+   done('ما قدرت أسمعك، ومو خطأك. حاول مرة ثانية أو اكتب ردك تحت.');
+  else done('');
+ };
+ r.onend=function(){
+  if(errored)return;
+  var text=(finalText||interim).trim();
+  listening=false;btn.textContent=orig;
+  if(!text){vcMsg('ما سمعت كلاماً واضحاً، ومو خطأك. قرّب الميكروفون وحاول مرة ثانية.');return;}
+  var input=document.getElementById('edVcText');
+  var send=document.getElementById('edVcSend');
+  if(input&&send){input.value=text;send.click();}
+ };
+ try{r.start();}catch(e){done('تعذّر فتح الميكروفون، ومو خطأك. حاول مرة ثانية أو اكتب ردك تحت.');}
+}
+document.addEventListener('click',function(e){
+ var btn=e.target.closest&&e.target.closest('#edVcMic');
+ if(!btn)return;
+ e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+ vcListen(btn);
+},true);
+window.__edBadgeMicFixPin=pinBadge;
+})();
+<\/script>`;
+  const atB = html.lastIndexOf('</body>');
+  if (atB < 0) throw new Error('BADGE-MIC-FIX: </body> not found');
+  html = html.slice(0, atB) + fixLayer + '\n' + html.slice(atB);
+  const swB = fs.readFileSync('www/sw.js','utf8');
+  fs.writeFileSync('www/sw.js', swB.replace(/english-diploma-shell-v[0-9]+/,'english-diploma-shell-v41'),'utf8');
+  console.log('BADGE-MIC-FIX: badge single-source, voice mic permission, send row.');
+}
+
 fs.writeFileSync(file, html, 'utf8');
