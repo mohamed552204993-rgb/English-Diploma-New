@@ -1,7 +1,39 @@
 -- Leaderboard redesign (2026-12-29): rows carry user_id + avatar_url so a
 -- tap opens the real student profile / add-friend. No email/phone exposed.
 -- Additive only: same ranking, weekly season (Mon, Asia/Riyadh), XP totals.
+-- Fix (2026-12-29): live run failed with "column p.student_name does not
+-- exist" -- the live ed_display_name referenced a student_name column that
+-- the live profiles table does not have. Redefine it here against the real
+-- live columns (ed_profiles.display_name, then profiles.display_name, then
+-- auth metadata), reading via to_jsonb so a missing/renamed column can
+-- never break the leaderboard again. Avatar is read the same drift-proof way.
 begin;
+create or replace function public.ed_display_name(p_user uuid)
+returns text language plpgsql stable security definer set search_path = public as $$
+declare n text;
+begin
+  begin
+    select nullif(btrim(to_jsonb(ep) ->> 'display_name'), '') into n
+      from public.ed_profiles ep where ep.user_id = p_user;
+  exception when others then n := null;
+  end;
+  if n is not null then return left(n, 40); end if;
+  begin
+    select nullif(btrim(to_jsonb(p) ->> 'display_name'), '') into n
+      from public.profiles p where p.user_id = p_user;
+  exception when others then n := null;
+  end;
+  if n is not null then return left(n, 40); end if;
+  begin
+    select nullif(btrim(coalesce(raw_user_meta_data ->> 'full_name',
+                                 raw_user_meta_data ->> 'name', '')), '')
+      into n from auth.users where id = p_user;
+  exception when others then n := null;
+  end;
+  if n is not null then return left(n, 40); end if;
+  return 'متعلّم ' || upper(substr(md5(p_user::text), 1, 4));
+end $$;
+revoke all on function public.ed_display_name(uuid) from public, anon;
 create or replace function public.ed_leaderboard_global(p_limit int default 50)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare uid uuid := auth.uid(); lim int := least(100, greatest(1, coalesce(p_limit, 50)));
@@ -25,7 +57,7 @@ begin
      where t.total_xp > 0)
   select coalesce(jsonb_agg(jsonb_build_object(
            'rank', rnk, 'user_id', user_id, 'display_name', public.ed_display_name(user_id),
-           'avatar_url', (select avatar_url from public.ed_profiles where user_id = ranked.user_id),
+           'avatar_url', (select to_jsonb(ep) ->> 'avatar_url' from public.ed_profiles ep where ep.user_id = ranked.user_id),
            'total_xp', total_xp, 'weekly_xp', weekly_xp, 'tier', tier,
            'tier_name_ar', public.ed_tier_name(tier, 'ar'),
            'is_me', user_id = uid) order by rnk), '[]'::jsonb)
@@ -60,7 +92,7 @@ begin
      where m.season_id = s.id and m.weekly_xp > 0)
   select coalesce(jsonb_agg(jsonb_build_object(
            'rank', rnk, 'user_id', user_id, 'display_name', public.ed_display_name(user_id),
-           'avatar_url', (select avatar_url from public.ed_profiles where user_id = ranked.user_id),
+           'avatar_url', (select to_jsonb(ep) ->> 'avatar_url' from public.ed_profiles ep where ep.user_id = ranked.user_id),
            'weekly_xp', weekly_xp, 'tier', tier,
            'tier_name_ar', public.ed_tier_name(tier, 'ar'),
            'is_me', user_id = uid) order by rnk), '[]'::jsonb)
@@ -97,7 +129,7 @@ begin
       from public.ed_league_members mm where mm.group_id = m.group_id)
   select coalesce(jsonb_agg(jsonb_build_object(
            'rank', rnk, 'user_id', user_id, 'display_name', public.ed_display_name(user_id),
-           'avatar_url', (select avatar_url from public.ed_profiles where user_id = ranked.user_id),
+           'avatar_url', (select to_jsonb(ep) ->> 'avatar_url' from public.ed_profiles ep where ep.user_id = ranked.user_id),
            'weekly_xp', weekly_xp, 'is_me', user_id = uid,
            'zone', case when rnk <= 10 then 'promotion'
                         when n >= 16 and rnk > n - 5 then 'relegation'
