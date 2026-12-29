@@ -20657,7 +20657,7 @@ setInterval(function(){
  var now=Date.now(),dt=now-lastTick;lastTick=now;
  try{
   if(document.visibilityState!=='visible')return;
-  if(!learningContext())return;
+  return; /* LESSON-TIME: goal credited only when a lesson is finished */ if(!learningContext())return;
   if(now-lastAct>15000&&!learningAudioPlaying())return;
   if(dt>15000)return;
   var st=state();if(!st)return;
@@ -27767,6 +27767,7 @@ function openNode(nd,lv){
     renderPath(lv);return;
   }
   activity={node:nd,lv:lv,i:0,ok:0,graded:0,answered:false};
+  try{var _ltR=window.__edLessonTime&&window.__edLessonTime.resumePath(nd.id,nd.title);if(_ltR){activity.i=Math.min(_ltR.i||0,nd.steps.length-1);activity.ok=_ltR.ok||0;activity.graded=_ltR.graded||0;}}catch(e){}
   try{S.last=nd.lessonId;save();}catch(e){}
   origAutoNext=window.__edAutoNext;
   window.__edAutoNext=function(){advance();return true;};
@@ -27778,7 +27779,7 @@ function closeActivity(){
 }
 function advance(){
   if(!activity)return;
-  activity.i++;activity.answered=false;
+  activity.i++;activity.answered=false;try{if(window.__edLessonTime)window.__edLessonTime.persistPath(activity);}catch(e){}
   if(activity.i>=activity.node.steps.length)finishNode();
   else renderStep();
   window.scrollTo(0,0);
@@ -27799,7 +27800,7 @@ function renderStep(){
     '<div class="edp-pbar"><i style="width:'+pct+'%"></i></div>'+
     '<div id="edpStep"></div></div>';
   document.getElementById('edpActBack').onclick=function(){
-    var lv=activity.lv;closeActivity();renderPath(lv);
+    var lv=activity.lv;try{if(window.__edLessonTime)window.__edLessonTime.abandon();}catch(e){}closeActivity();renderPath(lv);
   };
   var host=document.getElementById('edpStep');
   if(step.kind==='explain')stepExplain(host,L);
@@ -28076,7 +28077,7 @@ function stepEx(host,ex){
     renderEx(ex,host,null,function(res){
       if(fired)return;fired=true;
       if(res&&!res.skipped&&!res.skippedTask){
-        activity.graded++;if(res.ok)activity.ok++;
+        activity.graded++;if(res.ok)activity.ok++;try{if(window.__edLessonTime)window.__edLessonTime.persistPath(activity);}catch(e){}
       }else if(res&&(res.skipped||res.skippedTask)){
         /* speaking/writing/extended skip: completable, not graded, no energy loss */
       }
@@ -28107,6 +28108,7 @@ function stepEx(host,ex){
 }
 function finishNode(){
   var nd=activity.node,lv=activity.lv;
+  var _ltMs=0;try{_ltMs=window.__edLessonTime?window.__edLessonTime.finish():0;}catch(e){}
   var score=activity.graded?activity.ok/activity.graded:1;
   /* explanation node is learning, not a gate: completing it passes */
   if(nd.type==='explain')score=Math.max(score,0.6);
@@ -28134,7 +28136,7 @@ function finishNode(){
   page.innerHTML='<div class="edp-act" data-edr-map="'+lv+'"><div class="edp-card edp-sum" data-edp-result="'+(pass?'pass':'fail')+'">'+
     '<h2>'+(pass?'أحسنت! أكملت العقدة':'قريب! حاول مرة أخرى')+'</h2>'+
     '<div class="big">'+Math.round(score*100)+'%</div>'+starsHtml(stars(score))+
-    '<p>'+(pass?'فُتحت العقدة التالية في المسار.':'يلزم 60% على الأقل لفتح العقدة التالية. راجع الشرح وحاول مجدداً.')+'</p>'+
+    (_ltMs?'<p data-ed-lesson-time-done="1" style="font-weight:800;color:#065f46">⏱️ خلصته في '+(window.__edLessonTime?window.__edLessonTime.fmt(_ltMs):'')+' — انحسب وقته في خطة دراستك وهدف اليوم.</p>':'')+'<p>'+(pass?'فُتحت العقدة التالية في المسار.':'يلزم 60% على الأقل لفتح العقدة التالية. راجع الشرح وحاول مجدداً.')+'</p>'+
     '<button type="button" class="edp-cont" id="edpToPath">رجوع للمسار</button>'+
     (pass?'':'<button type="button" class="edp-skip" id="edpRetry">إعادة العقدة</button>')+
     '</div></div>';
@@ -29147,4 +29149,355 @@ window.__edSpecComplete={data:DATA,renderPath:renderPath3,studentLevelIdx:studen
 })();
 </script>
 
+<script id="english-diploma-lesson-time">
+(function(){
+"use strict";
+if(window.__edLessonTime)return;
+/* Lesson time (Mohammed 2026-12-29, Duolingo-style): every lesson /
+   exercise / conversation / training section / specialization lesson,
+   wherever it lives, is timed from entry. Only a FINISHED attempt
+   credits the study-plan daily goal, with a "finished in ..." line.
+   Leaving by back/close/navigation deletes the attempt and its
+   answers and credits nothing. A temporary exit (app switch /
+   minimise) pauses the clock and resumes with answers intact. */
+var LS='ed-lesson-attempt-v1';
+var attempt=null,finishedKey='',finishedAt=0,scanTimer=0;
+function now(){return Date.now();}
+function todayKey(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function fmt(ms){
+ var s=Math.max(1,Math.round(ms/1000)),m=Math.floor(s/60);s=s%60;
+ if(m<=0)return s+' ثانية';
+ if(s===0)return m+(m===1?' دقيقة':' دقائق');
+ return m+(m===1?' دقيقة':' دقائق')+' و'+s+' ثانية';
+}
+function clock(ms){
+ var s=Math.floor(ms/1000),m=Math.floor(s/60);s=s%60;
+ return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+}
+function persist(){
+ try{
+  if(attempt)localStorage.setItem(LS,JSON.stringify(attempt));
+  else localStorage.removeItem(LS);
+ }catch(e){}
+}
+function restore(){
+ try{
+  var a=JSON.parse(localStorage.getItem(LS)||'null');
+  if(a&&a.key&&typeof a.elapsedMs==='number'){
+   attempt=a;attempt.lastResume=null; /* paused until seen again */
+  }
+ }catch(e){}
+}
+function elapsed(){
+ if(!attempt)return 0;
+ var ms=attempt.elapsedMs||0;
+ if(attempt.lastResume&&document.visibilityState==='visible')ms+=now()-attempt.lastResume;
+ return Math.min(ms,2*60*60*1000);
+}
+function pause(){
+ if(!attempt||!attempt.lastResume)return;
+ attempt.elapsedMs=elapsed();attempt.lastResume=null;persist();
+}
+function resumeClock(){
+ if(attempt&&!attempt.lastResume&&document.visibilityState==='visible'){
+  attempt.lastResume=now();persist();
+ }
+}
+function planState(){
+ try{
+  if(typeof S==='undefined')return null;
+  if(!S.plan||typeof S.plan!=='object')S.plan={};
+  if(!S.plan.minutes)S.plan.minutes={};
+  return S.plan;
+ }catch(e){return null;}
+}
+function credit(ms,title,key){
+ var st=planState();if(!st)return;
+ var k=todayKey();
+ st.minutes[k]=Math.round(((st.minutes[k]||0)+ms/60000)*100)/100;
+ st.lessonLog=Array.isArray(st.lessonLog)?st.lessonLog:[];
+ st.lessonLog.push({key:key,title:title||'',ms:Math.round(ms),at:now()});
+ if(st.lessonLog.length>200)st.lessonLog=st.lessonLog.slice(-200);
+ try{if(typeof save==='function')save();}catch(e){}
+}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function banner(container,ms){
+ try{
+  if(!container||container.querySelector('[data-ed-lesson-time-done]'))return;
+  var d=document.createElement('div');
+  d.setAttribute('data-ed-lesson-time-done','1');
+  d.style.cssText='margin:12px 0;padding:12px 14px;border-radius:14px;background:#ecfdf5;border:2px solid #6ee7b7;color:#065f46;font-weight:800;text-align:center;line-height:1.8';
+  d.innerHTML='⏱️ خلصته في '+esc(fmt(ms))+'<br><small>انحسب وقته في خطة دراستك وهدف اليوم.</small>';
+  var host=container.querySelector('[data-edp-result]')||container;
+  host.insertBefore(d,host.firstChild);
+ }catch(e){}
+}
+function start(key,title,container){
+ if(!key)return null;
+ if(finishedKey===key&&now()-finishedAt<15000)return null;
+ if(attempt&&attempt.key!==key)abandon('switch');
+ if(!attempt){
+  attempt={key:key,title:title||'',elapsedMs:0,lastResume:null,startedAt:now(),inputs:{},path:null,marker0:''};
+ }
+ if(title)attempt.title=title;
+ resumeClock();persist();
+ if(container){restoreInputs(container);ensureChip(container);}
+ return attempt;
+}
+function finish(container){
+ if(!attempt)return 0;
+ pause();
+ var ms=elapsed(),key=attempt.key,title=attempt.title;
+ attempt=null;persist();
+ finishedKey=key;finishedAt=now();
+ credit(ms,title,key);
+ if(container)banner(container,ms);
+ try{if(typeof toast==='function')toast('⏱️ خلصته في '+fmt(ms)+' — انحسب في هدف اليوم');}catch(e){}
+ return ms;
+}
+function abandon(){
+ if(!attempt)return;
+ attempt=null;persist();
+ var chip=document.getElementById('edLessonTimeChip');if(chip)chip.remove();
+}
+function ensureChip(container){
+ if(!attempt||!container)return;
+ var chip=document.getElementById('edLessonTimeChip');
+ if(chip&&chip.parentNode===container)return;
+ if(chip)chip.remove();
+ chip=document.createElement('div');
+ chip.id='edLessonTimeChip';
+ chip.style.cssText='display:flex;align-items:center;gap:10px;justify-content:space-between;margin:8px 0;padding:8px 12px;border-radius:12px;background:#f0fdfa;border:1px solid #99f6e4;color:#0f766e;font-weight:800';
+ chip.innerHTML='<span>⏱️ وقت الدرس <span id="edLessonTimeClock">'+clock(elapsed())+'</span></span>'+
+  '<button type="button" id="edLessonTimeDelete" style="border:1px solid #fca5a5;background:#fff;color:#b91c1c;border-radius:99px;padding:6px 12px;font-weight:800;cursor:pointer;font-family:inherit">حذف المحاولة</button>';
+ container.insertBefore(chip,container.firstChild);
+ var del=chip.querySelector('#edLessonTimeDelete');
+ del.onclick=function(){
+  abandon();
+  try{if(typeof toast==='function')toast('حُذفت المحاولة، ووقتها ما انحسب. ارجع وابدأ من جديد.');}catch(e){}
+  var back=document.querySelector('#edpActBack,#edCurrBack,[aria-label="رجوع"],[aria-label="رجوع للمسار"]');
+  if(back)back.click();
+ };
+}
+function inputKey(el,i){
+ return el.id||el.name||el.getAttribute('data-ed-lt')||('i'+i+':'+(el.placeholder||el.type||el.tagName));
+}
+function saveInputs(container){
+ if(!attempt||!container)return;
+ var els=container.querySelectorAll('textarea,input,select');
+ els.forEach(function(el,i){
+  if(el.type==='password'||el.type==='file')return;
+  var k=inputKey(el,i);
+  attempt.inputs[k]=(el.type==='checkbox'||el.type==='radio')?!!el.checked:el.value;
+ });
+ persist();
+}
+function restoreInputs(container){
+ if(!attempt||!container||!attempt.inputs)return;
+ var els=container.querySelectorAll('textarea,input,select');
+ els.forEach(function(el,i){
+  var k=inputKey(el,i);
+  if(!(k in attempt.inputs))return;
+  if(el.type==='checkbox'||el.type==='radio')el.checked=!!attempt.inputs[k];
+  else if(!el.value)el.value=attempt.inputs[k];
+ });
+}
+function headingOf(container){
+ var h=container&&container.querySelector('h1,h2,h3');
+ return h?h.textContent.trim().slice(0,90):'';
+}
+function findActivity(){
+ var el,key,title;
+ el=document.querySelector('[data-edp-activity]');
+ if(el)return {el:el,key:'path:'+el.getAttribute('data-edp-activity'),title:headingOf(el),kind:'path'};
+ el=document.getElementById('edCurrOv');
+ if(el&&el.querySelector('#edCurrSubmit,#edCurrSkip,#edCurrDraft,#edCurrRec,#edCurrScore')){
+  var _h3=el.querySelector('h3');var _t=_h3?_h3.textContent.trim().slice(0,90):headingOf(el);return {el:el,key:'curr:'+headingOf(el)+':'+_t,title:_t||headingOf(el),kind:'curr'};
+ }
+ el=document.querySelector('#edSrsOv,#edMockClock,#cefrSubmit,#ext-skip,[data-wp="draft"]');
+ if(el){
+  var host=el.closest('[id$="Ov"],.overlay,.sheet,#page')||document.getElementById('page')||el.parentNode;
+  return {el:host,key:'act:'+(el.id||el.className)+':'+headingOf(host),title:headingOf(host),kind:'act'};
+ }
+ var page=document.getElementById('page');
+ var specBtn=null;
+ document.querySelectorAll('h4,button').forEach(function(b){if(!specBtn&&(b.textContent||'').indexOf('اختبار الدرس')>=0)specBtn=b;});
+ if(specBtn&&(document.body.textContent||'').indexOf('المفردات والتعبيرات')>=0){
+  var specHost=specBtn.closest?specBtn.closest('#page,[id]'):page;
+  if(!specHost||specHost===document.body)specHost=page||specBtn.parentNode;
+  var _sb=specHost.querySelector('button');var _st=headingOf(specHost)||(_sb?_sb.textContent.trim().slice(0,90):'');return {el:specHost,key:'spec:'+_st,title:_st,kind:'spec'};
+ }
+ if(!page)return null;
+ var text=page.textContent||'';
+ if(document.querySelector('.dsPager')||document.body.getAttribute('data-view')==='lesson'||document.body.getAttribute('data-view')==='exam'){
+  if(page.querySelector('.opt,#edEbCheck,#edEbStart,.grx-translation,[data-grammar-interactive]')||document.querySelector('.dsPager')){
+   return {el:page,key:'lesson:'+headingOf(page),title:headingOf(page),kind:'lesson'};
+  }
+ }
+ if(page.querySelector('#edEbCheck,#edEbStart,.grx-translation,[data-grammar-interactive]')){
+  return {el:page,key:'exercise:'+headingOf(page),title:headingOf(page),kind:'exercise'};
+ }
+ /* legacy training / conversation / exercise screens: questions on a
+    practice page that is not the section list */
+ if(document.body.getAttribute('data-tab')==='practice'&&page.querySelector('.opt')&&!document.getElementById('edTrainingIcons')){
+  return {el:page,key:'practice:'+headingOf(page),title:headingOf(page),kind:'practice'};
+ }
+ return null;
+}
+var DONE_RE=/(أكملت\s+(العقدة|الدرس|التمرين|المحادثة|التدريب|المراجعة|هذا|هذه|خطوة|كتابة|مهمة|المطابقة|التحدي)|أنهيت\s+(المراجعة|تحدي|التدريب|المحادثة|اللعبة)|خلصت تدريب أخطائك|اجتزت الاختبار|تم اجتياز الدرس|لم تصل إلى 75%|أحسنت ✅ أكملت الدرس)/;
+function completionSeen(act){
+ if(!act)return false;
+ var el=act.el;
+ if(el.querySelector&&el.querySelector('[data-edp-result]'))return true;
+ var score=el.querySelector&&el.querySelector('#edCurrScore');
+ if(score&&score.textContent.trim().length>3)return true;
+ var text=el.textContent||'';
+ if(DONE_RE.test(text))return true;
+ if(/نتيجتك[:\s]/.test(text)&&/(إعادة|رجوع|متابعة|الدرس التالي|اجتزت|أحسنت)/.test(text)&&!el.querySelector('.opt:not([disabled])'))return true;
+ return false;
+}
+/* Lesson counts hidden from students (Mohammed 2026-12-29): no
+   "0/28 درساً", "30 درساً", "126 درساً مكتملاً" anywhere a student
+   can see - plan, path, training, specializations, profile.
+   Percentages/progress stay. Admin dashboard keeps the numbers. */
+function numVal(x){return parseInt(String(x).replace(/[٠-٩]/g,function(c){return '٠١٢٣٤٥٦٧٨٩'.indexOf(c);}),10);}
+function scrubText(t){
+ var out=t;
+ out=out.replace(/(\d+|[٠-٩]+)\s+من\s+(\d+|[٠-٩]+)\s+(درساً|دروس|درس)/g,function(m,a,b){
+  var bb=numVal(b);return bb?Math.round(numVal(a)/bb*100)+'٪':'٪';});
+ out=out.replace(/(\d+|[٠-٩]+)\s*\/\s*(\d+|[٠-٩]+)\s*(درساً|دروس|درس)/g,function(m,a,b){
+  var bb=numVal(b);return bb?Math.round(numVal(a)/bb*100)+'٪':'٪';});
+ out=out.replace(/(\d+)\s+of\s+(\d+)\s+lessons/gi,function(m,a,b){
+  return (+b)?Math.round(+a/+b*100)+'%':'%';});
+ out=out.replace(/(\d+|[٠-٩]+)\s*[–—-]\s*(\d+|[٠-٩]+)\s+(درساً|دروس|lessons)/gi,function(m,a,b,w){
+  return /lessons/i.test(w)?'lessons':'دروس';});
+ out=out.replace(/(دروس مكتملة|الدروس المكتملة|Lessons completed|Lessons done)\s*[:：]?\s*(\d+|[٠-٩]+)(?:\s*\/\s*(\d+|[٠-٩]+))?/g,function(m,label,a,b){
+  if(b){var bb=numVal(b);return label+' '+(bb?Math.round(numVal(a)/bb*100)+'٪':'٪');}
+  return label;});
+ out=out.replace(/(\d+|[٠-٩]+)\s+(درساً|دروس)(?![\w؀-ۿ])/g,'دروس');
+ out=out.replace(/(\d+)\s+lessons\b/gi,'lessons');
+ out=out.replace(/عدد الدروس\s*[:：]?\s*(\d+|[٠-٩]+)/g,'تقدم الدروس');
+ return out;
+}
+function inAdmin(node){
+ var el=node.nodeType===1?node:node.parentElement;
+ while(el&&el!==document.body){
+  if(el.id==='edAdmBody')return true;
+  if(el.querySelector&&el.querySelector(':scope > #edAdmBody'))return true;
+  el=el.parentElement;
+ }
+ return false;
+}
+function scrubCounts(){
+ try{
+  var walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{
+   acceptNode:function(n){
+    var p=n.parentElement;
+    if(!p)return NodeFilter.FILTER_REJECT;
+    var tag=p.tagName;
+    if(tag==='SCRIPT'||tag==='STYLE'||tag==='TEXTAREA'||tag==='INPUT')return NodeFilter.FILTER_REJECT;
+    if(inAdmin(n))return NodeFilter.FILTER_REJECT;
+    return NodeFilter.FILTER_ACCEPT;
+   }});
+  var nodes=[],n;
+  while((n=walker.nextNode()))nodes.push(n);
+  nodes.forEach(function(node){
+   var t=node.nodeValue;
+   if(!t||!/[0-9٠-٩]/.test(t))return;
+   var out=scrubText(t);
+   var m=t.trim().match(/^(\d+|[٠-٩]+)\s*\/\s*(\d+|[٠-٩]+)$/);
+   if(m&&node.parentElement&&node.parentElement.parentElement&&
+      /دروس|lessons/i.test(node.parentElement.parentElement.textContent||'')){
+    var bb=numVal(m[2]);out=bb?Math.round(numVal(m[1])/bb*100)+'٪':'٪';
+   }
+   if(out!==t)node.nodeValue=out;
+  });
+ }catch(e){}
+}
+function scan(){
+ try{
+  scrubCounts();
+  var act=findActivity();
+  if(!act){
+   if(attempt)pause();
+   return;
+  }
+  if(finishedKey&&finishedKey!==act.key)finishedKey='';
+  var wasNew=!attempt||attempt.key!==act.key;
+  start(act.key,act.title,act.el);
+  if(!attempt)return;
+  if(wasNew){
+   attempt.marker0=completionSeen(act)?'1':'';
+   persist();
+  }
+  ensureChip(act.el);
+  var c=document.getElementById('edLessonTimeClock');
+  if(c)c.textContent=clock(elapsed());
+  if(completionSeen(act)&&!attempt.marker0){
+   finish(act.el);
+  }else if(!completionSeen(act)&&attempt.marker0){
+   attempt.marker0='';persist();
+  }
+ }catch(e){}
+}
+function scheduleScan(){
+ if(scanTimer)return;
+ scanTimer=setTimeout(function(){scanTimer=0;scan();},200);
+}
+/* back / close / navigation deletes the attempt; temporary exit does not */
+document.addEventListener('click',function(e){
+ try{
+  if(!attempt)return;
+  var b=e.target.closest?e.target.closest('button,a,[role="button"]'):null;
+  if(!b)return;
+  if(b.id==='edLessonTimeDelete')return;
+  var t=(b.textContent||'').trim();
+  var aria=b.getAttribute('aria-label')||'';
+  var inNav=!!(b.closest&&b.closest('#dsNav,nav'));
+  if(b.id==='edCurrSkip'||/تخطي هذه الخطوة/.test(t)){abandon();return;}
+  if(inNav||b.id==='edpActBack'||b.id==='edCurrBack'||
+     /^(رجوع|إغلاق|عودة|إلغاء|حذف المحاولة|الخروج من الدرس|← الرئيسية|الرئيسية)$/.test(t)||
+     /^(رجوع|إغلاق)/.test(aria)){
+   abandon();
+  }
+ }catch(x){}
+},true);
+document.addEventListener('input',function(e){
+ try{
+  var act=findActivity();
+  if(act&&attempt&&act.key===attempt.key)saveInputs(act.el);
+ }catch(x){}
+},true);
+document.addEventListener('visibilitychange',function(){
+ if(document.visibilityState==='hidden')pause();
+ else{resumeClock();scheduleScan();}
+});
+window.addEventListener('pagehide',pause);
+window.addEventListener('pageshow',function(){resumeClock();scheduleScan();});
+try{
+ new MutationObserver(scheduleScan).observe(document.body,{childList:true,subtree:true});
+}catch(e){}
+setInterval(scan,1000);
+restore();
+setTimeout(scan,600);
+window.__edLessonTime={
+ start:start,finish:finish,abandon:abandon,fmt:fmt,
+ current:function(){return attempt?{key:attempt.key,title:attempt.title,elapsedMs:elapsed(),path:attempt.path}:null;},
+ resumePath:function(nodeId,title){
+  var key='path:'+nodeId;
+  if(finishedKey===key){finishedKey='';}
+  start(key,title||'',null);
+  return attempt&&attempt.path?attempt.path:null;
+ },
+ persistPath:function(activity){
+  if(!attempt||!activity||!activity.node)return;
+  if(attempt.key!=='path:'+activity.node.id)start('path:'+activity.node.id,activity.node.title,null);
+  if(attempt)attempt.path={i:activity.i,ok:activity.ok,graded:activity.graded};
+  persist();
+ },
+ clearPath:function(){abandon();},
+ _setElapsed:function(ms){if(attempt){attempt.elapsedMs=ms;attempt.lastResume=document.visibilityState==='visible'?now():null;persist();}}
+};
+})();
+</script>
 </body></html>
