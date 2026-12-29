@@ -29500,7 +29500,7 @@ window.__edLessonTime={
 };
 })();
 </script>
-<style id="english-diploma-podium-height">.edlb-podium{display:flex;align-items:flex-end;gap:8px;justify-content:center}.edlb-pod{flex:1 1 0;min-width:0;box-sizing:border-box}.edlb-pod.p1{height:212px;padding-top:30px;background:rgba(245,158,11,.30);border:2px solid #f59e0b;box-shadow:0 10px 24px rgba(245,158,11,.35);z-index:1}.edlb-pod.p2{height:172px;padding-top:20px;background:rgba(148,163,184,.22);border:1.5px solid #94a3b8}.edlb-pod.p3{height:142px;padding-top:14px;background:rgba(217,119,6,.16);border:1.5px solid #d97706}.edlb-pod.p1 .cup{font-size:2.6rem}.edlb-pod.p1 b{font-size:1.08rem}@media (max-width:380px){.edlb-pod.p1{min-height:178px}.edlb-pod.p2{min-height:142px}.edlb-pod.p3{min-height:118px}}</style>
+<style id="english-diploma-podium-height">.edlb-podium{display:flex;align-items:flex-end;gap:8px;justify-content:center}.edlb-pod{flex:1 1 0;min-width:0;box-sizing:border-box}.edlb-pod.p1{height:212px;padding-top:30px;background:rgba(245,158,11,.30);border:2px solid #f59e0b;box-shadow:0 10px 24px rgba(245,158,11,.35);z-index:1}.edlb-pod.p2{height:172px;padding-top:20px;background:rgba(148,163,184,.22);border:1.5px solid #94a3b8}.edlb-pod.p3{height:142px;padding-top:14px;background:rgba(217,119,6,.16);border:1.5px solid #d97706}.edlb-pod.p1 .cup{font-size:2.6rem}.edlb-pod.p1 b{font-size:1.08rem}@media (max-width:380px){.edlb-pod.p1{min-height:178px}.edlb-pod.p2{min-height:202px}.edlb-pod.p3{min-height:118px}}</style>
 <script id="english-diploma-pron-tolerant">
 (function(){'use strict';
 if(window.__edPronScore)return;
@@ -29989,4 +29989,240 @@ schedule();
 window.__edLb2={render:render,load:load,openStudent:openStudent,state:state};
 })();
 </script>
+<script id="english-diploma-voice-chat">
+(function(){
+if(window.__edVoiceChat)return;
+var SCEN=[
+ {id:'meet',ar:'تعارف',icon:'👋',level:'A2',who:'Sara',voice:'female',open:"Hi! I'm Sara. What's your name, and where are you from?"},
+ {id:'restaurant',ar:'مطعم',icon:'🍽️',level:'A2',who:'Omar',voice:'male',open:"Good evening! Welcome to our restaurant. Would you like a table for two?"},
+ {id:'airport',ar:'مطار وسفر',icon:'✈️',level:'B1',who:'Layla',voice:'female',open:"Hello! May I see your passport and ticket, please? Where are you flying today?"},
+ {id:'doctor',ar:'طبيب',icon:'🩺',level:'B1',who:'Dr. Adam',voice:'male',open:"Hello, please sit down. What seems to be the problem today?"},
+ {id:'interview',ar:'مقابلة عمل',icon:'💼',level:'B2',who:'Ms. Noor',voice:'female',open:"Good morning, thanks for coming. Tell me a little about yourself and your experience."}];
+var MAXT=10,state=null;
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function sess(){try{var j=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}
+function uid(){try{var s=sess();if(!s)return'guest';var p=JSON.parse(atob(s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));return p.sub||'guest';}catch(e){return'guest';}}
+function today(){return new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Riyadh'});}
+function usedToday(){try{return localStorage.getItem('ed-vc-day-'+uid())===today();}catch(e){return false;}}
+function markUsed(){try{localStorage.setItem('ed-vc-day-'+uid(),today());}catch(e){}}
+function isProLocal(){try{var j=JSON.parse(localStorage.getItem('dipl-en-pro')||'null');return !!(j&&(j.pro||j.plan==='pro'));}catch(e){return false;}}
+function speak(t,voice){try{if(typeof speakText==='function'){speakText(t,{voice:voice});return;}}catch(e){}
+ try{var u=new SpeechSynthesisUtterance(t);u.lang='en-US';speechSynthesis.speak(u);}catch(e){}}
+function overlay(html){var o=document.getElementById('edVcOv');if(o)o.remove();
+ o=document.createElement('div');o.id='edVcOv';
+ o.style.cssText='position:fixed;inset:0;z-index:9998;background:var(--bg,#f6f8fb);color:var(--ink,#14202b);overflow:auto;padding:16px;box-sizing:border-box';
+ o.innerHTML='<div style="max-width:480px;margin:0 auto">'+html+'</div>';
+ document.body.appendChild(o);return o;}
+function close(){var o=document.getElementById('edVcOv');if(o)o.remove();state=null;
+ try{if(window.__edAM)window.__edAM.stop();}catch(e){}}
+function open(){
+ if(!sess()){overlay('<h2>🎙️ محادثة صوتية</h2><p>سجّل الدخول أولاً لاستخدام المحادثة الصوتية.</p><button class="btn" onclick="document.getElementById(\'edVcOv\').remove()">إغلاق</button>');return;}
+ var used=usedToday();
+ var cards=SCEN.map(function(s,i){
+  return '<button data-vc-scen="'+i+'" '+(used?'disabled':'')+' style="display:flex;gap:12px;align-items:center;width:100%;text-align:start;margin:8px 0;padding:14px;border-radius:16px;border:1px solid var(--line,#d6deea);background:var(--paper-2,#fff);color:inherit;font-family:inherit;cursor:pointer;opacity:'+(used?.55:1)+'">'
+  +'<span style="font-size:28px">'+s.icon+'</span><span><b>'+esc(s.ar)+'</b><br><small>مع '+esc(s.who)+' · مستوى '+s.level+'</small></span></button>';}).join('');
+ var o=overlay('<button data-vc-close style="float:inline-end" aria-label="إغلاق">✕</button>'
+  +'<h2>🎙️ محادثة صوتية تفاعلية</h2>'
+  +'<p>تكلّم بصوتك نحو ٥ دقائق مع شخصية ترد عليك وتسألك أسئلة متابعة. للمشتركين الاحترافي، جلسة واحدة باليوم.</p>'
+  +(used?'<p role="alert">استخدمت جلسة اليوم. ترجع لك جلسة جديدة بكرة إن شاء الله.</p>':'')
+  +cards);
+ o.querySelector('[data-vc-close]').onclick=close;
+ o.querySelectorAll('[data-vc-scen]').forEach(function(b){b.onclick=function(){start(SCEN[Number(b.dataset.vcScen)]);};});
+}
+function start(scen){
+ state={scen:scen,turns:0,history:[{role:'assistant',content:scen.open}],corrections:[],started:Date.now(),busy:false};
+ render();speak(scen.open,scen.voice);
+}
+function render(msg){
+ var s=state.scen;
+ var log=state.history.map(function(m){
+  var mine=m.role==='user';
+  return '<div style="display:flex;justify-content:'+(mine?'flex-start':'flex-end')+';margin:8px 0">'
+   +'<div dir="ltr" style="max-width:85%;padding:10px 14px;border-radius:16px;background:'+(mine?'#0f766e;color:#fff':'var(--paper-2,#fff);border:1px solid var(--line,#d6deea)')+'">'
+   +'<small>'+(mine?'You':esc(s.who))+'</small><br>'+esc(m.content)+'</div></div>';}).join('');
+ var left=MAXT-state.turns;
+ var o=overlay('<button data-vc-close style="float:inline-end" aria-label="إغلاق">✕</button>'
+  +'<h2>'+s.icon+' '+esc(s.ar)+' · '+esc(s.who)+'</h2>'
+  +'<p><small>الدور '+(state.turns+1)+' · باقي لك '+left+' ردود</small></p>'
+  +'<div id="edVcLog">'+log+'</div>'
+  +(msg?'<p role="alert">'+esc(msg)+'</p>':'')
+  +'<button id="edVcMic" class="btn" style="width:100%;padding:16px;font-size:18px;border-radius:16px">🎙️ اضغط وتكلّم</button>'
+  +'<div style="display:flex;gap:8px;margin-top:10px"><input id="edVcText" dir="ltr" placeholder="…or type here" style="flex:1;padding:12px;border-radius:12px;border:1px solid var(--line,#d6deea)">'
+  +'<button id="edVcSend" class="btn">إرسال</button></div>'
+  +'<button id="edVcEnd" style="width:100%;margin-top:12px;padding:12px;border-radius:12px">إنهاء الجلسة والتقرير</button>');
+ o.querySelector('[data-vc-close]').onclick=close;
+ o.querySelector('#edVcMic').onclick=listen;
+ o.querySelector('#edVcSend').onclick=function(){var v=o.querySelector('#edVcText').value.trim();if(v)send(v);};
+ o.querySelector('#edVcEnd').onclick=finish;
+ var logEl=o.querySelector('#edVcLog');if(logEl)logEl.scrollIntoView(false);
+}
+function listen(){
+ var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){render('التعرف على الصوت غير متاح على هذا الجهاز. اكتب ردك في الخانة تحت، ومو خطأك.');return;}
+ var r=new SR();r.lang='en-US';r.interimResults=false;r.maxAlternatives=3;
+ var btn=document.getElementById('edVcMic');if(btn)btn.textContent='🎙️ أسمعك… تكلّم الآن';
+ var got=false;
+ r.onresult=function(e){got=true;var t=e.results[0][0].transcript.trim();
+  if(t)send(t);else render('ما سمعت كلاماً واضحاً، ومو خطأك. قرّب الميكروفون وحاول مرة ثانية.');};
+ r.onerror=function(){if(!got)render('ما قدرت أسمعك، ومو خطأك. اسمح بالميكروفون وحاول مرة ثانية.');};
+ r.onend=function(){if(!got&&btn&&document.body.contains(btn))btn.textContent='🎙️ اضغط وتكلّم';};
+ try{r.start();}catch(e){render('تعذّر فتح الميكروفون، ومو خطأك. حاول مرة ثانية.');}
+}
+async function send(text){
+ if(!state||state.busy)return;state.busy=true;
+ state.history.push({role:'user',content:text});render('يفكّر…');
+ var cfg=window.SUPABASE_CONFIG||{},s=sess();
+ try{
+  var res=await fetch(String(cfg.url||'').replace(/\/$/,'')+'/functions/v1/ai-tutor',{method:'POST',
+   headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.access_token,'apikey':cfg.key},
+   body:JSON.stringify({messages:state.history,level:state.scen.level,mode:'chat',
+    scenario:'voice_chat_'+state.scen.id+(state.turns===0?'_new':''),ui_lang:'ar'})});
+  var j=await res.json().catch(function(){return{};});
+  if(res.status===403&&j.error==='pro_required'){state.busy=false;
+   overlay('<h2>🎙️ محادثة صوتية</h2><p>هذه الميزة للمشتركين الاحترافي (٢٠ ريالاً بالشهر).</p><button class="btn" onclick="document.getElementById(\'edVcOv\').remove()">إغلاق</button>');return;}
+  if(res.status===429){state.busy=false;markUsed();
+   render('خلصت جلسة اليوم. ترجع لك جلسة جديدة بكرة إن شاء الله.');return;}
+  if(!res.ok||!j.reply)throw new Error('ai');
+  markUsed();state.turns++;
+  if(Array.isArray(j.corrections))j.corrections.forEach(function(c){if(c&&(c.original||c.better))state.corrections.push(c);});
+  state.history.push({role:'assistant',content:String(j.reply)});
+  state.busy=false;
+  if(state.turns>=MAXT){finish();return;}
+  render();speak(String(j.reply),state.scen.voice);
+ }catch(e){state.busy=false;state.history.pop();
+  render('تعذّر الرد الآن، كلامك ما انحسب. حاول مرة ثانية.');}
+}
+function finish(){
+ if(!state)return;
+ var corr=state.corrections.slice(0,8);
+ corr.forEach(function(c){
+  try{if(window.__edErrBook)window.__edErrBook.add({kind:'write',
+   text:'محادثة صوتية: صحّح الجملة: '+String(c.original||''),
+   answer:String(c.better||''),why:String(c.why||''),src:'voice_chat'});}catch(e){}});
+ var good=state.history.filter(function(m){return m.role==='user';}).length;
+ var list=corr.length?corr.map(function(c){
+   return '<li dir="ltr" style="text-align:left"><s>'+esc(c.original||'')+'</s> → <b>'+esc(c.better||'')+'</b>'
+    +(c.why?'<br><span dir="rtl">'+esc(c.why)+'</span>':'')+'</li>';}).join('')
+  :'<li>ما رصدنا أخطاء تستحق التصحيح، أحسنت!</li>';
+ var o=overlay('<h2>📋 تقرير جلستك</h2>'
+  +'<p>تكلّمت '+good+' مرات في موقف «'+esc(state.scen.ar)+'». '
+  +(corr.length?'أخطاؤك تحت راحت لدفتر أخطائي ومراجعتك.':'')+'</p>'
+  +'<h3>أخطاء مصححة</h3><ul>'+list+'</ul>'
+  +'<button class="btn" style="width:100%;padding:14px;border-radius:14px" onclick="document.getElementById(\'edVcOv\').remove()">تمام</button>');
+ state=null;
+}
+function injectTile(){
+ var grid=document.getElementById('edTrainingIcons');
+ if(!grid||grid.querySelector('[data-vc-tile]'))return;
+ var b=document.createElement('button');b.className='edhi-tile';b.dataset.vcTile='1';
+ b.innerHTML='<span class="edhi-pro">احترافي</span>'
+  +'<span class="edhi-ico" style="background:#0f766e;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:26px">🎙️</span>'
+  +'<span class="edhi-lab">محادثة صوتية</span>';
+ b.onclick=open;grid.appendChild(b);
+}
+try{new MutationObserver(function(){injectTile();}).observe(document.body,{childList:true,subtree:true});}catch(e){}
+injectTile();
+window.__edVoiceChat={open:open,scenarios:SCEN,usedToday:usedToday,
+ _test:{start:start,send:send,finish:finish,state:function(){return state;}}};
+})();
+</script>
+
+<style id="english-diploma-lb-fixes">
+.edlb2-pod{height:auto!important;justify-content:flex-start!important;overflow:visible}
+.edlb2-pod.p1{min-height:272px}.edlb2-pod.p2{min-height:232px}.edlb2-pod.p3{min-height:202px}
+.edlb2-name{overflow-wrap:normal!important;word-break:normal!important;hyphens:none;font-size:.95rem}
+.edlb2-pod.p1 .edlb2-name{font-size:1rem}
+.edlb2-xp{white-space:normal;line-height:1.4}
+</style>
+<script id="english-diploma-lb-profile-fix">
+(function(){
+if(window.__edLbFix)return;window.__edLbFix=true;
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function sess(){try{var j=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}
+async function rpc(name,body){
+ var cfg=window.SUPABASE_CONFIG||{},s=sess();if(!cfg.url||!s)return{ok:false};
+ try{var r=await fetch(String(cfg.url).replace(/\/$/,'')+'/rest/v1/rpc/'+name,{method:'POST',
+  headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.access_token,'apikey':cfg.key},
+  body:JSON.stringify(body||{})});
+  var j=await r.json().catch(function(){return null;});
+  return{ok:r.ok,j:j,status:r.status};}catch(e){return{ok:false};}
+}
+function rowsOf(j){return Array.isArray(j)?j:(j&&Array.isArray(j.rows)?j.rows:[]);}
+async function resolve(userId,name){
+ if(userId)return userId;
+ var tries=[['ed_social_search',{p_q:name}],['ed_social_search',{p_query:name}],
+  ['ed_social_search',{p_search:name}],['ed_friend_code_lookup',{p_code:name}]];
+ for(var i=0;i<tries.length;i++){
+  var r=await rpc(tries[i][0],tries[i][1]);if(!r.ok)continue;
+  var rows=rowsOf(r.j);if(r.j&&r.j.user_id)rows=[r.j];
+  var exact=rows.filter(function(u){return (u.display_name||u.name)===name;})[0]||rows[0];
+  if(exact&&(exact.user_id||exact.id))return exact.user_id||exact.id;
+ }
+ return null;
+}
+function toast(t){try{if(typeof window.toast==='function')window.toast(t);}catch(e){}}
+async function openStudent(userId,name){
+ if(!sess()){toast('سجّل الدخول لفتح ملف الطالب');return;}
+ var uid=await resolve(userId,name);
+ if(!uid){toast('تعذّر فتح ملف هذا الطالب الآن، جرّب بعد قليل');return;}
+ var r=await rpc('ed_social_profile',{p_user:uid});
+ if(!r.ok||!r.j)r=await rpc('ed_social_card',{p_user:uid});
+ if(!r.ok||!r.j){toast('تعذّر فتح ملف هذا الطالب الآن، جرّب بعد قليل');return;}
+ var p=Array.isArray(r.j)?r.j[0]:r.j;if(!p){toast('تعذّر فتح ملف هذا الطالب الآن');return;}
+ var st=p.stats||p;
+ var pct=st.lessons_done!=null?Math.min(100,Math.round(st.lessons_done/167*100)):null;
+ var rel=p.relation||'';
+ var btn=rel==='self'?'<p>هذا حسابك</p>':rel==='friend'?'<p>🤝 صديق</p>'
+  :rel==='request_sent'?'<button disabled>⏳ طلب الصداقة قيد الانتظار</button>'
+  :'<button id="edLbFixAdd" class="btn" style="padding:12px 22px;border-radius:14px">➕ إضافة صديق</button>';
+ var o=document.createElement('div');o.className='edlb2-prof';o.id='edLbFixProf';
+ o.innerHTML='<button id="edLbFixClose" style="float:inline-end" aria-label="إغلاق">✕</button>'
+  +'<div class="edlb2-card"><h2 dir="auto">'+esc(p.display_name||p.name||name)+'</h2>'
+  +'<p>🎓 المستوى '+esc(st.level||p.level||'A1')+' · ⚡ '+(st.xp!=null?st.xp:(p.xp||0))+' XP'
+  +(pct!=null?' · 📈 نسبة التقدم '+pct+'%':'')+'</p>'+btn+'</div>';
+ document.body.appendChild(o);
+ o.querySelector('#edLbFixClose').onclick=function(){o.remove();};
+ var add=o.querySelector('#edLbFixAdd');
+ if(add)add.onclick=async function(){
+  add.disabled=true;
+  var rr=await rpc('ed_friend_request_send',{p_user:uid});
+  if(!rr.ok)rr=await rpc('ed_friend_request',{p_target:uid});
+  if(rr.ok){add.textContent='⏳ طلب الصداقة قيد الانتظار';toast('تم إرسال طلب الصداقة');}
+  else{add.disabled=false;toast('تعذّر إرسال الطلب الآن');}
+ };
+}
+document.addEventListener('click',function(e){
+ var el=e.target.closest&&e.target.closest('[data-lb2-user]');
+ if(!el)return;
+ e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+ openStudent(el.dataset.lb2User||'',el.dataset.lb2Name||'');
+},true);
+window.__edLbFixOpen=openStudent;
+})();
+</script>
+<script id="english-diploma-errbadge-stable">
+(function(){
+if(window.__edErrBadgeStable)return;window.__edErrBadgeStable=true;
+var KEY='ed-errbadge-last',opened=false;
+function cached(){try{return localStorage.getItem(KEY)||'';}catch(e){return '';}}
+function setCache(v){try{v?localStorage.setItem(KEY,v):localStorage.removeItem(KEY);}catch(e){}}
+function badges(){return document.querySelectorAll('#edHomeIcons .edhi-count');}
+function pin(){
+ badges().forEach(function(b){
+  var t=(b.textContent||'').trim();
+  if(t&&t!=='0'){if(cached()!==t)setCache(t);}
+  else if(!opened&&cached()){b.textContent=cached();}
+ });
+}
+document.addEventListener('click',function(e){
+ var tile=e.target.closest&&e.target.closest('#edHomeIcons .edhi-tile');
+ if(tile&&/دفتر أخطائي/.test(tile.textContent)){opened=true;setCache('');
+  setTimeout(function(){opened=false;},3000);}
+},true);
+try{new MutationObserver(function(){pin();}).observe(document.body,{childList:true,subtree:true,characterData:true});}catch(e){}
+pin();
+window.__edErrBadgeStablePin=pin;
+})();
+</script>
+
 </body></html>
