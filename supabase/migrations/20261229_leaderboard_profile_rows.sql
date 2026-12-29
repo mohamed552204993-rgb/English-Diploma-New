@@ -1,16 +1,35 @@
 -- Leaderboard redesign (2026-12-29): rows carry user_id + avatar_url so a
 -- tap opens the real student profile / add-friend. No email/phone exposed.
 --
--- Fourth, schema-drift-proof revision.
+-- Fifth, read-only revision.
 --
--- Live failures so far were all caused by assuming one exact live schema:
+-- Live failures so far:
 --   * "column p.student_name does not exist"
 --   * "column p.full_name does not exist"
 --   * "relation public.xp_events does not exist"
--- The xp_events name is not referenced by this file at all; it can only
--- have come from a stale SQL copy or from a broken live helper function
--- (get_leaderboard / season helpers). This revision therefore does not
--- depend on any live helper function or optional table:
+--   * "null value in column user_id of relation profiles violates
+--     not-null constraint" -- this file never inserts into profiles,
+--     but the fourth revision still CALLED live helper functions
+--     (ed_finalize_due / ed_ensure_season / ed_join_league) from inside
+--     the leaderboard functions. Those helpers write (season creation /
+--     league joining backfills profile rows), and because the season
+--     was computed in a DECLARE initializer -- which runs before the
+--     auth check in the function body -- even a verification call from
+--     the SQL Editor, where auth.uid() is null, triggered the write
+--     and produced a profiles row with a null user_id.
+--
+-- This revision is therefore strictly read-only:
+--   * No live helper function is called at all. The current season is
+--     derived by reading ed_league_seasons (if present) or this week's
+--     ed_league_members rows; league membership is read, never joined.
+--     Season creation/finalising and league joining stay wherever the
+--     existing app/server code already does them; this migration and
+--     every function it defines only read.
+--   * Every function defined here is marked STABLE (or IMMUTABLE), so
+--     Postgres itself rejects any data modification attempted inside
+--     them, including through a trigger on a table they touch.
+--   * The season is computed inside the function body, after the auth
+--     check, never in a DECLARE initializer.
 --
 -- Confirmed live / used as the core data source:
 --   * public.ed_xp_totals      (verified live with real rows)
@@ -20,13 +39,13 @@
 --   * auth.users / auth.uid()  (Supabase Auth)
 --
 -- Optional, checked for existence at runtime and read dynamically only
--- if present (missing or broken => clean fallback, never an error):
+-- if present (missing => clean fallback, never an error):
 --   * public.ed_league_seasons, public.ed_league_standing,
 --     public.ed_awards
---   * public.ed_finalize_due(), public.ed_ensure_season(),
---     public.ed_join_league(uuid, uuid)
 --
--- Never referenced, directly or indirectly as a requirement:
+-- Never called or referenced, directly or indirectly:
+--   * public.ed_finalize_due(), public.ed_ensure_season(),
+--     public.ed_join_league(...)  (live helpers that write)
 --   * public.xp_events / public.ed_xp_events
 --   * public.ed_tier_name(...)  (tier names are computed locally below)
 --   * composite row types such as public.ed_league_seasons as a
@@ -144,37 +163,18 @@ language sql stable security definer set search_path = pg_catalog, public as $$
 $$;
 
 -- Current season as jsonb {id, week_start, week_end}; id may be null.
--- Optional live helpers are tried first (preserving the old lazy
--- finalise/ensure behaviour when they work); a missing or broken helper
--- -- e.g. one referencing a non-existent xp_events table -- is caught
--- and ignored. Then the seasons table is consulted if it exists, and
--- finally the season is derived from this week's league members.
+-- Read-only derivation: the seasons table is consulted if it exists,
+-- otherwise the season is derived from this week's league members.
+-- No live helper (ed_ensure_season / ed_finalize_due) is called, so
+-- reading the leaderboard can never create a season or a profile row.
 create or replace function public.ed_lb_current_season()
 returns jsonb
-language plpgsql security definer set search_path = pg_catalog, public as $$
+language plpgsql stable security definer set search_path = pg_catalog, public as $$
 declare
   ws date := public.ed_lb_week_start();
   we date := public.ed_lb_week_start() + 6;
-  j jsonb;
   sid uuid;
 begin
-  begin
-    execute 'select public.ed_finalize_due()';
-  exception when others then
-    null;
-  end;
-  begin
-    execute 'select to_jsonb(public.ed_ensure_season())' into j;
-    sid := public.ed_lb_uuid(j ->> 'id');
-    if sid is not null
-       and (public.ed_lb_date(j ->> 'week_start') is null
-            or public.ed_lb_date(j ->> 'week_start') = ws) then
-      return jsonb_build_object('id', sid, 'week_start', ws, 'week_end', we);
-    end if;
-  exception when others then
-    null;
-  end;
-
   select public.ed_lb_uuid(r ->> 'id') into sid
     from public.ed_lb_rows('ed_league_seasons') r
    where public.ed_lb_date(r ->> 'week_start') = ws
@@ -274,17 +274,19 @@ revoke all on function public.ed_avatar_url(uuid) from public, anon, authenticat
 
 -- --------------------------------------------------------------- leaderboards
 create or replace function public.ed_leaderboard_global(p_limit int default 50)
-returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+returns jsonb language plpgsql stable security definer set search_path = pg_catalog, public as $$
 declare
   uid uuid := auth.uid();
   lim int := least(100, greatest(1, coalesce(p_limit, 50)));
-  season jsonb := public.ed_lb_current_season();
-  sid uuid := public.ed_lb_uuid(season ->> 'id');
+  season jsonb;
+  sid uuid;
   rows jsonb; me jsonb; total_players int;
 begin
   if uid is null then
     return jsonb_build_object('ok', false, 'reason', 'auth_required');
   end if;
+  season := public.ed_lb_current_season();
+  sid := public.ed_lb_uuid(season ->> 'id');
 
   with totals as (select * from public.ed_lb_totals() where total_xp > 0),
   members as (
@@ -332,17 +334,19 @@ begin
 end $$;
 
 create or replace function public.ed_leaderboard_weekly(p_limit int default 50)
-returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+returns jsonb language plpgsql stable security definer set search_path = pg_catalog, public as $$
 declare
   uid uuid := auth.uid();
   lim int := least(100, greatest(1, coalesce(p_limit, 50)));
-  season jsonb := public.ed_lb_current_season();
-  sid uuid := public.ed_lb_uuid(season ->> 'id');
+  season jsonb;
+  sid uuid;
   rows jsonb; me jsonb; total_players int;
 begin
   if uid is null then
     return jsonb_build_object('ok', false, 'reason', 'auth_required');
   end if;
+  season := public.ed_lb_current_season();
+  sid := public.ed_lb_uuid(season ->> 'id');
 
   with members as (
     select distinct on (m.user_id) m.user_id, m.weekly_xp, m.tier, m.joined_at
@@ -376,18 +380,17 @@ begin
     'week_end', season ->> 'week_end');
 end $$;
 
--- My league group. Joining is attempted only through the optional live
--- helper when it exists and works; otherwise this is a clean read of the
--- confirmed ed_league_members table (no assumed groups/seasons/awards).
+-- My league group: a clean read of the confirmed ed_league_members
+-- table. Membership is never created here (no ed_join_league call);
+-- a student who has not joined yet simply reads as an empty group.
 create or replace function public.ed_my_league()
-returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+returns jsonb language plpgsql stable security definer set search_path = pg_catalog, public as $$
 declare
   uid uuid := auth.uid();
-  season jsonb := public.ed_lb_current_season();
-  sid uuid := public.ed_lb_uuid(season ->> 'id');
-  ws date := public.ed_lb_date(season ->> 'week_start');
-  we date := public.ed_lb_date(season ->> 'week_end');
-  mj jsonb;
+  season jsonb;
+  sid uuid;
+  ws date;
+  we date;
   my_group uuid; my_tier int := 0; my_weekly int := 0;
   rows jsonb; my_rank int; group_size int := 0;
   awards jsonb := '[]'::jsonb; tot int := 0;
@@ -395,21 +398,12 @@ begin
   if uid is null then
     return jsonb_build_object('ok', false, 'reason', 'auth_required');
   end if;
+  season := public.ed_lb_current_season();
+  sid := public.ed_lb_uuid(season ->> 'id');
+  ws := public.ed_lb_date(season ->> 'week_start');
+  we := public.ed_lb_date(season ->> 'week_end');
 
   if sid is not null then
-    begin
-      execute 'select to_jsonb(public.ed_join_league($1, $2))'
-        into mj using uid, sid;
-    exception when others then
-      mj := null;
-    end;
-  end if;
-
-  if mj is not null and public.ed_lb_uuid(mj ->> 'user_id') = uid then
-    my_group := public.ed_lb_uuid(mj ->> 'group_id');
-    my_tier := least(7, greatest(0, coalesce(public.ed_lb_int(mj ->> 'tier'), 0)));
-    my_weekly := greatest(0, coalesce(public.ed_lb_int(mj ->> 'weekly_xp'), 0));
-  elsif sid is not null then
     select m.group_id, m.tier, m.weekly_xp
       into my_group, my_tier, my_weekly
       from public.ed_lb_members() m
@@ -492,7 +486,7 @@ begin
   end if;
 end $$;
 create or replace function public.get_leaderboard()
-returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+returns jsonb language plpgsql stable security definer set search_path = pg_catalog, public as $$
 begin
   return public.ed_leaderboard_global(50);
 end $$;
