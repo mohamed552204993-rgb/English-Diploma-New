@@ -27098,7 +27098,7 @@ html[data-theme="dark"] .edApErr,body.dark .edApErr{color:#fca5a5}
 (function(){
 'use strict';
 if(window.__edAudioPacks)return;
-var RELEASE_BASE='https://github.com/mohamed552204993-rgb/English-Diploma-New/releases/download/audio-packs-2026.12.28.1/';
+var RELEASE_BASE='https://github.com/mohamed552204993-rgb/English-Diploma-New/releases/download/audio-packs-2026.12.30.1/';
 /* manifest lives on main via raw.githubusercontent (CORS *); Release
    assets themselves send no CORS headers, so packs download through
    the native bridge in the Android app, never via in-page fetch */
@@ -27233,9 +27233,9 @@ async function dropPartial(meta){
   await c.delete(partialKey(meta));}catch(e){}
  partialInfo[meta.pack]=0;
 }
-function ttsKey(text,voice){
+function ttsKey(text,voice,slow){
  return 'https://seerwlfzfbiunhghynch.supabase.co/functions/v1/tts?lang=en-US&voice='+
-  encodeURIComponent(voice||'female')+'&v=7&text='+
+  encodeURIComponent(voice||'female')+(slow?'&pace=slow':'')+'&v=8&text='+
   encodeURIComponent(String(text).slice(0,200));
 }
 async function sha256Hex(buf){
@@ -27301,7 +27301,7 @@ async function unpack(meta,buf){
  var off=12+hlen,put=0,skipped=0;
  for(var n=0;n<files.length;n++){
   var text=files[n][0],voice=voices[files[n][1]]||'female',size=files[n][2];
-  var key=ttsKey(text,voice);
+  var key=ttsKey(text,voice,files[n][3]===1);
   pinSet[pinHash(key)]=1;
   if(existing[key]){skipped++;}
   else{
@@ -27318,7 +27318,7 @@ async function unpack(meta,buf){
  }
  /* verify a sample actually landed with the right size */
  if(files.length){
-  var f0=files[0],k0=ttsKey(f0[0],voices[f0[1]]||'female');
+  var f0=files[0],k0=ttsKey(f0[0],voices[f0[1]]||'female',f0[3]===1);
   var hit=await cache.match(k0);
   if(!hit)throw new Error('verify missing clip');
   var hb=await hit.blob();
