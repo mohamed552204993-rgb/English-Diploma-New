@@ -24,6 +24,7 @@ body[data-tab="profile"] #dsTop .ttl{white-space:nowrap!important;overflow:visib
 .edv3 > .sec{display:none!important}
 .edv3 [data-edr-progress]{display:none!important}
 .edv3 #edSubCard .edPlans{display:none!important}
+.edv3 .ed-tr-wrap{display:none!important}
 /* header card */
 .edv3 .dsh.edv3-head{display:flex;align-items:center;gap:14px;margin:0 0 12px;padding:16px 14px;border-radius:22px;background:var(--paper,#fff);border:1px solid var(--line,#E1E6F0);box-shadow:var(--sh-1,0 1px 2px rgba(16,27,51,.06))}
 .edv3 .edv3-head .av{width:66px;height:66px;border-radius:50%;background:linear-gradient(140deg,#0f766e 0%,#14b8a6 100%);color:#fff;display:grid;place-items:center;font-weight:900;font-size:1.65rem;flex:none;border:3px solid var(--paper,#fff);box-shadow:0 6px 16px rgba(15,118,110,.28)}
@@ -382,6 +383,18 @@ var st=pg.querySelector('.edv3-stats');if(st)refreshStats(st);
  if(st&&subEl&&subEl.parentNode===pg&&subEl.previousElementSibling!==st)st.after(subEl);
 ensureSub(pg);
  refreshBadgeCount(pg);
+ /* some layers rebuild their blocks a moment after the page is drawn: keep
+    the old blocks hidden and the redeem form inside our panel. */
+ var legacy=['edLbProfile','edSupCard'];
+ for(var li=0;li<legacy.length;li++){var ln=document.getElementById(legacy[li]);if(ln&&ln.getAttribute('data-edv3-hide')!=='1')ln.setAttribute('data-edv3-hide','1');}
+ try{[].slice.call(pg.querySelectorAll(':scope > .sec, :scope > .list, [data-edr-progress]')).forEach(hideNode);}catch(e){}
+ var rp=pg.querySelector('#edv3RedeemPanel'),rr=pg.querySelector('#edv3RedeemRow');
+ if(rp&&rr){
+  var ci=document.getElementById('edRedeemCode'),cb=document.getElementById('edRedeemBtn'),cm=document.getElementById('edRedeemMsg');
+  if(ci&&ci.parentNode!==rr){rr.innerHTML='';rr.appendChild(ci);}
+  if(cb&&cb.parentNode!==rr)rr.appendChild(cb);
+  if(cm&&cm.parentNode!==rp)rp.appendChild(cm);
+ }
  /* font-size control is injected slightly later by its own layer */
  var fs=document.getElementById('edFontSize');
  if(fs&&!fs.getAttribute('data-edv3-hide')){
