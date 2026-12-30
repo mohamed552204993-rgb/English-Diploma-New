@@ -21105,8 +21105,8 @@ var SECS={`,
   try {
     const swP = 'www/sw.js';
     const swA = fs.readFileSync(swP, 'utf8');
-    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v61'), 'utf8');
-    console.log('PROFILE-V3: service worker cache bumped to v61.');
+    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v62'), 'utf8');
+    console.log('PROFILE-V3: service worker cache bumped to v62.');
   } catch (e) { console.log('PROFILE-V3: sw bump skipped: ' + e.message); }
 }
 fs.writeFileSync(file, html, 'utf8');

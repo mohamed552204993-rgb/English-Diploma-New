@@ -67,6 +67,20 @@ body[data-tab="profile"] #dsTop .ttl{white-space:nowrap!important;overflow:visib
 .edv3 .edv3-tile[aria-expanded="true"]{border-color:var(--edv3-green);background:var(--edv3-green-soft)}
 .edv3 .edv3-tic{display:grid;place-items:center;width:40px;height:40px;border-radius:14px;background:var(--edv3-green-soft);color:var(--edv3-green)}
 .edv3 .edv3-tic .ic{width:21px;height:21px}
+/* admin panel card (owner/admin account only; hidden by default) */
+.edv3 #edv3AdmTile{display:flex;align-items:center;gap:12px;width:100%;margin:10px 0 0;padding:10px 12px;min-height:62px;border-radius:18px;background:linear-gradient(135deg,color-mix(in srgb,#b45309 10%,var(--paper,#fff)) 0%,var(--paper,#fff) 72%);border:1px solid color-mix(in srgb,#b45309 30%,var(--line,#E1E6F0));box-shadow:var(--sh-1,0 1px 2px rgba(16,27,51,.06));color:var(--ink,#172033);font:inherit;text-align:start;cursor:pointer;transition:transform .14s}
+.edv3 #edv3AdmTile:active{transform:scale(.98)}
+.edv3 #edv3AdmTile[hidden]{display:none!important}
+.edv3 #edv3AdmTile .edv3-adm-ic{display:grid;place-items:center;width:40px;height:40px;border-radius:14px;flex:none;background:color-mix(in srgb,#b45309 16%,var(--paper,#fff));color:#b45309}
+:root[data-theme="dark"] .edv3 #edv3AdmTile .edv3-adm-ic{color:#fbbf24}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .edv3 #edv3AdmTile .edv3-adm-ic{color:#fbbf24}}
+.edv3 #edv3AdmTile .edv3-adm-ic .ic{width:21px;height:21px}
+.edv3 #edv3AdmTile .edv3-adm-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.edv3 #edv3AdmTile .edv3-adm-tx b{font-size:.9rem;font-weight:900;color:var(--ink,#172033)}
+.edv3 #edv3AdmTile .edv3-adm-tx small{font-size:.76rem;font-weight:600;color:var(--muted,#566178);line-height:1.5}
+.edv3 #edv3AdmTile .chev{color:#b45309;flex:none}
+:root[data-theme="dark"] .edv3 #edv3AdmTile .chev{color:#fbbf24}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .edv3 #edv3AdmTile .chev{color:#fbbf24}}
 /* preferences */
 .edv3 .edv3-prefs{border-radius:22px;background:var(--paper,#fff);border:1px solid var(--line,#E1E6F0);box-shadow:var(--sh-1,0 1px 2px rgba(16,27,51,.06));padding:2px 14px}
 .edv3 .edv3-pref{padding:12px 0;border-bottom:1px solid var(--line,#E1E6F0)}
@@ -135,7 +149,8 @@ var IC={
  download:'<path d="M12 2v14"/><path d="m19 9-7 7-7-7"/><path d="M5 22h14"/>',
  lock:'<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
  chev:'<path d="m9 18 6-6-6-6"/>',
- gift:'<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/>'
+ gift:'<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/>',
+ wrench:'<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>'
 };
 function svg(name,cls){return '<svg class="ic'+(cls?' '+cls:'')+'" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+(IC[name]||'')+'</svg>';}
 
@@ -166,6 +181,27 @@ function planNow(){
  if(t.indexOf('الاحترافية')>=0)return 'pro';
  if(t.indexOf('المجانية')>=0)return 'free';
  return isProLS()?'pro':'';
+}
+/* ---- admin tile: shown only when the current session is an admin account.
+   Same server check the support layer uses (support function, action whoami
+   → is_admin); nothing is granted locally and the server still guards every
+   admin action. Hidden by default so a normal student never sees it. ---- */
+var admTok='',admState='unknown',admBusy=false,admTry=0;
+function admSession(){try{var j=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}
+function checkAdminTile(){
+ var s=admSession(),tok=s?String(s.access_token).slice(-24):'';
+ if(tok!==admTok){admTok=tok;admState='unknown';admTry=0;admBusy=false;}
+ if(!tok){admState='no';return;}
+ if(admState!=='unknown'||admBusy)return;
+ var now=Date.now();if(now-admTry<4000)return;admTry=now;admBusy=true;
+ var c=window.SUPABASE_CONFIG||{};
+ if(!c.url){admBusy=false;admState='no';return;}
+ try{
+  fetch(String(c.url).replace(/\/$/,'')+'/functions/v1/support',{method:'POST',headers:{'Content-Type':'application/json','apikey':c.key,'Authorization':'Bearer '+s.access_token},body:JSON.stringify({action:'whoami'})})
+   .then(function(r){return r.json();})
+   .then(function(j){admBusy=false;if(j&&typeof j.is_admin==='boolean'){admState=j.is_admin?'yes':'no';schedule();}})
+   .catch(function(){admBusy=false;});
+ }catch(e){admBusy=false;}
 }
 function statsData(){
  var o={xp:0,streak:0,done:0,total:0,stars:0};
@@ -269,6 +305,18 @@ function bind(pg){
  };
  var sup=pg.querySelector('#edv3SupTile');
  if(sup)sup.onclick=function(){var b=document.getElementById('edSupBtn');if(b)b.click();};
+ var adm=pg.querySelector('#edv3AdmTile');
+ if(adm)adm.onclick=function(){
+  /* open the admin panel through the support layer's own admin button
+     (#edAdmBtn, created only after its server check returned is_admin=true);
+     the opener itself stays unexposed on window. */
+  var n=0;
+  (function tap(){
+   var b=document.getElementById('edAdmBtn');
+   if(b){try{b.click();}catch(e){}return;}
+   if(++n<25)setTimeout(tap,200);
+  })();
+ };
  var rd=pg.querySelector('#edv3RedeemTile'),rp=pg.querySelector('#edv3RedeemPanel');
  if(rd&&rp)rd.onclick=function(){
   var open=rp.hasAttribute('hidden');
@@ -339,6 +387,7 @@ function restructure(pg){
     '<button type="button" class="edv3-tile" id="edv3SupTile"><span class="edv3-tic">'+svg('support')+'</span><span>الدعم الفني</span></button>'+
     '<button type="button" class="edv3-tile" id="edv3RedeemTile" aria-expanded="false"><span class="edv3-tic">'+svg('ticket')+'</span><span>تفعيل كود</span></button>'+
    '</div>'+
+   '<button type="button" class="edv3-admcard" id="edv3AdmTile" hidden><span class="edv3-adm-ic">'+svg('wrench')+'</span><span class="edv3-adm-tx"><b>لوحة الإدارة</b><small>البلاغات والإحصائيات وحسابات المستخدمين</small></span>'+svg('chev','chev flip')+'</button>'+
    '<div class="edv3-panel" id="edv3RedeemPanel" hidden>'+
     '<p>أدخل كود دعوة صديق أو كوداً ترويجياً لتفعيله على حسابك.</p>'+
     '<div class="edv3-redeem-row" id="edv3RedeemRow"></div>'+
@@ -383,6 +432,15 @@ var st=pg.querySelector('.edv3-stats');if(st)refreshStats(st);
  if(st&&subEl&&subEl.parentNode===pg&&subEl.previousElementSibling!==st)st.after(subEl);
 ensureSub(pg);
  refreshBadgeCount(pg);
+ /* admin tile: only for an admin session (hidden by default, no flash) */
+ var admTile=pg.querySelector('#edv3AdmTile');
+ if(admTile){
+  checkAdminTile();
+  var admShow=admState==='yes';
+  if(admShow===admTile.hasAttribute('hidden')){
+   if(admShow)admTile.removeAttribute('hidden');else admTile.setAttribute('hidden','');
+  }
+ }
  /* some layers rebuild their blocks a moment after the page is drawn: keep
     the old blocks hidden and the redeem form inside our panel. */
  var legacy=['edLbProfile','edSupCard'];
