@@ -1,0 +1,64 @@
+name: Publish new audio (extra pack)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/20 * * * *'
+permissions:
+  contents: write
+concurrency:
+  group: audio-extra-pack
+  cancel-in-progress: false
+jobs:
+  extra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+      - name: Build extra pack from new Supabase clips
+        id: build
+        run: |
+          set -euo pipefail
+          python3 audio-extra/build_extra.py
+          if [ -f audio-extra/extra-state.txt ] && grep -q '^built ' audio-extra/extra-state.txt; then
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish extra pack Release and summary
+        if: steps.build.outputs.built == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="audio-extra"
+          ls -lh audio-extra/dist-extra
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" audio-extra/dist-extra/* --clobber
+            for n in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do
+              keep=0
+              for f in audio-extra/dist-extra/*; do
+                [ "$(basename "$f")" = "$n" ] && keep=1
+              done
+              [ "$keep" = "0" ] && gh release delete-asset "$TAG" "$n" -y
+            done
+          else
+            gh release create "$TAG" audio-extra/dist-extra/* \
+              --title "Audio extra (new clips)" \
+              --notes "New English clips generated after the base audio packs. Rebuilt automatically from the Supabase queue ed_audio_new."
+          fi
+          gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"'
+      - name: Update extra summary on audio-extra branch
+        if: steps.build.outputs.built == 'true'
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/extra-branch && mkdir -p /tmp/extra-branch/audio-packs
+          cp audio-extra/dist-extra/extra-summary.json /tmp/extra-branch/audio-packs/extra-summary.json
+          cd /tmp/extra-branch
+          git init -q
+          git checkout -q -b audio-extra
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git add audio-packs/extra-summary.json
+          git commit -q -m "extra audio summary $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/audio-extra
