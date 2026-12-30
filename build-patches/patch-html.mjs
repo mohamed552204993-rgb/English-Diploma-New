@@ -2,6 +2,16 @@ import fs from 'node:fs';
 
 const file = 'www/index.html';
 let html = fs.readFileSync(file, 'utf8');
+// Resolve helper files that live next to this script. CI runs the script by
+// absolute path while cwd is the extracted project dir (which only carries an
+// older build-patches copy), so relative 'build-patches/...' paths miss them.
+function bpText(name){
+  const cands=[];
+  try{cands.push(decodeURIComponent(new URL('./'+name, import.meta.url).pathname));}catch(e){}
+  cands.push('build-patches/'+name, name);
+  for(const c of cands){ try{ return fs.readFileSync(c,'utf8'); }catch(e){} }
+  return null;
+}
 
 // Point every embedded Supabase client configuration at the project the
 // owner actually controls (seerwlfzfbiunhghynch, verified 2026-12-20).
@@ -20988,9 +20998,9 @@ function openLesson(l){
     'text card button row');
   /* 7) merge the missing Oxford A1/A2 words into the tap-to-translate dictionary */
   try {
-    const oxPath = 'build-patches/oxford-extra.json';
-    if (fs.existsSync(oxPath)) {
-      const ox = JSON.parse(fs.readFileSync(oxPath, 'utf8'));
+    const oxRaw = bpText('oxford-extra.json');
+    if (oxRaw) {
+      const ox = JSON.parse(oxRaw);
       const reDict = /(<script type="application\/json" id="ed-extra-dict-data"[^>]*>)([\s\S]*?)(<\/script>)/;
       const mm = html.match(reDict);
       if (mm) {
@@ -21051,7 +21061,9 @@ var SECS={`,
     'score text');
   /* 5) inject the layer script */
   if (!html.includes('id="ed-phase-c"')) {
-    const layer = fs.readFileSync('build-patches/phase-c-layer.js', 'utf8');
+    const layerRaw = bpText('phase-c-layer.js');
+    if (!layerRaw) throw new Error('PHASE-C: phase-c-layer.js not found next to patch-html.mjs');
+    const layer = layerRaw;
     const at = html.lastIndexOf('</body>');
     if (at < 0) throw new Error('PHASE-C: </body> not found');
     html = html.slice(0, at) + '<script id="ed-phase-c">\n' + layer + '\n</script>\n' + html.slice(at);
