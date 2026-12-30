@@ -15780,6 +15780,7 @@ hud.innerHTML='<button type="button" id="edHudBtn" aria-label="Energy and gems">
 /* in-flow strip between sticky header and #dsMain: reserves its own
    space, so it can never cover header icons or the CEFR level pill */
 function placeHud(){var main=document.getElementById('dsMain');
+ if(window.__edPlaceHud){try{if(window.__edPlaceHud()===true)return;}catch(e){}}
  if(main&&main.parentNode){if(hud.parentNode!==main.parentNode||hud.nextSibling!==main)main.parentNode.insertBefore(hud,main);}
  else if(!hud.parentNode)document.body.appendChild(hud);}
 placeHud();setInterval(placeHud,1500);
@@ -30196,14 +30197,15 @@ function abandon(){
 function ensureChip(container){
  if(!attempt||!container)return;
  var chip=document.getElementById('edLessonTimeChip');
- if(chip&&chip.parentNode===container)return;
+ if(chip&&container.contains&&container.contains(chip)&&(chip.parentNode===container||(chip.closest&&chip.closest('#edpHdrSticky'))))return;
  if(chip)chip.remove();
  chip=document.createElement('div');
  chip.id='edLessonTimeChip';
  chip.style.cssText='display:flex;align-items:center;gap:10px;justify-content:space-between;margin:8px 0;padding:8px 12px;border-radius:12px;background:#f0fdfa;border:1px solid #99f6e4;color:#0f766e;font-weight:800';
  chip.innerHTML='<span>⏱️ وقت الدرس <span id="edLessonTimeClock">'+clock(elapsed())+'</span></span>'+
   '<button type="button" id="edLessonTimeDelete" style="border:1px solid #fca5a5;background:#fff;color:#b91c1c;border-radius:99px;padding:6px 12px;font-weight:800;cursor:pointer;font-family:inherit">حذف المحاولة</button>';
- container.insertBefore(chip,container.firstChild);
+ var box=container.querySelector?container.querySelector('#edpHdrSticky'):null;
+ if(box)box.insertBefore(chip,box.firstChild);else container.insertBefore(chip,container.firstChild);
  var del=chip.querySelector('#edLessonTimeDelete');
  del.onclick=function(){
   abandon();
@@ -35428,4 +35430,92 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 })();
 
 </script>
+<style id="english-diploma-lesson-head-css">
+/* Lesson header (Mohammed 2026-12-31): timer chip + back/title + progress bar
+   stay fixed at the top while the explanation/exercise card scrolls under
+   them; energy ⚡ and gems 💎 sit in that header (and in the level map head).
+   overflow-x:clip (not hidden) keeps position:sticky working on html/body. */
+html,body{overflow-x:clip!important}
+#edpHdrSticky{position:sticky;top:0;z-index:46;background:var(--bg,#f7f8fc);margin:0 -14px 6px;padding:6px 14px 4px;box-shadow:0 8px 16px -12px rgba(15,23,42,.35)}
+#edpHdrSticky .edp-head{margin-bottom:4px;gap:8px;min-height:44px}
+#edpHdrSticky .edp-head > div{min-width:0;flex:1 1 auto}
+#edpHdrSticky .edp-head h1{font-size:1.08rem;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#edpHdrSticky .edp-head small{display:block;font-size:.74rem;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#edpHdrSticky .edp-back{width:38px;height:38px;min-width:38px;border-radius:12px;font-size:1.25rem}
+#edpHdrSticky .edp-pbar{margin:2px 0 2px;height:8px}
+#edpHdrSticky #edLessonTimeChip{margin:0 0 6px!important;padding:4px 8px!important;font-size:.8rem!important;border-radius:11px!important;gap:8px!important;background:var(--paper,#f0fdfa)!important;border-color:#99f6e4!important;color:#0f766e!important}
+#edpHdrSticky #edLessonTimeDelete{padding:3px 9px!important;font-size:.74rem!important;background:var(--paper,#fff)!important}
+html[data-theme="dark"] #edpHdrSticky{background:#0b1120}
+html[data-theme="dark"] #edpHdrSticky #edLessonTimeChip{background:#0b2e2a!important;border-color:#115e59!important;color:#5eead4!important}
+html[data-theme="dark"] #edpHdrSticky #edLessonTimeDelete{background:#131d2e!important;border-color:#7f1d1d!important;color:#fca5a5!important}
+#edpHdrSlot{margin-inline-start:auto;display:flex;align-items:center;flex:0 0 auto}
+#edpHdrSlot #edHud,.edp-page .edp-head #edHud{display:flex!important;position:static!important;margin:0!important;padding:0!important;min-height:0!important;max-width:none!important;flex-wrap:nowrap!important;gap:5px!important;justify-content:flex-end!important}
+#edpHdrSlot #edHud button,.edp-page .edp-head #edHud button{min-height:32px!important;padding:4px 9px!important;font-size:.82rem!important;border-radius:999px!important}
+#edpHdrSlot #edHud .en,.edp-page .edp-head #edHud .en{color:#b45309}
+#edpHdrSlot #edHud .gm,.edp-page .edp-head #edHud .gm{color:#0e7490}
+html[data-theme="dark"] #edpHdrSlot #edHud button,html[data-theme="dark"] .edp-page .edp-head #edHud button{background:#131d2e!important;border-color:rgba(255,255,255,.22)!important;color:#f1f5f9!important}
+html[data-theme="dark"] #edpHdrSlot #edHud .en,html[data-theme="dark"] .edp-page .edp-head #edHud .en{color:#fbbf24}
+html[data-theme="dark"] #edpHdrSlot #edHud .gm,html[data-theme="dark"] .edp-page .edp-head #edHud .gm{color:#67e8f9}
+/* level map head: title + energy/gems on one row, wraps cleanly on narrow screens */
+.edp-page .edp-head{flex-wrap:wrap;row-gap:6px}
+.edp-page .edp-head > div{min-width:0;flex:1 1 auto}
+@media(max-width:370px){
+ #edpHdrSticky .edp-head h1{font-size:1rem}
+ #edpHdrSlot #edHud button{min-height:30px!important;padding:3px 7px!important;font-size:.76rem!important}
+ .edp-page .edp-head h1{font-size:1.12rem}
+}
+</style>
+<script id="english-diploma-lesson-head">
+(function(){
+'use strict';
+if(window.__edLessonHead)return;
+/* energy/gems strip: a slot inside the lesson header or the level-map header
+   claims the HUD; everywhere else the original placement stays in charge. */
+window.__edPlaceHud=function(){
+  try{
+    var hud=document.getElementById('edHud');
+    if(!hud)return false;
+    var slot=document.getElementById('edpHdrSlot')||document.querySelector('.edp-page .edp-head #edpHdrSlot');
+    if(slot){
+      if(hud.parentNode!==slot)slot.appendChild(hud);
+      return true;
+    }
+    return false;
+  }catch(e){return false;}
+};
+function wrap(){
+  try{
+    var act=document.querySelector('.edp-act');
+    if(!act)return;
+    var box=document.getElementById('edpHdrSticky');
+    if(box&&box.parentNode!==act)box=null;
+    var head=act.querySelector(':scope > .edp-head')||(box?box.querySelector('.edp-head'):null);
+    if(!head)return;
+    if(!box){box=document.createElement('div');box.id='edpHdrSticky';act.insertBefore(box,act.firstChild);}
+    var chip=document.getElementById('edLessonTimeChip');
+    if(chip&&chip.parentNode!==box&&act.contains(chip))box.insertBefore(chip,box.firstChild);
+    if(head.parentNode!==box)box.appendChild(head);
+    var pbar=act.querySelector(':scope > .edp-pbar');
+    if(pbar&&pbar.parentNode!==box)box.appendChild(pbar);
+    if(!head.querySelector('#edpHdrSlot')){var s=document.createElement('span');s.id='edpHdrSlot';head.appendChild(s);}
+    window.__edPlaceHud();
+  }catch(e){}
+}
+/* level map header: add the same slot */
+function mapHead(){
+  try{
+    var h=document.querySelector('.edp-page .edp-head');
+    if(!h||h.querySelector('#edpHdrSlot'))return;
+    var s=document.createElement('span');s.id='edpHdrSlot';h.appendChild(s);
+    window.__edPlaceHud();
+  }catch(e){}
+}
+function all(){wrap();mapHead();}
+try{new MutationObserver(all).observe(document.body,{childList:true,subtree:true});}catch(e){}
+setInterval(all,700);
+setTimeout(all,300);
+window.__edLessonHead={wrap:wrap,mapHead:mapHead};
+})();
+</script>
+
 </body></html>

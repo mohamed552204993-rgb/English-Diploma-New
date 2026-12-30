@@ -21337,4 +21337,48 @@ var SECS={`,
     console.log('EXAM-PREP: service worker cache bumped to v68.');
   } catch (e) { console.log('EXAM-PREP: sw bump skipped: ' + e.message); }
 }
+
+/* ===== LESSON-HEAD (2026-12-31): sticky lesson header + energy/gems in it =====
+   Owner (video 2026-12-31): the lesson header (timer chip + back/title +
+   progress bar) must not scroll away with the card; the energy ⚡ and gems 💎
+   strip must also be visible inside lessons and on the level map. Only layout
+   and placement change: same timer logic, same energy numbers/sheet, no DB,
+   lesson content, energy rules or subscription logic touched. */
+{
+  const must1 = (a, b, label) => {
+    const n = html.split(a).length - 1;
+    if (n !== 1) throw new Error('LESSON-HEAD anchor ' + label + ': found ' + n);
+    html = html.replace(a, () => b);
+  };
+  /* 1) energy strip: let a slot claim the HUD before the default placement */
+  must1(
+    "function placeHud(){var main=document.getElementById('dsMain');\n if(main&&main.parentNode){",
+    "function placeHud(){var main=document.getElementById('dsMain');\n if(window.__edPlaceHud){try{if(window.__edPlaceHud()===true)return;}catch(e){}}\n if(main&&main.parentNode){",
+    'placeHud');
+  /* 2) lesson timer chip: keep it inside the sticky header box */
+  must1(
+    " if(chip&&chip.parentNode===container)return;\n if(chip)chip.remove();",
+    " if(chip&&container.contains&&container.contains(chip)&&(chip.parentNode===container||(chip.closest&&chip.closest('#edpHdrSticky'))))return;\n if(chip)chip.remove();",
+    'ensureChip-keep');
+  must1(
+    " container.insertBefore(chip,container.firstChild);\n var del=chip.querySelector('#edLessonTimeDelete');",
+    " var box=container.querySelector?container.querySelector('#edpHdrSticky'):null;\n if(box)box.insertBefore(chip,box.firstChild);else container.insertBefore(chip,container.firstChild);\n var del=chip.querySelector('#edLessonTimeDelete');",
+    'ensureChip-insert');
+  /* 3) inject the sticky-header layer */
+  if (!html.includes('english-diploma-lesson-head-css')) {
+    const raw = bpText('lesson-head.layer.html');
+    if (!raw) throw new Error('LESSON-HEAD: lesson-head.layer.html not found next to patch-html.mjs');
+    const at = html.lastIndexOf('</body>');
+    if (at < 0) throw new Error('LESSON-HEAD: </body> not found');
+    html = html.slice(0, at) + raw + '\n' + html.slice(at);
+    console.log('LESSON-HEAD: layer injected (' + raw.length + ' chars)');
+  }
+  try {
+    const swP = 'www/sw.js';
+    const swA = fs.readFileSync(swP, 'utf8');
+    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v70'), 'utf8');
+    console.log('LESSON-HEAD: service worker cache bumped to v70.');
+  } catch (e) { console.log('LESSON-HEAD: sw bump skipped: ' + e.message); }
+}
+
 fs.writeFileSync(file, html, 'utf8');
