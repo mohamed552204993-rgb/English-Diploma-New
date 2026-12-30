@@ -2010,8 +2010,8 @@ function ensureTopProfile(){
     try{if(window.__ds&&window.__ds.goTab)window.__ds.goTab('profile');}catch(x){}
     applyNav();
   };
-  var theme=top.querySelector('[data-top="theme"]');
-  if(theme&&theme.parentNode===top)top.insertBefore(b,theme);else top.appendChild(b);
+  /* Account avatar sits in the corner where the app logo used to be. */
+  top.insertBefore(b,top.firstChild);
 }
 function enforce(){
   applyNav();injectProgressLink();ensureTopProfile();
@@ -2095,7 +2095,7 @@ css.textContent=
 '@media(max-width:380px){.edr-node{width:66px;height:66px}.edr-label{max-width:30%}.edr-label b{font-size:.85rem}}'+
 '@media(min-width:640px){.edr-page{padding:24px 28px 34px}.edr-map{max-width:640px}.edr-label{width:min(38%,240px);max-width:240px}.edr-exam{max-width:640px}}'+
 '@media(min-width:900px){body.edr-home #dsMain,body.edr-map #dsMain{width:100%;max-width:960px;margin-inline:auto}}'+
-'#dsTop#dsTop{padding-inline:6px!important;gap:2px!important}'+'#dsTop#dsTop .ibtn{width:34px!important;min-width:34px!important}'+'#dsTop#dsTop .ttl{flex:1 1 0;min-width:0;overflow:visible!important;text-overflow:clip!important;font-size:13.5px!important}'+'#dsTop#dsTop #edTopProf{width:34px!important;min-width:34px!important;padding:0!important;display:grid;place-items:center}'+'@media(max-width:400px){#dsTop#dsTop .ttl{display:none!important}}'+'.edTopProfAv{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#0f766e,#14b8a6);color:#fff;display:grid;place-items:center;font:800 14px/1 inherit}'+'#edTopProf[aria-current="page"]{border-color:#0f766e;box-shadow:0 0 0 2px rgba(15,118,110,.18)}';
+'#dsTop#dsTop{padding-inline:6px!important;gap:2px!important}'+'#dsTop#dsTop .ibtn{width:34px!important;min-width:34px!important}'+'#dsTop#dsTop .ttl{flex:1 1 0;min-width:0;overflow:visible!important;text-overflow:clip!important;font-size:13.5px!important}'+'#dsTop#dsTop .brand{display:none!important}'+'#dsTop#dsTop #edTopProf{width:34px!important;min-width:34px!important;padding:0!important;display:grid;place-items:center;margin-inline-end:auto}'+'@media(max-width:400px){#dsTop#dsTop .ttl{display:none!important}}'+'.edTopProfAv{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#0f766e,#14b8a6);color:#fff;display:grid;place-items:center;font:800 14px/1 inherit}'+'#edTopProf[aria-current="page"]{border-color:#0f766e;box-shadow:0 0 0 2px rgba(15,118,110,.18)}';
 document.head.appendChild(css);
 function boot(){
   enforce();
@@ -7698,7 +7698,7 @@ function wireAudio(root){
  });
 }
 function avatarHtml(name,url){
- if(url&&/^https:\/\//.test(url))
+ if(url&&/^(https:\/\/|data:image\/)/.test(url))
   return '<img src="'+esc(url)+'" alt="" width="40" height="40" style="border-radius:50%;object-fit:cover" onerror="this.style.display=\'none\'">';
  var ch=esc(String(name||'ط').trim().charAt(0)||'ط');
  return '<span style="width:40px;height:40px;border-radius:50%;background:#0f766e;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800">'+ch+'</span>';
@@ -8977,7 +8977,7 @@ function errText(r){var v=vs();var m=(r&&r.j&&(r.j.message||r.j.error))||'';
  return v&&v.errText?v.errText(r):'تعذّر إتمام الطلب الآن.';}
 function avatar(name,url,size){
  size=size||44;
- if(url&&/^https:\/\//.test(url))
+ if(url&&/^(https:\/\/|data:image\/)/.test(url))
   return '<img src="'+esc(url)+'" alt="" width="'+size+'" height="'+size+'" style="border-radius:50%;object-fit:cover" onerror="this.style.display=\'none\'">';
  var ch=esc(String(name||'ط').trim().charAt(0)||'ط');
  return '<span style="width:'+size+'px;height:'+size+'px;border-radius:50%;background:#0f766e;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:'+Math.round(size*0.45)+'px">'+ch+'</span>';
@@ -9067,7 +9067,7 @@ function edfrCard(u,i){
  var nm=String(u.display_name||u.name||'طالب');
  var lv=String(u.level||'A1').toUpperCase();
  var uid=esc(u.user_id||u.id||'');
- var img=(u.avatar_url&&/^https:/.test(String(u.avatar_url)))?'<img src="'+esc(u.avatar_url)+'" alt="" loading="lazy" onerror="this.remove()">':'';
+ var img=(u.avatar_url&&/^(https:|data:image\/)/.test(String(u.avatar_url)))?'<img src="'+esc(u.avatar_url)+'" alt="" loading="lazy" onerror="this.remove()">':'';
  var pills='<span class="edfr-pill friend">🤝 صديق</span>';
  if(u.xp!=null)pills+='<span class="edfr-pill xp">⚡ '+esc(u.xp)+' XP</span>';
  if(u.friends_count!=null)pills+='<span class="edfr-pill friends">👥 '+esc(u.friends_count)+' صديق</span>';
@@ -14087,9 +14087,14 @@ try{var st=document.createElement('style');st.id='ed-tr-css';st.textContent=CSS;
 function englishWords(t){return (String(t||'').match(/[A-Za-z][A-Za-z'-]*/g)||[]);}
 function isCandidateText(t){
  t=norm(t);if(!t||t.length<8)return false;
- var en=englishWords(t);if(en.length<3)return false;
+ var all=englishWords(t);
+ /* Level codes (A1..C2) and stray labels are not English prose. */
+ var en=all.filter(function(w){return !/^[A-Ca-c][12]$/.test(w);});
+ if(en.length<3)return false;
  var ar=(t.match(/[؀-ۿ]/g)||[]).length;
  var enChars=en.join('').length;
+ if(enChars<12)return false;
+ if((t.match(/\d/g)||[]).length>enChars)return false;
  if(ar>enChars*0.35)return false;
  if(/^(Diploma English|English Diploma)$/i.test(t))return false;
  return true;
@@ -14162,6 +14167,16 @@ function scanRoot(root){
  kept.forEach(function(c){
   if(c.el.dataset&&c.el.dataset.edTr)return;
   addButton(c.el,c.text);added++;
+ });
+ /* remove any «ترجم» button whose source text is not real English prose */
+ root.querySelectorAll('.ed-tr-wrap').forEach(function(w){
+  if(w.dataset&&w.dataset.edTrVex)return;
+  var prev=w.previousElementSibling;
+  if(!prev)return;
+  if(!isCandidateText(prev.textContent)){
+   if(prev.dataset)delete prev.dataset.edTr;
+   w.remove();
+  }
  });
  /* vocab example buttons: keep translation visibility in sync */
  root.querySelectorAll('.ed-tr-wrap[data-ed-tr-vex]').forEach(function(w){
@@ -14570,7 +14585,7 @@ function errText(r){
 }
 function avatar(name,url,size){
  size=size||44;
- if(url&&/^https:\/\//.test(url))
+ if(url&&/^(https:\/\/|data:image\/)/.test(url))
   return '<img src="'+esc(url)+'" alt="" width="'+size+'" height="'+size+
    '" style="border-radius:50%;object-fit:cover" onerror="this.style.display=\'none\'">';
  var ch=esc(String(name||'ط').trim().charAt(0)||'ط');
@@ -18468,7 +18483,7 @@ function norm(r,i){
   user_id:r.user_id||r.id||null,avatar_url:r.avatar_url||null,
   level:r.level||null,me:!!(r.is_me||r.me),zone:r.zone||null};}
 function avatar(r,size){
- if(r.avatar_url&&/^https:\\/\\//.test(r.avatar_url))
+ if(r.avatar_url&&/^(https:\\/\\/|data:image\\/)/.test(r.avatar_url))
   return '<img class="edlb2-av" src="'+esc(r.avatar_url)+'" alt="" onerror="this.style.display=\\'none\\'">';
  return '<span class="edlb2-av">'+esc(String(r.name||'ط').trim().charAt(0)||'ط')+'</span>';}
 var MEDAL={1:'🏆',2:'🥈',3:'🥉'};
@@ -19104,7 +19119,7 @@ function relationOf(r){
  return'none';
 }
 function avatar(r){
- if(r.avatar_url&&/^https:\/\//.test(r.avatar_url))
+ if(r.avatar_url&&/^(https:\/\/|data:image\/)/.test(r.avatar_url))
   return '<img class="edlb3-av" src="'+esc(r.avatar_url)+'" alt="" onerror="this.style.display=\'none\'">';
  return '<span class="edlb3-av">'+esc(String(r.name||'ط').trim().charAt(0)||'ط')+'</span>';
 }
@@ -20530,7 +20545,7 @@ function num(v){return (typeof v==='number'&&isFinite(v))?v:(typeof v==='string'
 function fmtNum(v){var n=num(v);if(n==null)return (v==null||v==='')?'—':String(v);return String(n);}
 function avImg(p){
  var u=p&&p.avatar_url;
- if(u&&/^https:/.test(String(u)))return '<img src="'+esc(u)+'" alt="" loading="lazy" onerror="this.remove()">';
+ if(u&&/^(https:|data:image\/)/.test(String(u)))return '<img src="'+esc(u)+'" alt="" loading="lazy" onerror="this.remove()">';
  return '';
 }
 function chips(p){
@@ -21318,7 +21333,7 @@ var SECS={`,
   try {
     const swP = 'www/sw.js';
     const swA = fs.readFileSync(swP, 'utf8');
-    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v68'), 'utf8');
+    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v69'), 'utf8');
     console.log('EXAM-PREP: service worker cache bumped to v68.');
   } catch (e) { console.log('EXAM-PREP: sw bump skipped: ' + e.message); }
 }
