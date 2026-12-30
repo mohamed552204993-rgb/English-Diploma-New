@@ -282,6 +282,34 @@ async function storageUpload(
   }
 }
 
+// --- New-clip queue for the GitHub audio packs -------------------
+// Every English clip that is generated for the first time and stored
+// is also listed in ed_audio_new. The "audio-extra" GitHub workflow
+// reads this list (ed_audio_new_list) and packs those clips so they
+// reach the offline packs; failures here never block playback.
+async function recordNewClip(
+  cfg: StorageCfg,
+  key: string,
+  text: string,
+  voice: string,
+  slow: boolean,
+): Promise<void> {
+  try {
+    const r = await fetch(`${cfg.url}/rest/v1/ed_audio_new?on_conflict=key`, {
+      method: "POST",
+      headers: {
+        ...storageHeaders(cfg),
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({ key, text, voice, slow }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!r.ok) console.error("tts_new_queue_failed", r.status);
+  } catch (e) {
+    console.error("tts_new_queue_error", String(e).slice(0, 120));
+  }
+}
 // --- Arabic: Gemini natural voice -------------------------------
 // Fixed style at one fixed pace (rate is normalized away; the
 // client adjusts playbackRate). The verbatim transcript stays in
@@ -670,7 +698,10 @@ Deno.serve(async (req) => {
   // is cached for everyone; an upload failure is logged and the
   // generated audio is still served.
   if (cfg && storable) {
-    await storageUpload(cfg, storageKey, got.bytes, got.mime);
+    const stored = await storageUpload(cfg, storageKey, got.bytes, got.mime);
+    if (stored && !isArabic) {
+      await recordNewClip(cfg, storageKey, text, voiceParam, slow);
+    }
   }
   return audioResponse(got.bytes, got.mime, etag, engineLabel, got.voice);
 });

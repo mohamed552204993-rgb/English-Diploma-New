@@ -21163,4 +21163,40 @@ var SECS={`,
   } catch (e) { console.log('AUDIO-PACKS-V2: sw bump skipped: ' + e.message); }
 }
 
+/* ===== AUDIO-PACKS-V3 (2026-12-30): rolling "extra" pack =========
+   Clips generated after the 2026.12.30.1 base packs are queued by
+   the tts function in ed_audio_new and packed by the audio-extra
+   workflow into the audio-extra Release. Its summary lives on the
+   audio-extra branch; when present it is appended to the manifest
+   as one more pack ("extra") the download box offers alongside the
+   current level, general and placement. Base packs are unchanged. */
+{
+  const must1 = (a, b, label) => {
+    const n = html.split(a).length - 1;
+    if (n !== 1) throw new Error('AUDIO-PACKS-V3 anchor ' + label + ': found ' + n);
+    html = html.replace(a, b);
+  };
+  must1("function packUrl(meta){\n var o=overrideBase();\n return (o||RELEASE_BASE)+meta.file;\n}",
+        "var EXTRA_SUMMARY_URL='https://raw.githubusercontent.com/mohamed552204993-rgb/English-Diploma-New/audio-extra/audio-packs/extra-summary.json';\n" +
+        "function packUrl(meta){\n var o=overrideBase();\n if(!o&&meta&&meta.url)return meta.url;\n return (o||RELEASE_BASE)+meta.file;\n}\n" +
+        "async function attachExtra(j){\n try{\n  if(!j||!Array.isArray(j.packs))return;\n  for(var i=0;i<j.packs.length;i++)if(j.packs[i]&&j.packs[i].pack==='extra')return;\n  var r=await fetch(EXTRA_SUMMARY_URL,{cache:'no-store'});\n  if(!r.ok)return;\n  var e=await r.json();\n  if(!e||!Array.isArray(e.packs))return;\n  for(var k=0;k<e.packs.length;k++){\n   var p=e.packs[k];\n   if(p&&p.pack&&p.file&&p.fingerprint&&p.pack_bytes)j.packs.push(p);\n  }\n }catch(e){}\n}",
+        'packUrl');
+  must1("  manifest=j;manifestErr=false;\n  lsSet('ed-audio-packs-manifest-v1',j);",
+        "  await attachExtra(j);\n  manifest=j;manifestErr=false;\n  lsSet('ed-audio-packs-manifest-v1',j);",
+        'attachExtra');
+  must1(" var ids=[currentLevel(),'general','placement'],inst=installed(),out=[];",
+        " var ids=[currentLevel(),'general','placement','extra'],inst=installed(),out=[];",
+        'visiblePacks');
+  must1("   var nids=[currentLevel(),'general','placement'];",
+        "   var nids=[currentLevel(),'general','placement','extra'];",
+        'partials');
+  console.log('AUDIO-PACKS-V3: rolling extra pack appended to manifest.');
+  try {
+    const swP = 'www/sw.js';
+    const swA = fs.readFileSync(swP, 'utf8');
+    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v65'), 'utf8');
+    console.log('AUDIO-PACKS-V3: service worker cache bumped to v65.');
+  } catch (e) { console.log('AUDIO-PACKS-V3: sw bump skipped: ' + e.message); }
+}
+
 fs.writeFileSync(file, html, 'utf8');

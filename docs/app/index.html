@@ -27120,9 +27120,25 @@ function manifestUrl(){
  var o=overrideBase();
  return o?o+'packs-manifest-summary.json':MANIFEST_URL;
 }
+var EXTRA_SUMMARY_URL='https://raw.githubusercontent.com/mohamed552204993-rgb/English-Diploma-New/audio-extra/audio-packs/extra-summary.json';
 function packUrl(meta){
  var o=overrideBase();
+ if(!o&&meta&&meta.url)return meta.url;
  return (o||RELEASE_BASE)+meta.file;
+}
+async function attachExtra(j){
+ try{
+  if(!j||!Array.isArray(j.packs))return;
+  for(var i=0;i<j.packs.length;i++)if(j.packs[i]&&j.packs[i].pack==='extra')return;
+  var r=await fetch(EXTRA_SUMMARY_URL,{cache:'no-store'});
+  if(!r.ok)return;
+  var e=await r.json();
+  if(!e||!Array.isArray(e.packs))return;
+  for(var k=0;k<e.packs.length;k++){
+   var p=e.packs[k];
+   if(p&&p.pack&&p.file&&p.fingerprint&&p.pack_bytes)j.packs.push(p);
+  }
+ }catch(e){}
 }
 function nativeFile(){
  try{
@@ -27161,7 +27177,7 @@ function packMeta(id){
  return null;
 }
 function visiblePacks(){
- var ids=[currentLevel(),'general','placement'],inst=installed(),out=[];
+ var ids=[currentLevel(),'general','placement','extra'],inst=installed(),out=[];
  ids.forEach(function(id){
   var m=packMeta(id);if(!m)return;
   var done=inst[id]&&inst[id].fingerprint===m.fingerprint;
@@ -27181,6 +27197,7 @@ async function loadManifest(force){
   if(!r.ok)throw new Error('http '+r.status);
   var j=await r.json();
   if(!j||!Array.isArray(j.packs))throw new Error('bad manifest');
+  await attachExtra(j);
   manifest=j;manifestErr=false;
   lsSet('ed-audio-packs-manifest-v1',j);
  }catch(e){
@@ -27198,7 +27215,7 @@ async function refreshPartials(){
  var nf=nativeFile();
  if(nf&&nf.packStatus){
   try{
-   var nids=[currentLevel(),'general','placement'];
+   var nids=[currentLevel(),'general','placement','extra'];
    for(var j=0;j<nids.length;j++){
     var nm=packMeta(nids[j]);if(!nm)continue;
     var st=await nf.packStatus({filename:nm.file});
