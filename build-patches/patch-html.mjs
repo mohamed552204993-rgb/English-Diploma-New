@@ -21129,4 +21129,38 @@ var SECS={`,
     console.log('CERTS-PRO-CHECK: service worker cache bumped to v63.');
   } catch (e) { console.log('CERTS-PRO-CHECK: sw bump skipped: ' + e.message); }
 }
+
+/* ===== AUDIO-PACKS-V2 (2026-12-30): packs 2026.12.30.1 include the
+   stored natural-slow clips. Point the download box at the new
+   Release and unpack slow entries ([text, voice, size, 1]) under
+   the exact cache key the player requests for slow playback
+   (&pace=slow&v=8); normal entries move to the player's current
+   v=8 key (the old v=7 pack key no longer matched the player). */
+{
+  const must1 = (a, b, label) => {
+    const n = html.split(a).length - 1;
+    if (n !== 1) throw new Error('AUDIO-PACKS-V2 anchor ' + label + ': found ' + n);
+    html = html.replace(a, b);
+  };
+  must1("var RELEASE_BASE='https://github.com/mohamed552204993-rgb/English-Diploma-New/releases/download/audio-packs-2026.12.28.1/';",
+        "var RELEASE_BASE='https://github.com/mohamed552204993-rgb/English-Diploma-New/releases/download/audio-packs-2026.12.30.1/';",
+        'release base');
+  must1("function ttsKey(text,voice){\n return 'https://seerwlfzfbiunhghynch.supabase.co/functions/v1/tts?lang=en-US&voice='+\n  encodeURIComponent(voice||'female')+'&v=7&text='+\n  encodeURIComponent(String(text).slice(0,200));\n}",
+        "function ttsKey(text,voice,slow){\n return 'https://seerwlfzfbiunhghynch.supabase.co/functions/v1/tts?lang=en-US&voice='+\n  encodeURIComponent(voice||'female')+(slow?'&pace=slow':'')+'&v=8&text='+\n  encodeURIComponent(String(text).slice(0,200));\n}",
+        'ttsKey');
+  must1("var key=ttsKey(text,voice);",
+        "var key=ttsKey(text,voice,files[n][3]===1);",
+        'unpack key');
+  must1("var f0=files[0],k0=ttsKey(f0[0],voices[f0[1]]||'female');",
+        "var f0=files[0],k0=ttsKey(f0[0],voices[f0[1]]||'female',f0[3]===1);",
+        'verify key');
+  console.log('AUDIO-PACKS-V2: release 2026.12.30.1 + slow unpack keys (pace=slow&v=8).');
+  try {
+    const swP = 'www/sw.js';
+    const swA = fs.readFileSync(swP, 'utf8');
+    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v64'), 'utf8');
+    console.log('AUDIO-PACKS-V2: service worker cache bumped to v64.');
+  } catch (e) { console.log('AUDIO-PACKS-V2: sw bump skipped: ' + e.message); }
+}
+
 fs.writeFileSync(file, html, 'utf8');
