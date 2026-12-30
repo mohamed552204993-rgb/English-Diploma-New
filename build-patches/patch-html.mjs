@@ -21072,8 +21072,8 @@ var SECS={`,
   try {
     const swP = 'www/sw.js';
     const swA = fs.readFileSync(swP, 'utf8');
-    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v58'), 'utf8');
-    console.log('PHASE-C: service worker cache bumped to v58.');
+    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v59'), 'utf8');
+    console.log('PHASE-C: service worker cache bumped to v59.');
   } catch (e) { console.log('PHASE-C: sw bump skipped: ' + e.message); }
 }
 fs.writeFileSync(file, html, 'utf8');
