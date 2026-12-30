@@ -21109,4 +21109,24 @@ var SECS={`,
     console.log('PROFILE-V3: service worker cache bumped to v62.');
   } catch (e) { console.log('PROFILE-V3: sw bump skipped: ' + e.message); }
 }
+/* ===== CERTS-PRO-CHECK (2026-12-30): __edIsPro is a boolean flag, but three
+   certificate checks called it as a function, threw TypeError and always
+   treated Pro accounts as free. Accept boolean or function; fall back to
+   __edProGate.isPro() only when __edIsPro is absent/false. ===== */
+{
+  const oldCheck = "!!(window.__edIsPro?window.__edIsPro():(window.__edProGate&&window.__edProGate.isPro()))";
+  const newCheck = "(function(){try{return !!(typeof window.__edIsPro==='function'?window.__edIsPro():window.__edIsPro===true||(window.__edProGate&&window.__edProGate.isPro&&window.__edProGate.isPro()));}catch(e){return false;}})()";
+  const found = html.split(oldCheck).length - 1;
+  if (found !== 3) throw new Error('CERTS-PRO-CHECK: expected 3 pro checks, found ' + found);
+  html = html.split(oldCheck).join(newCheck);
+  const left = html.split('window.__edIsPro?window.__edIsPro()').length - 1;
+  if (left !== 0) throw new Error('CERTS-PRO-CHECK: ' + left + ' old checks remain');
+  console.log('CERTS-PRO-CHECK: replaced ' + found + ' pro checks (boolean/function safe).');
+  try {
+    const swP = 'www/sw.js';
+    const swA = fs.readFileSync(swP, 'utf8');
+    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v63'), 'utf8');
+    console.log('CERTS-PRO-CHECK: service worker cache bumped to v63.');
+  } catch (e) { console.log('CERTS-PRO-CHECK: sw bump skipped: ' + e.message); }
+}
 fs.writeFileSync(file, html, 'utf8');

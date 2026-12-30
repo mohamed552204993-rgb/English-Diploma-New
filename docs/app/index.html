@@ -12818,7 +12818,7 @@ function hash(str){var h=2166136261;for(var i=0;i<str.length;i++){h^=str.charCod
 function fmtDate(d){try{return new Date(d).toLocaleDateString(D().lang()==='en'?'en-GB':'ar-u-nu-latn',{year:'numeric',month:'long',day:'numeric'});}catch(e){return d;}}
 
 function openCerts(){
-  var _isPro=false;try{_isPro=!!(window.__edIsPro?window.__edIsPro():(window.__edProGate&&window.__edProGate.isPro()));}catch(e){}
+  var _isPro=false;try{_isPro=(function(){try{return !!(typeof window.__edIsPro==='function'?window.__edIsPro():window.__edIsPro===true||(window.__edProGate&&window.__edProGate.isPro&&window.__edProGate.isPro()));}catch(e){return false;}})();}catch(e){}
   if(!_isPro){if(window.__edProGate&&window.__edProGate.upgrade)window.__edProGate.upgrade();else try{toast('الشهادات ميزة احترافية ⭐');}catch(e){}return;}
   var ov=D().overlay(T('الشهادات','Certificates')),b=ov.body;
   function paint(){
@@ -12848,7 +12848,7 @@ function issue(lv,name){
   S.certs=S.certs||{};
   var c=S.certs[lv];
   if(!c){
-    var _pro=false;try{_pro=!!(window.__edIsPro?window.__edIsPro():(window.__edProGate&&window.__edProGate.isPro()));}catch(e){}
+    var _pro=false;try{_pro=(function(){try{return !!(typeof window.__edIsPro==='function'?window.__edIsPro():window.__edIsPro===true||(window.__edProGate&&window.__edProGate.isPro&&window.__edProGate.isPro()));}catch(e){return false;}})();}catch(e){}
     var _cefr=false;try{_cefr=!!(window.__edCefrPass&&window.__edCefrPass(lv));}catch(e){}
     if(!_pro||!levelDone(lv)||!_cefr){try{toast(!_pro?'الشهادات ميزة احترافية ⭐':!levelDone(lv)?'أكمل دروس المستوى بنجاح (60٪ فأكثر) أو اجتز اختباره أولاً':'أكمل تقييم CEFR للكلام والكتابة أولاً');}catch(e){}return;}
   }
@@ -18719,7 +18719,7 @@ function injectProfile(){
   inp.addEventListener('keydown',function(e){if(e.key==='Enter')redeem(inp.value,msg,btn);});
   wrap.querySelector('#edMyCerts').onclick=function(){
     var isPro=false;
-    try{isPro=!!(window.__edIsPro?window.__edIsPro():(window.__edProGate&&window.__edProGate.isPro()));}catch(e){}
+    try{isPro=(function(){try{return !!(typeof window.__edIsPro==='function'?window.__edIsPro():window.__edIsPro===true||(window.__edProGate&&window.__edProGate.isPro&&window.__edProGate.isPro()));}catch(e){return false;}})();}catch(e){}
     if(!isPro){
       if(window.__edProGate&&window.__edProGate.upgrade)window.__edProGate.upgrade();
       else toast2('الشهادات ميزة احترافية ⭐');
