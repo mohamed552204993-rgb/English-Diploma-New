@@ -14112,7 +14112,7 @@ function scanRoot(root){
  var cands=[];
  nodes.forEach(function(el){
   var ancBtn=el.parentElement&&el.parentElement.closest('button');
-  if(ancBtn||el.closest('.ed-tr-wrap,label,nav,header,.dsNav,#dsNav'))return;
+  if(ancBtn||el.closest('.ed-tr-wrap,label,nav,header,.dsNav,#dsNav,.edXCard'))return;
   if(el.tagName==='BUTTON'&&!el.classList.contains('vex'))return;
   if(el.querySelector('input,textarea,select'))return;
   var cls=' '+(el.className&&el.className.baseVal!==undefined?'':el.className||'')+' ';
@@ -21008,5 +21008,60 @@ function openLesson(l){
     fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v57'), 'utf8');
     console.log('PHASE-B: service worker cache bumped to v57.');
   } catch (e) { console.log('PHASE-B: sw bump skipped: ' + e.message); }
+}
+/* ===== PHASE-C (2026-12-30): varied exercises in every skills lesson ===== */
+{
+  function repC(a, b, name) {
+    const n = html.split(a).length - 1;
+    if (n !== 1) throw new Error('PHASE-C: expected 1 occurrence of ' + name + ', got ' + n);
+    html = html.split(a).join(b);
+    console.log('PHASE-C: ' + name);
+  }
+  /* 1) generated exercises card right before the short quiz */
+  repC(
+    `if(l.q&&l.q.length){
+  body+='<div class="card" style="margin-top:10px"><h3>اختبار قصير</h3>'+`,
+    `try{if(window.__edX)body+=__edX.build(l);}catch(e){}
+ if(l.q&&l.q.length){
+  body+='<div class="card" style="margin-top:10px"><h3>اختبار قصير</h3>'+`,
+    'varied exercises card');
+  /* 2) bind the generated exercises after the lesson shell is mounted */
+  repC(
+    `if(l.lines&&l.lines.length)edSyncBind(l,el);`,
+    `if(l.lines&&l.lines.length)edSyncBind(l,el);
+ try{if(window.__edX)__edX.bind(el,l);}catch(e){}`,
+    'varied exercises bind');
+  /* 3) lazy access to the skills lessons for the word pool */
+  repC(
+    `var SECS={`,
+    `try{Object.defineProperty(window,'__edSkillsData',{get:function(){return CURR_DATA;}});}catch(e){}
+var SECS={`,
+    'skills data getter');
+  /* 4) grade the generated exercises together with the quiz */
+  repC(
+    `  var score=Math.round(100*correct/l.q.length);`,
+    `  var xr=null;try{if(window.__edX)xr=__edX.grade(el,l);}catch(e){}
+  var xTotal=l.q.length+(xr?xr.total:0),xCorrect=correct+(xr?xr.correct:0);
+  if(xr&&xr.wrong&&xr.wrong.length){try{xr.wrong.forEach(function(it){ebAdd({kind:it.t,src:'تدريب · '+l.title,text:it.t==='match'?'مطابقة الكلمات: '+(it.pairs||[]).map(function(p){return p[0];}).join(', '):String(it.q||'').replace(/<[^>]+>/g,' '),answer:it.t==='match'?'':(it.s||it.ans||''),why:String(it.why||'').replace(/<[^>]+>/g,' ')});});}catch(e){}}
+  var score=Math.round(100*xCorrect/xTotal);`,
+    'combined score');
+  repC(
+    `'<b>نتيجتك: '+correct+' من '+l.q.length+' ('+score+'٪)</b> '`,
+    `'<b>نتيجتك: '+xCorrect+' من '+xTotal+' ('+score+'٪)</b> '`,
+    'score text');
+  /* 5) inject the layer script */
+  if (!html.includes('id="ed-phase-c"')) {
+    const layer = fs.readFileSync('build-patches/phase-c-layer.js', 'utf8');
+    const at = html.lastIndexOf('</body>');
+    if (at < 0) throw new Error('PHASE-C: </body> not found');
+    html = html.slice(0, at) + '<script id="ed-phase-c">\n' + layer + '\n</script>\n' + html.slice(at);
+    console.log('PHASE-C: layer injected (' + layer.length + ' chars)');
+  }
+  try {
+    const swP = 'www/sw.js';
+    const swA = fs.readFileSync(swP, 'utf8');
+    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v58'), 'utf8');
+    console.log('PHASE-C: service worker cache bumped to v58.');
+  } catch (e) { console.log('PHASE-C: sw bump skipped: ' + e.message); }
 }
 fs.writeFileSync(file, html, 'utf8');
