@@ -1890,7 +1890,7 @@ function showMap(lv){
 }
 function tabLabels(){
   return {home:t('الرئيسية','Home'),learn:t('المتصدرون','Leaderboard'),leaderboard:t('المتصدرون','Leaderboard'),practice:t('التدريب','Practice'),
-          progress:t('تقدّمي','My progress'),profile:t('الملف الشخصي','Profile')};
+          progress:t('العدادات','Stats'),profile:t('الملف الشخصي','Profile')};
 }
 function syncHeaderTitle(){
   var ttl=document.querySelector('#dsTop .ttl');if(!ttl)return;
@@ -1907,16 +1907,16 @@ function applyNav(){
      body[data-view=lesson] behind while the redesign home/map is shown,
      and the shell CSS hides #dsNav in lesson/exam view. Home and map are
      not lesson view: clear the stale state so the bottom navigation
-     (home / leaderboard / practice / profile) always returns. */
+     (home / leaderboard / practice / stats) always returns. */
   if(mode==='home'||mode==='map'){
     document.body.setAttribute('data-view','own');
   }
   /* Comprehensive update (Mohammed 2026-12-27): the 4-section nav
-     (home / practice / leaderboard / profile) stays fixed and visible
+     (home / leaderboard / practice / stats) stays fixed and visible
      in EVERY view, including inside lessons, exams and training. */
   nav.style.setProperty('display','flex','important');
   nav.style.setProperty('z-index','100050','important');
-  var order=['home','leaderboard','practice','profile'];
+  var order=['home','leaderboard','practice','progress'];
   var curOrder=Array.prototype.map.call(
     nav.querySelectorAll('[data-tab]'),function(b){return b.getAttribute('data-tab');})
     .filter(function(id){return order.indexOf(id)>=0;});
@@ -1930,7 +1930,7 @@ function applyNav(){
   var labels=tabLabels();
   nav.querySelectorAll('[data-tab]').forEach(function(b){
     var id=b.getAttribute('data-tab');
-    if(id==='progress'){b.remove();return;}
+    if(id==='profile'){b.remove();return;}
     /* Label is the LAST span; first span may be the icon (trophy).
        Writing the label into the icon span caused the big overlapping
        المتصدرون. Repair an already-damaged icon span too. */
@@ -1952,7 +1952,7 @@ function injectProgressLink(){
   if(!dp||dp.querySelector('[data-edr-progress]'))return;
   var b=document.createElement('button');
   b.type='button';b.className='li';b.setAttribute('data-edr-progress','1');
-  b.innerHTML='<span class="tx"><b>'+t('تقدّمي','My progress')+'</b><small>'+t('الدروس والنجوم والشهادات','Lessons, stars and certificates')+'</small></span>';
+  b.innerHTML='<span class="tx"><b>'+t('العدادات','Stats')+'</b><small>'+t('الدروس والنجوم والشهادات','Lessons, stars and certificates')+'</small></span>';
   b.onclick=function(){
     mode=null;document.body.classList.remove('edr-home');document.body.classList.remove('edr-map');
     var nav=document.getElementById('dsNav');if(!nav)return;
@@ -1996,8 +1996,25 @@ function cleanLessonHeader(){
     crumb.insertBefore(b,crumb.firstChild);
   }
 }
+function ensureTopProfile(){
+  var top=document.getElementById('dsTop');if(!top)return;
+  if(top.querySelector('#edTopProf'))return;
+  var b=document.createElement('button');
+  b.type='button';b.id='edTopProf';b.className='ibtn edTopProf';
+  b.setAttribute('aria-label',t('الملف الشخصي','Profile'));b.title=t('الملف الشخصي','Profile');
+  var nm=whoName()||'E';
+  b.innerHTML='<span class="edTopProfAv" aria-hidden="true">'+esc(String(nm).charAt(0).toUpperCase())+'</span>';
+  b.onclick=function(e){
+    e.preventDefault();e.stopPropagation();
+    mode=null;document.body.classList.remove('edr-home');document.body.classList.remove('edr-map');
+    try{if(window.__ds&&window.__ds.goTab)window.__ds.goTab('profile');}catch(x){}
+    applyNav();
+  };
+  var theme=top.querySelector('[data-top="theme"]');
+  if(theme&&theme.parentNode===top)top.insertBefore(b,theme);else top.appendChild(b);
+}
 function enforce(){
-  applyNav();injectProgressLink();
+  applyNav();injectProgressLink();ensureTopProfile();
   if(mode==='home'||document.body.getAttribute('data-tab')==='home')cleanHomeExtras();
   if(mode){document.querySelectorAll('#dsLearnHead').forEach(function(x){x.remove();});}
   cleanLessonHeader();
@@ -2077,7 +2094,8 @@ css.textContent=
 '.edr-lesson-back{display:inline-flex;align-items:center;margin-inline-end:10px;padding:7px 12px;border:1px solid #99f6e4;border-radius:999px;background:#ecfdf5;color:#0f766e;font:800 .85rem inherit;cursor:pointer}'+'.edr-exam{display:block;width:100%;max-width:430px;margin:8px auto 0;padding:14px;border:0;border-radius:16px;background:linear-gradient(90deg,#10b981,#14b8a6);color:#fff;font:800 1rem inherit;cursor:pointer}'+
 '@media(max-width:380px){.edr-node{width:66px;height:66px}.edr-label{max-width:30%}.edr-label b{font-size:.85rem}}'+
 '@media(min-width:640px){.edr-page{padding:24px 28px 34px}.edr-map{max-width:640px}.edr-label{width:min(38%,240px);max-width:240px}.edr-exam{max-width:640px}}'+
-'@media(min-width:900px){body.edr-home #dsMain,body.edr-map #dsMain{width:100%;max-width:960px;margin-inline:auto}}';
+'@media(min-width:900px){body.edr-home #dsMain,body.edr-map #dsMain{width:100%;max-width:960px;margin-inline:auto}}'+
+'#dsTop#dsTop{padding-inline:6px!important;gap:2px!important}'+'#dsTop#dsTop .ibtn{width:34px!important;min-width:34px!important}'+'#dsTop#dsTop .ttl{flex:1 1 0;min-width:0;overflow:visible!important;text-overflow:clip!important;font-size:13.5px!important}'+'#dsTop#dsTop #edTopProf{width:34px!important;min-width:34px!important;padding:0!important;display:grid;place-items:center}'+'@media(max-width:400px){#dsTop#dsTop .ttl{display:none!important}}'+'.edTopProfAv{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#0f766e,#14b8a6);color:#fff;display:grid;place-items:center;font:800 14px/1 inherit}'+'#edTopProf[aria-current="page"]{border-color:#0f766e;box-shadow:0 0 0 2px rgba(15,118,110,.18)}';
 document.head.appendChild(css);
 function boot(){
   enforce();
@@ -2085,7 +2103,7 @@ function boot(){
   if(window.MutationObserver){
     if(page)new MutationObserver(function(){setTimeout(enforce,0);}).observe(page,{childList:true});
     if(nav)new MutationObserver(function(){applyNav();}).observe(nav,{childList:true});
-    if(top)new MutationObserver(function(){syncHeaderTitle();}).observe(top,{childList:true,subtree:true});
+    if(top)new MutationObserver(function(){syncHeaderTitle();ensureTopProfile();}).observe(top,{childList:true,subtree:true});
   }
   setInterval(enforce,1500);
 }
@@ -21266,6 +21284,17 @@ var SECS={`,
     console.log('PRO-GATE-RESILIENT: service worker cache bumped to v66.');
   } catch (e) { console.log('PRO-GATE-RESILIENT: sw bump skipped: ' + e.message); }
 }
+/* ===== NAV-STATS (2026-12-30): bottom nav last tab is «العدادات» =====
+   Owner (2026-12-30): the 4th bottom-nav tab is the stats/progress page
+   named «العدادات»; the profile stays reachable from the avatar button
+   the redesign layer injects into the top bar (#edTopProf). Only labels
+   and nav order change here; lessons, energy, plans and data untouched. */
+{
+  const from = "<h1>'+T('تقدّمي','Progress')+'</h1>";
+  const to = "<h1>'+T('العدادات','Stats')+'</h1>";
+  if (html.includes(from)) { html = html.replace(from, to); console.log('NAV-STATS: progress page heading renamed.'); }
+  else console.log('NAV-STATS: progress heading not found (skipped).');
+}
 /* ===== EXAM-PREP (2026-12-30): "الاختبارات العالمية" section =====
    A free, standalone section that prepares the learner for six
    international English tests (IELTS, TOEFL iBT, PTE Academic,
@@ -21289,8 +21318,8 @@ var SECS={`,
   try {
     const swP = 'www/sw.js';
     const swA = fs.readFileSync(swP, 'utf8');
-    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v67'), 'utf8');
-    console.log('EXAM-PREP: service worker cache bumped to v67.');
+    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v68'), 'utf8');
+    console.log('EXAM-PREP: service worker cache bumped to v68.');
   } catch (e) { console.log('EXAM-PREP: sw bump skipped: ' + e.message); }
 }
 fs.writeFileSync(file, html, 'utf8');
