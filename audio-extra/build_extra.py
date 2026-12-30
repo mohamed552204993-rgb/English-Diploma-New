@@ -21,7 +21,7 @@ import sys
 import time
 import urllib.request
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__))  # repo/audio-extra
 OUT = os.path.join(HERE, "dist-extra")
 BASE = "https://seerwlfzfbiunhghynch.supabase.co/storage/v1/object/public/tts-audio/"
 RPC = "https://seerwlfzfbiunhghynch.supabase.co/rest/v1/rpc/ed_audio_new_list"
