@@ -29,6 +29,8 @@ ANON = "sb_publishable_5rLCTydWUpI7uNQo5nRQbA_4k90yixl"
 RELEASE_TAG = "audio-extra"
 RELEASE_BASE = ("https://github.com/mohamed552204993-rgb/English-Diploma-New/"
                 "releases/download/" + RELEASE_TAG + "/")
+SUMMARY_URL = ("https://raw.githubusercontent.com/mohamed552204993-rgb/"
+               "English-Diploma-New/audio-extra/audio-packs/extra-summary.json")
 
 
 def queue_rows():
@@ -62,6 +64,21 @@ def fetch(key):
     raise RuntimeError(f"failed to download {key}: {last}")
 
 
+def queue_sig(rows):
+    src = "\n".join(sorted(str(r["key"]) + "|" + str(r.get("created_at", "")) for r in rows))
+    return hashlib.sha256(src.encode()).hexdigest()
+
+
+def published_sig():
+    try:
+        req = urllib.request.Request(SUMMARY_URL, headers={"User-Agent": "ed-audio-extra-ci"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            d = json.load(r)
+        return (d.get("queue_sig") or ""), d
+    except Exception:  # noqa: BLE001 - first run: nothing published yet
+        return "", None
+
+
 def main():
     rows = queue_rows()
     # newest first would flip pack order; keep queue order (oldest first)
@@ -70,6 +87,13 @@ def main():
         print("EXTRA_QUEUE_EMPTY", flush=True)
         with open(os.path.join(HERE, "extra-state.txt"), "w") as fh:
             fh.write("empty\n")
+        return
+    sig = queue_sig(rows)
+    old_sig, old_summary = published_sig()
+    if old_sig and old_sig == sig and old_summary and old_summary.get("packs"):
+        print("EXTRA_UNCHANGED", len(rows), flush=True)
+        with open(os.path.join(HERE, "extra-state.txt"), "w") as fh:
+            fh.write("unchanged\n")
         return
     keys = sorted({r["key"] for r in rows})
     print(f"extra queue: {len(rows)} entries, {len(keys)} clips", flush=True)
@@ -120,7 +144,7 @@ def main():
             out.write(clips[f["key"]])
     pack_bytes = os.path.getsize(path)
     pack_sha = hashlib.sha256(open(path, "rb").read()).hexdigest()
-    summary = {"format": "ed-audio-packs", "version": version, "packs": [{
+    summary = {"format": "ed-audio-packs", "version": version, "queue_sig": sig, "packs": [{
         "pack": "extra", "title_ar": "أصوات جديدة", "version": version,
         "fingerprint": fingerprint, "file_count": len(files),
         "clips_bytes": meta["clips_bytes"], "missing_count": 0,
