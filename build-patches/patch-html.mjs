@@ -4940,19 +4940,37 @@ window.__edSpeakProd={promptFor:promptFor,similarity:similarity,localAnswerCheck
    Free (part of core lessons), no energy deduction. */
 (function(){
   var block = String.raw`<script id="english-diploma-srs">
-/* ===== SRS + cumulative review (2026-12-26) ===== */
+/* ===== Unified spaced repetition + mistake review (2026-12-30) =====
+   One schedule for every word/question the student gets wrong anywhere
+   (core lessons, skills lessons, exams, training) plus the vocabulary
+   and grammar cards seeded from completed lessons.
+   Ladder: 1, 3, 7, 14, 30, 60, 120, 240 days.
+   Correct answer -> next step (due = now + STEPS[step-1] days).
+   Wrong answer   -> back to step 0 (due now: shows in today's review).
+   State: S.srs.cards (same S, same save/sync, no DB change).
+   Every card keeps an append-only answer log ["<time>:<1|0>", ...] so
+   the generic sync merge (union of arrays) cannot corrupt a schedule:
+   step and due are derived from the log every time they are read. */
 (function(){
 'use strict';
 if(window.__edSRS)return;
-var DAY=86400000, STEPS=[1,3,7,14,30,60,120];
+var DAY=86400000;
+var STEPS=[1,3,7,14,30,60,120,240];
+var MAXSTEP=STEPS.length;
+var MAXLOG=80;
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function strip(s){return String(s==null?'':s).replace(/<[^>]+>/g,'').replace(/\s+/g,' ').trim();}
 function hash(s){var n=0;for(var i=0;i<String(s).length;i++)n=(n*31+String(s).charCodeAt(i))>>>0;return n;}
+/* same djb2 id used by دفتر أخطائي, so both layers name a question alike */
+function djb(s){var n=5381;for(var i=0;i<String(s).length;i++)n=((n*33)^String(s).charCodeAt(i))>>>0;return 'e'+n.toString(36);}
 function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
+function extend(o,m){for(var k in m){if(Object.prototype.hasOwnProperty.call(m,k))o[k]=m[k];}return o;}
+function todayKey(){try{return new Date().toLocaleDateString('en-CA');}catch(e){return ''+Date.now();}}
 function state(){
  try{
   if(typeof S==='undefined')return null;
   if(!S.srs||typeof S.srs!=='object')S.srs={};
-  if(!S.srs.cards)S.srs.cards={};
+  if(!S.srs.cards||typeof S.srs.cards!=='object')S.srs.cards={};
   if(!S.srs.cum)S.srs.cum={};
   if(!S.srs.seeded)S.srs.seeded={};
   return S.srs;
@@ -4961,94 +4979,293 @@ function state(){
 function persist(){try{if(typeof save==='function')save();}catch(e){}}
 function lessons(){try{return (typeof LESSONS!=='undefined'&&LESSONS)||[];}catch(e){return[];}}
 function doneLessons(){
- var st=state();if(!st)return[];
  return lessons().filter(function(L){try{return S.done&&Number(S.done[L.id])>=0.6;}catch(e){return false;}});
+}
+/* ---------- schedule derived from the answer log ---------- */
+function derive(c){
+ var log=(c&&Array.isArray(c.log))?c.log:[];
+ if(!log.length)return {step:0,due:Number(c&&c.due0)||0,last:0,ok:false,none:true};
+ var arr=[],i;
+ for(i=0;i<log.length;i++){
+  var s=String(log[i]),p=s.split(':');
+  arr.push([Number(p[0])||0,p[1]==='1']);
+ }
+ arr.sort(function(a,b){return a[0]-b[0];});
+ var step=0,lastT=0,lastOk=false;
+ for(i=0;i<arr.length;i++){lastT=arr[i][0];lastOk=arr[i][1];if(lastOk)step=Math.min(step+1,MAXSTEP);else step=0;}
+ var due=lastOk?(lastT+STEPS[Math.max(0,step-1)]*DAY):lastT;
+ return {step:step,due:due,last:lastT,ok:lastOk,none:false};
+}
+var _cache={};
+function info(id){
+ var st=state();var c=st&&st.cards[id];
+ if(!c)return {step:0,due:0,last:0,ok:false,none:true};
+ var log=Array.isArray(c.log)?c.log:[];
+ var sig=log.length+'|'+(log.length?String(log[log.length-1]):'')+'|'+(c.due0||0);
+ var hit=_cache[id];
+ if(hit&&hit.sig===sig)return hit.d;
+ var d=derive(c);_cache[id]={sig:sig,d:d};return d;
+}
+function record(id,ok,meta){
+ var st=state();if(!st||!id)return null;
+ var c=st.cards[id];
+ if(!c)c=st.cards[id]={log:[],n:0};
+ if(!Array.isArray(c.log))c.log=[];
+ var now=Date.now();
+ if(meta){for(var k in meta){if(k==='log'||k==='n')continue;if(meta[k]!==undefined&&meta[k]!==null&&meta[k]!=='')c[k]=meta[k];}}
+ c.log.push(now+':'+(ok?1:0));
+ if(c.log.length>MAXLOG)c.log=c.log.slice(c.log.length-MAXLOG);
+ if(!ok)c.n=(Number(c.n)||0)+1;
+ c.t=now;
+ persist();
+ return c;
+}
+/* old cards (due/step/reps) -> log form, once */
+function migrate(){
+ var st=state();if(!st)return 0;
+ var changed=0;
+ Object.keys(st.cards).forEach(function(id){
+  var c=st.cards[id];if(!c||Array.isArray(c.log))return;
+  var step=Number(c.step)||0,due=Number(c.due)||0,log=[];
+  if(step>0){
+   var lastT=due-STEPS[Math.min(step,MAXSTEP)-1]*DAY;
+   if(!(lastT>0))lastT=Date.now();
+   for(var i=step-1;i>=0;i--)log.push((lastT-i*1000)+':1');
+  }else if(Number(c.reps)>0||Number(c.lapses)>0){
+   /* answered before and fell back to step 0: wrong at its due time */
+   log.push((due||Date.now())+':0');
+  }else{
+   /* never answered: stays a fresh card, keeps its old due date */
+   c.log=[];c.n=Number(c.n)||0;c.due0=due>Date.now()?due:(Date.now()+DAY);c.t=Number(c.t)||Date.now();
+   delete c.due;delete c.step;delete c.reps;delete c.lapses;
+   changed++;return;
+  }
+  c.log=log;c.n=Number(c.n)||0;c.t=Number(c.t)||due||Date.now();
+  delete c.due;delete c.step;delete c.reps;delete c.lapses;delete c.due0;
+  changed++;
+ });
+ if(changed)persist();
+ return changed;
 }
 /* Seed cards for newly completed lessons. Vocab card id v:<lid>:<en>,
    grammar card id g:<lid>:<hash of question>. New cards due tomorrow,
-   except the first batch for existing students is spread over 3 days
+   except the first batch for existing students spread over 3 days
    so nobody faces hundreds of cards at once. */
 function seed(){
  var st=state();if(!st)return 0;
+ migrate();
  var now=Date.now(),added=0,first=!Object.keys(st.seeded).length;
  doneLessons().forEach(function(L,li){
   var wasSeeded=!!st.seeded[L.id];
   if(!wasSeeded)st.seeded[L.id]=now;
   var spread=first?(li%3):0;
-  (L.vocab||[]).forEach(function(v,i){
+  (L.vocab||[]).forEach(function(v){
    if(!v||!v.en||!v.ar)return;
    var id='v:'+L.id+':'+String(v.en).toLowerCase();
-   if(!st.cards[id]){var sp=wasSeeded?(hash(id)%14):spread;st.cards[id]={due:now+(1+sp)*DAY,step:0,reps:0,lapses:0};added++;}
+   if(!st.cards[id]){var sp=wasSeeded?(hash(id)%14):spread;st.cards[id]={log:[],n:0,due0:now+(1+sp)*DAY,t:now};added++;}
   });
   if(wasSeeded)return;
   (L.ex||[]).forEach(function(x){
    if(!x||x.t!=='mc'||!x.q||!x.o||x.a==null)return;
    var id='g:'+L.id+':'+hash(x.q);
-   if(!st.cards[id]){st.cards[id]={due:now+(1+spread)*DAY,step:0,reps:0,lapses:0};added++;}
+   if(!st.cards[id])st.cards[id]={log:[],n:0,due0:now+(1+spread)*DAY,t:now};
   });
  });
  if(added)persist();
  return added;
 }
-/* Review B fix: index lessons + unique Arabic meanings ONCE. The old
-   cardData rebuilt the whole vocab list, shuffled it and deduped with
-   findIndex inside filter (O(n^2)) for every single card, freezing a
-   20-card session on phones. Distractors are now 3 random picks. */
+/* ---------- lesson data index (built once) ---------- */
 var _srsIdx=null,_srsIdxSrc=null;
 function srsIndexes(){
  var ls=lessons();
  if(_srsIdx&&_srsIdxSrc===ls)return _srsIdx;
- var byId={},arPool=[],seenAr={};
+ var byId={},arPool=[],enPool=[],seenAr={},seenEn={};
  ls.forEach(function(L){
   byId[L.id]=L;
   (L.vocab||[]).forEach(function(v){
-   if(v&&v.ar&&!seenAr[v.ar]){seenAr[v.ar]=1;arPool.push(v.ar);}
+   if(!v)return;
+   if(v.ar&&!seenAr[v.ar]){seenAr[v.ar]=1;arPool.push(v.ar);}
+   if(v.en){var e=String(v.en).toLowerCase();if(!seenEn[e]){seenEn[e]=1;enPool.push(v.en);}}
   });
  });
- _srsIdx={byId:byId,arPool:arPool};_srsIdxSrc=ls;
+ _srsIdx={byId:byId,arPool:arPool,enPool:enPool};_srsIdxSrc=ls;
  return _srsIdx;
 }
-function cardData(id){
- var p=id.split(':');var lid=p[1];
+function pickOthers(pool,right,n){
+ var out=[],guard=0;
+ while(out.length<n&&pool.length>out.length+1&&guard++<80){
+  var c=pool[Math.floor(Math.random()*pool.length)];
+  if(c!==right&&out.indexOf(c)<0)out.push(c);
+ }
+ for(var i=0;out.length<n&&i<pool.length;i++){
+  if(pool[i]!==right&&out.indexOf(pool[i])<0)out.push(pool[i]);
+ }
+ return out;
+}
+function mcOptions(pool,right){
+ var others=pickOthers(pool,right,3);
+ var opts=shuffle([right].concat(others));
+ return {o:opts,a:opts.indexOf(right)};
+}
+function enOptions(idx,en){
+ var others=pickOthers(idx.enPool.filter(function(x){return String(x).toLowerCase()!==String(en).toLowerCase();}),en,3);
+ var opts=shuffle([en].concat(others));
+ return {o:opts,a:opts.indexOf(en)};
+}
+/* ---------- question builders (mixed types) ---------- */
+function pickMode(){
+ var r=Math.random();
+ if(r<0.42)return 0;      /* meaning */
+ if(r<0.62)return 1;      /* listen -> pick the word */
+ if(r<0.86)return 2;      /* Arabic -> English */
+ return 3;                /* type the word */
+}
+function vocabItem(id,variant){
+ var p=id.split(':'),lid=p[1],en=p.slice(2).join(':');
  var idx=srsIndexes(),L=idx.byId[lid];
  if(!L)return null;
- if(p[0]==='v'){
-  var en=p.slice(2).join(':');
-  var v=(L.vocab||[]).filter(function(x){return String(x.en).toLowerCase()===en;})[0];
-  if(!v)return null;
-  var pool=idx.arPool,others=[],guard=0;
-  while(others.length<3&&pool.length>others.length+1&&guard++<60){
-   var cand=pool[Math.floor(Math.random()*pool.length)];
-   if(cand!==v.ar&&others.indexOf(cand)<0)others.push(cand);
-  }
-  for(var pi=0;others.length<3&&pi<pool.length;pi++){
-   if(pool[pi]!==v.ar&&others.indexOf(pool[pi])<0)others.push(pool[pi]);
-  }
-  var opts=shuffle([v.ar].concat(others));
-  return {kind:'vocab',lid:lid,level:L.level,q:'ما معنى: '+v.en+'؟',say:v.en,
-    o:opts,a:opts.indexOf(v.ar),why:v.en+' = '+v.ar+(v.ex?' — '+v.ex:'')+(v.col?' · '+v.col:'')};
+ var v=(L.vocab||[]).filter(function(x){return String(x.en).toLowerCase()===en;})[0];
+ if(!v)return null;
+ var st=info(id).step;
+ var base={id:id,kind:'vocab',lid:lid,level:L.level,strength:st};
+ var mode=(variant==null||variant<0)?pickMode():variant;
+ if(mode===1){
+  var eo=enOptions(idx,v.en);
+  return extend(base,{type:'mc',q:'استمع ثم اختر الكلمة التي سمعتها',say:v.en,o:eo.o,a:eo.a,why:v.en+' = '+v.ar});
  }
- var h=Number(p[2]);
+ if(mode===2){
+  var eo2=enOptions(idx,v.en);
+  return extend(base,{type:'mc',q:'كيف تقول بالإنجليزية: '+v.ar+'؟',o:eo2.o,a:eo2.a,why:v.en+' = '+v.ar+(v.ex?' — '+v.ex:'')});
+ }
+ if(mode===3){
+  return extend(base,{type:'type',q:'اكتب الكلمة بالإنجليزية: '+v.ar,answer:v.en,alts:null,why:v.en+' = '+v.ar+(v.ex?' — '+v.ex:'')});
+ }
+ var ao=mcOptions(idx.arPool,v.ar);
+ return extend(base,{type:'mc',q:'ما معنى: '+v.en+'؟',say:v.en,o:ao.o,a:ao.a,why:v.en+' = '+v.ar+(v.ex?' — '+v.ex:'')+(v.col?' · '+v.col:'')});
+}
+function gramItem(id){
+ var p=id.split(':'),lid=p[1],h=Number(p[2]);
+ var idx=srsIndexes(),L=idx.byId[lid];
+ if(!L)return null;
  var x=(L.ex||[]).filter(function(e){return e.t==='mc'&&hash(e.q)===h;})[0];
  if(!x)return null;
- return {kind:'grammar',lid:lid,level:L.level,q:x.q,o:x.o,a:x.a,why:x.why||''};
+ return {id:id,kind:'grammar',lid:lid,level:L.level,type:'mc',strength:info(id).step,q:x.q,o:x.o,a:x.a,why:x.why||''};
 }
+function errItem(id,c){
+ var p=(c&&c.p)||{};
+ var base={id:id,kind:'error',src:p.src||'',why:p.why||'',say:p.say||'',strength:info(id).step};
+ if(p.kind==='order'&&p.answer){
+  return extend(base,{type:'order',q:p.text||'رتّب الكلمات لتكوّن الجملة',words:String(p.answer).split(' '),answer:String(p.answer)});
+ }
+ if((p.kind==='type'||p.kind==='dict')&&p.answer){
+  return extend(base,{type:'type',q:p.text||'اكتب بالإنجليزية',answer:String(p.answer),alts:p.alts||null});
+ }
+ var opts=(p.options&&p.options.length)?p.options.slice():[];
+ var ans=p.answer||'';
+ if(!opts.length||opts.indexOf(ans)<0)return null;
+ var ord=shuffle(opts.map(function(_,i){return i;}));
+ var o=ord.map(function(i){return opts[i];});
+ return extend(base,{type:'mc',q:p.text||'اختر الإجابة الصحيحة',o:o,a:o.indexOf(ans)});
+}
+function nbItem(id){
+ var st=state();var c=st&&st.cards[id];if(!c)return null;
+ var p=c.p||{};
+ var idx=srsIndexes();
+ var ar=p.ar||'';
+ if(!ar)return null;
+ var ao=mcOptions(idx.arPool,ar);
+ return {id:id,kind:'word',type:'mc',strength:info(id).step,q:'ما معنى: '+p.w+'؟',say:p.w,o:ao.o,a:ao.a,
+  why:p.w+' = '+ar+(p.ex?' — '+p.ex:''),meta:{k:'nb',p:{w:p.w,ar:ar,ex:p.ex||''}},src:'دفتر الكلمات'};
+}
+function buildItem(id,variant){
+ var st=state();var c=st&&st.cards[id];
+ if(!c)return null;
+ if(id.indexOf('e:')===0)return errItem(id,c);
+ if(id.indexOf('v:')===0)return vocabItem(id,variant);
+ if(id.indexOf('g:')===0)return gramItem(id);
+ if(id.indexOf('nb:')===0)return nbItem(id);
+ return null;
+}
+/* kept for the cumulative review + any older caller: always the meaning card */
+function cardData(id){return buildItem(id,0);}
 function dueCards(){
  var st=state();if(!st)return[];
- var now=Date.now();
- return Object.keys(st.cards).filter(function(id){return st.cards[id].due<=now;})
-  .sort(function(a,b){return st.cards[a].due-st.cards[b].due;});
+ var now=Date.now(),out=[];
+ Object.keys(st.cards).forEach(function(id){var d=info(id);if(d.due<=now)out.push([id,d.due]);});
+ out.sort(function(a,b){return a[1]-b[1];});
+ return out.map(function(x){return x[0];});
 }
-function grade(id,ok){
- var st=state();if(!st||!st.cards[id])return;
- var c=st.cards[id];c.reps=(c.reps||0)+1;c.last=Date.now();
- if(ok){c.step=Math.min((c.step||0)+1,STEPS.length-1);}
- else{c.step=0;c.lapses=(c.lapses||0)+1;}
- c.due=Date.now()+STEPS[c.step]*DAY;
- persist();
+function dueItems(max,variant){
+ var ids=dueCards(),out=[];
+ for(var i=0;i<ids.length&&out.length<(max||20);i++){
+  var it=buildItem(ids[i],variant);
+  if(it)out.push(it);
+ }
+ return out;
 }
-/* Cumulative blocks: per level, lessons in order, blocks of 5. A block is
-   ready when all its lessons are done and it was not reviewed yet. */
+function grade(id,ok,meta){return record(id,ok,meta);}
+/* ---------- capture: every wrong answer anywhere ---------- */
+function exEntry(ex){
+ if(!ex)return null;
+ var t=ex.t||'mc';
+ if((t==='mc'||t==='listen')&&ex.o&&typeof ex.a==='number'&&ex.o[ex.a]!=null){
+  return {kind:'mc',src:'درس أساسي',
+   text:t==='listen'?'استمع ثم اختر الكلمة التي سمعتها':strip(ex.q),
+   options:ex.o.slice(),answer:String(ex.o[ex.a]),why:strip(ex.why||''),say:ex.say||''};
+ }
+ if(t==='order'&&ex.s){
+  return {kind:'order',src:'درس أساسي',text:strip(ex.q),answer:String(ex.s),why:strip(ex.why||'')};
+ }
+ if((t==='type'||t==='dict')&&ex.s){
+  return {kind:'type',src:'درس أساسي',
+   text:t==='dict'?'اسمع الجملة ثم اكتبها بالإنجليزية':strip(ex.q),
+   answer:String(ex.s),alts:ex.alts||null,why:strip(ex.why||''),say:ex.say||''};
+ }
+ return null;
+}
+function errPayload(e){
+ return {kind:e.kind,text:e.text,options:e.options||null,answer:e.answer,why:e.why||'',say:e.say||'',alts:e.alts||null,src:e.src||''};
+}
+function ebItems(){
+ try{return (typeof S!=='undefined'&&S.errBook&&S.errBook.items)||null;}catch(e){return null;}
+}
+function recordEx(ex,ok,lid){
+ var e=exEntry(ex);if(!e)return;
+ var id='e:'+djb(e.text+'|'+e.answer);
+ var st=state();if(!st)return;
+ if(!ok){
+  record(id,false,{k:'e',p:errPayload(e),src:e.src,lid:lid||''});
+  try{
+   var items=ebItems();
+   if(items&&!items[id.slice(2)]&&window.__edErrBook&&typeof window.__edErrBook.add==='function')window.__edErrBook.add(e);
+  }catch(x){}
+ }else if(st.cards[id]){
+  record(id,true,null);
+ }
+}
+/* skills lessons / mock exam / voice writing only write to S.errBook:
+   mirror those into the same schedule so nothing is left behind */
+function mirrorErrBook(){
+ var items=ebItems();if(!items)return 0;
+ var st=state();if(!st)return 0;
+ var now=Date.now(),added=0;
+ Object.keys(items).forEach(function(eid){
+  var it=items[eid];if(!it||!it.text||!it.answer)return;
+  var id='e:'+eid,c=st.cards[id];
+  var payload=errPayload({kind:it.kind||'mc',text:it.text,options:it.options||null,answer:it.answer,why:it.why||'',say:it.say||'',alts:it.alts||null,src:it.src||''});
+  if(!c){
+   c=st.cards[id]={log:[(Number(it.t)||now)+':0'],n:Number(it.n)||1,t:Number(it.t)||now,k:'e',p:payload};
+   added++;
+  }else{
+   if(!c.p)c.p=payload;
+   if(Number(it.n)>Number(c.n))c.n=Number(it.n);
+   if(!Array.isArray(c.log)||!c.log.length)c.log=[(Number(it.t)||now)+':0'];
+  }
+ });
+ if(added)persist();
+ return added;
+}
+/* ---------- cumulative blocks: per level, blocks of 5 lessons ---------- */
 function allCumBlocks(){
  var st=state();if(!st)return[];
  var byLevel={};
@@ -5061,8 +5278,8 @@ function allCumBlocks(){
    var key=lv+'-'+(i/5+1);
    var doneN=blockLs.filter(function(L){return S.done&&Number(S.done[L.id])>=0.6;}).length;
    out.push({key:key,level:lv,lessons:blockLs,from:i+1,to:i+blockLs.length,
-     doneN:doneN,total:blockLs.length,ready:doneN===blockLs.length,
-     reviewed:!!st.cum[key]});
+    doneN:doneN,total:blockLs.length,ready:doneN===blockLs.length,
+    reviewed:!!st.cum[key]});
   }
  });
  return out;
@@ -5074,11 +5291,13 @@ function cumQuestions(block){
  var qs=[];
  block.lessons.forEach(function(L){
   (function(){var vs=L.vocab||[];var pick=[];if(vs[0])pick.push(vs[0]);var ex1=vs.filter(function(v){return v.extra;})[0];if(ex1)pick.push(ex1);else if(vs[1])pick.push(vs[1]);return pick;})().forEach(function(v){
-   var d=cardData('v:'+L.id+':'+String(v.en).toLowerCase());
+   var id='v:'+L.id+':'+String(v.en).toLowerCase();
+   var d=cardData(id);
    if(d)qs.push(d);
   });
   (L.ex||[]).filter(function(x){return x.t==='mc';}).slice(0,1).forEach(function(x){
-   qs.push({kind:'grammar',lid:L.id,level:L.level,q:x.q,o:x.o,a:x.a,why:x.why||''});
+   var id='g:'+L.id+':'+hash(x.q);
+   qs.push({id:id,kind:'grammar',lid:L.id,level:L.level,type:'mc',strength:info(id).step,q:x.q,o:x.o,a:x.a,why:x.why||''});
   });
  });
  return shuffle(qs).slice(0,15);
@@ -5088,83 +5307,178 @@ function overlay(){
  var ov=document.getElementById('edSrsOv');
  if(ov)return ov;
  ov=document.createElement('div');ov.id='edSrsOv';
- ov.style.cssText='position:fixed;inset:0;z-index:9998;background:rgba(10,20,30,.55);display:flex;align-items:flex-end;justify-content:center';
- ov.innerHTML='<div id="edSrsCard" style="background:#fff;color:#14202b;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px 18px 28px;font-family:inherit"></div>';
+ ov.style.cssText='position:fixed;inset:0;z-index:100100;background:rgba(10,20,30,.55);display:flex;align-items:flex-end;justify-content:center';
+ ov.innerHTML='<div id="edSrsCard" style="background:var(--paper,#fbfcfe);color:var(--ink,#17212f);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px 18px 28px;font-family:inherit"></div>';
  ov.addEventListener('click',function(e){if(e.target===ov)closeOv();});
  document.body.appendChild(ov);
  return ov;
 }
-function closeOv(){var ov=document.getElementById('edSrsOv');if(ov)ov.remove();try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}refreshCard();}
-function btn(label,primary){
- return '<button type="button" data-srs-btn="'+label+'" style="display:block;width:100%;margin:8px 0;padding:14px;border-radius:14px;border:2px solid '+(primary?'#0a7d5c':'#d7e3ea')+';background:'+(primary?'#0a7d5c':'#fff')+';color:'+(primary?'#fff':'#14202b')+';font-size:17px;font-weight:700;cursor:pointer;text-align:center">'+label+'</button>';
+function closeOv(){
+ if(pathLock)return;
+ var ov=document.getElementById('edSrsOv');if(ov)ov.remove();
+ try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}
+ refreshCard();
 }
-function runSession(title,items,onDone){
+function btn(label,primary){
+ return '<button type="button" data-srs-btn="'+label+'" style="display:block;width:100%;margin:8px 0;padding:14px;border-radius:14px;border:2px solid '+(primary?'#0a7d5c':'#d7e3ea')+';background:'+(primary?'#0a7d5c':'var(--paper,#fbfcfe)')+';color:'+(primary?'#fff':'#14202b')+';font-size:calc(17px*var(--ed-font-scale,1));font-weight:700;cursor:pointer;text-align:center">'+label+'</button>';
+}
+function closeXBtn(){
+ return '<button type="button" id="edSrsCloseX" aria-label="إغلاق" style="border:none;background:var(--paper-2,#eef3f6);color:var(--muted,#5a687b);width:36px;height:36px;border-radius:50%;font-size:calc(18px*var(--ed-font-scale,1));cursor:pointer">✕</button>';
+}
+/* word strength: 5 segments, one per learning step */
+function strengthHtml(step,label){
+ var s=Math.max(0,Math.min(5,Number(step)||0)),seg='';
+ for(var i=0;i<5;i++)seg+='<i style="display:inline-block;width:13px;height:6px;border-radius:3px;margin-inline-end:3px;background:'+(i<s?'#0a7d5c':'#dbe6ec')+'"></i>';
+ return '<span style="display:inline-flex;align-items:center;gap:6px;font-size:calc(12.5px*var(--ed-font-scale,1));color:#5a6b78;white-space:nowrap">'+seg+'<span>'+(label||('القوة '+s+'/5'))+'</span></span>';
+}
+function typeLabel(t){
+ if(t==='listen')return 'استماع';
+ if(t==='type')return 'كتابة';
+ if(t==='order')return 'ترتيب جملة';
+ return 'اختيار';
+}
+function runSession(title,items,onDone,onAnswer){
  var card=overlay().querySelector('#edSrsCard');
- var i=0,correct=0,answered=false,doneFired=false;
+ var i=0,correct=0,doneFired=false,answered=false;
  function fireDone(){if(doneFired)return;doneFired=true;if(onDone)onDone(correct,items.length);}
+ function finish(it,ok,extra){
+  if(answered)return;answered=true;
+  if(ok)correct++;
+  try{if(it&&it.id)record(it.id,ok,it.meta||null);}catch(e){}
+  try{if(onAnswer)onAnswer(it,ok);}catch(e){}
+  var fb=card.querySelector('#edSrsFb');if(!fb)return;
+  var right=(it.type==='mc'&&it.o)?it.o[it.a]:(it.answer||'');
+  fb.innerHTML='<div style="margin-top:12px;padding:12px 14px;border-radius:14px;background:'+(ok?'rgba(16,160,110,.16)':'rgba(220,60,60,.16)')+';font-size:calc(15.5px*var(--ed-font-scale,1));line-height:1.8">'+
+   (ok?'<b style="color:#0a7d5c">✅ إجابة صحيحة</b>':'<b style="color:#c62828">❌ الإجابة الصحيحة: </b><span dir="auto">'+esc(right)+'</span>')+
+   (extra?' · '+esc(extra):'')+
+   (it.why?'<div style="margin-top:4px;color:var(--muted,#5a687b)">'+esc(it.why)+'</div>':'')+
+   '<div style="margin-top:6px;color:#5a6b78;font-size:calc(13.5px*var(--ed-font-scale,1))">'+(ok?'ترتفع قوة هذه البطاقة خطوة للأمام.':'ترجع هذه البطاقة لأول الجدول وتظهر في مراجعتك القادمة.')+'</div></div>';
+  fb.insertAdjacentHTML('beforeend',btn('متابعة',true));
+  fb.querySelector('[data-srs-btn]').onclick=function(){if(this.disabled)return;this.disabled=true;i++;show();};
+ }
  function show(){
   answered=false;
   if(i>=items.length){
    fireDone();
    var pct=items.length?Math.round(correct/items.length*100):0;
-   card.innerHTML='<h2 style="margin:4px 0 8px">'+esc(title)+'</h2>'+
-    '<p style="font-size:18px">نتيجتك: <b>'+correct+' من '+items.length+'</b> ('+pct+'٪)</p>'+
-    '<p style="color:#5a6b78">الكلمات والأسئلة الصحيحة تعود بعد أيام أطول، والخاطئة تعود غداً حتى تثبت.</p>'+
+   card.innerHTML='<h2 style="margin:4px 0 8px;font-size:calc(21px*var(--ed-font-scale,1))">'+esc(title)+'</h2>'+
+    '<p style="font-size:calc(18px*var(--ed-font-scale,1))">نتيجتك: <b>'+correct+' من '+items.length+'</b> ('+pct+'٪)</p>'+
+    '<p style="color:#5a6b78;line-height:1.8">الكلمات والأسئلة الصحيحة تعود بعد أيام أطول، والخاطئة ترجع لأول الجدول حتى تثبت.</p>'+
     btn('إغلاق',true);
    card.querySelector('[data-srs-btn]').onclick=function(){closeOv();};
    return;
   }
   var it=items[i];
-  var ord=shuffle(it.o.map(function(_,oi){return oi;}));
-  var opts=ord.map(function(oi){
-   return '<button type="button" data-opt="'+oi+'" style="display:block;width:100%;margin:8px 0;padding:13px;border-radius:14px;border:2px solid #d7e3ea;background:#fff;color:#14202b;font-size:17px;cursor:pointer;text-align:right">'+esc(it.o[oi])+'</button>';
-  }).join('');
-  card.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:4px 0;font-size:20px">'+esc(title)+'</h2><span style="color:#5a6b78">'+(i+1)+' / '+items.length+'</span>'+
-   '<button type="button" id="edSrsCloseX" aria-label="إغلاق" style="border:none;background:#eef3f6;color:#33505f;width:36px;height:36px;border-radius:50%;font-size:18px;cursor:pointer">✕</button></div>'+
-   '<div style="height:8px;background:#e6eef3;border-radius:99px;margin:8px 0 14px"><div style="height:8px;width:'+Math.round(i/items.length*100)+'%;background:#0a7d5c;border-radius:99px"></div></div>'+
-   '<p style="font-size:19px;font-weight:700;line-height:1.7" dir="auto">'+esc(it.q)+'</p>'+
-   (it.say?'<button type="button" id="edSrsSay" style="margin:2px 0 8px;padding:9px 16px;border-radius:99px;border:2px solid #0a7d5c;background:#e9f7f1;color:#0a7d5c;font-weight:700;cursor:pointer">🔊 اسمع الكلمة</button>':'')+
-   opts+'<button type="button" id="edSrsSkipQ" style="display:block;width:100%;margin:8px 0;padding:12px;border-radius:14px;border:2px dashed #b9cbd6;background:#fff;color:#33505f;font-size:16px;font-weight:700;cursor:pointer">تخطي هذه الخطوة ⏭️</button><div id="edSrsFb"></div>';
+  var head='<div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:4px 0;font-size:calc(20px*var(--ed-font-scale,1))">'+esc(title)+'</h2><span style="color:#5a6b78">'+(i+1)+' / '+items.length+'</span>'+closeXBtn()+'</div>'+
+   '<div style="height:8px;background:#e6eef3;border-radius:99px;margin:8px 0 8px"><div style="height:8px;width:'+Math.round(i/items.length*100)+'%;background:#0a7d5c;border-radius:99px"></div></div>'+
+   '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px"><span style="font-size:calc(13px*var(--ed-font-scale,1));color:#5a6b78">'+typeLabel(it.type)+'</span>'+(it.strength!=null?strengthHtml(it.strength):'')+'</div>';
+  var q='<p style="font-size:calc(19px*var(--ed-font-scale,1));font-weight:700;line-height:1.7;margin:8px 0" dir="auto">'+esc(it.q)+'</p>';
+  var say=it.say?'<button type="button" id="edSrsSay" style="margin:2px 0 8px;padding:9px 16px;border-radius:99px;border:2px solid #0a7d5c;background:#0a7d5c;color:#fff;font-weight:700;cursor:pointer">🔊 اسمع</button>':'';
+  var body='';
+  if(it.type==='type'){
+   body='<input type="text" id="edSrsIn" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:13px;border-radius:13px;border:2px solid #d7e3ea;font:inherit;font-size:calc(17px*var(--ed-font-scale,1));text-align:left" placeholder="Type in English...">'+
+    '<div style="margin-top:10px"><button type="button" id="edSrsCheck" style="width:100%;padding:13px;border-radius:13px;border:none;background:#0a7d5c;color:#fff;font-weight:800;font-size:calc(16px*var(--ed-font-scale,1));cursor:pointer">تحقق</button></div>'+
+    '<div id="edSrsFb"></div>';
+  }else if(it.type==='order'){
+   body='<div id="edSrsSlots" dir="ltr" style="min-height:46px;border:1px dashed #c9d8e2;border-radius:12px;padding:8px;margin-bottom:10px"></div>'+
+    '<div id="edSrsPool" dir="ltr"></div>'+
+    '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" id="edSrsCheck" style="flex:1;padding:12px;border-radius:13px;border:none;background:#0a7d5c;color:#fff;font-weight:800;font-size:calc(16px*var(--ed-font-scale,1));cursor:pointer">تحقق</button>'+
+    '<button type="button" id="edSrsClear" style="flex:1;padding:12px;border-radius:13px;border:2px solid #d7e3ea;background:var(--paper,#fbfcfe);color:var(--ink,#17212f);font-weight:800;font-size:calc(16px*var(--ed-font-scale,1));cursor:pointer">مسح</button></div>'+
+    '<div id="edSrsFb"></div>';
+  }else{
+   var ord=shuffle(it.o.map(function(_,oi){return oi;}));
+   body=ord.map(function(oi){
+    return '<button type="button" data-opt="'+oi+'" style="display:block;width:100%;margin:8px 0;padding:13px;border-radius:14px;border:2px solid #d7e3ea;background:var(--paper,#fbfcfe);color:var(--ink,#17212f);font-size:calc(17px*var(--ed-font-scale,1));cursor:pointer;text-align:right">'+esc(it.o[oi])+'</button>';
+   }).join('')+'<div id="edSrsFb"></div>';
+  }
+  card.innerHTML=head+q+say+body;
   var cx=card.querySelector('#edSrsCloseX');if(cx)cx.onclick=closeOv;
-  var skq=card.querySelector('#edSrsSkipQ');
-  if(skq)skq.onclick=function(){
-   if(answered)return;answered=true;
-   /* skip: not correct, no energy, card returns tomorrow */
-   if(it.cardId){var st2=state();if(st2&&st2.cards[it.cardId]){st2.cards[it.cardId].due=Date.now()+DAY;persist();}}
-   i++;show();
-  };
-  var say=card.querySelector('#edSrsSay');
-  if(say)say.onclick=function(){try{if(typeof speak==='function')speak(it.say);}catch(e){}};
-  card.querySelectorAll('[data-opt]').forEach(function(b){
-   b.onclick=function(){
-    if(answered)return;answered=true;
-    var pick=Number(b.dataset.opt),ok=pick===it.a;
-    if(ok)correct++;
-    if(it.cardId)grade(it.cardId,ok);
-    card.querySelectorAll('[data-opt]').forEach(function(x){
-     var xi=Number(x.dataset.opt);
-     x.style.borderColor=xi===it.a?'#0a7d5c':(xi===pick?'#d33':'#d7e3ea');
-     x.style.background=xi===it.a?'#e9f7f1':(xi===pick?'#fdecec':'#fff');
-    });
-    var skb=card.querySelector('#edSrsSkipQ');if(skb)skb.style.display='none';
-    var fb=card.querySelector('#edSrsFb');
-    fb.innerHTML='<p style="font-size:16px;line-height:1.7">'+(ok?'✅ أحسنت! ':'❌ الإجابة الصحيحة مظللة بالأخضر. ')+esc(it.why||'')+'</p>'+btn(i+1>=items.length?'عرض النتيجة':'التالي',true);
-    fb.querySelector('[data-srs-btn]').onclick=function(){i++;show();};
+  var sb=card.querySelector('#edSrsSay');if(sb)sb.onclick=function(){try{if(typeof speak==='function')speak(it.say);}catch(e){}};
+  if(it.type==='mc'){
+   card.querySelectorAll('[data-opt]').forEach(function(b){
+    b.onclick=function(){
+     if(answered)return;
+     var pick=Number(b.dataset.opt),ok=pick===it.a;
+     card.querySelectorAll('[data-opt]').forEach(function(x){
+      var xi=Number(x.dataset.opt);
+      x.style.borderColor=xi===it.a?'#0a7d5c':(xi===pick?'#d33':'#d7e3ea');
+      x.style.background=xi===it.a?'rgba(16,160,110,.22)':(xi===pick?'rgba(220,60,60,.18)':'var(--paper,#fbfcfe)');
+      x.disabled=true;
+     });
+     finish(it,ok,'');
+    };
+   });
+  }else if(it.type==='type'){
+   var inp=card.querySelector('#edSrsIn'),chk=card.querySelector('#edSrsCheck');
+   var checkType=function(){
+    if(answered)return;
+    var v=String(inp.value||'').trim();if(!v)return;
+    var nv=norm(v),nt=norm(it.answer||'');
+    var ok=nv===nt||(it.alts||[]).some(function(x){return norm(x)===nv;});
+    if(!ok&&nt.indexOf(' ')<0&&nt.length>=5&&nv.length===nt.length&&lev(nv,nt)===1)ok=true;
+    inp.disabled=true;if(chk)chk.hidden=true;
+    finish(it,ok,'');
    };
-  });
+   if(chk)chk.onclick=checkType;
+   if(inp)inp.addEventListener('keydown',function(e){if(e.key==='Enter')checkType();});
+  }else if(it.type==='order'){
+   var words=String(it.answer||'').split(' ');
+   var bank=shuffle(words.map(function(_,j){return j;}));
+   if(bank.length>1&&bank.every(function(v,j){return v===j;})){var t0=bank[0];bank[0]=bank[1];bank[1]=t0;}
+   var picks=[],slots=card.querySelector('#edSrsSlots'),pool=card.querySelector('#edSrsPool'),ck=card.querySelector('#edSrsCheck'),cl=card.querySelector('#edSrsClear');
+   var chip='display:inline-block;margin:3px;padding:8px 12px;border-radius:10px;border:2px solid #d7e3ea;background:var(--paper,#fbfcfe);color:var(--ink,#17212f);font-size:calc(15px*var(--ed-font-scale,1));cursor:pointer';
+   var drawOrder=function(){
+    slots.innerHTML=picks.length?picks.map(function(bi,idx){
+     return '<button type="button" data-slot="'+idx+'" style="'+chip+'">'+esc(words[bi])+'</button>';
+    }).join(''):'<span style="color:#8aa0ad;font-size:calc(14px*var(--ed-font-scale,1))">اضغط على الكلمات بالترتيب</span>';
+    pool.innerHTML=bank.filter(function(bi){return picks.indexOf(bi)<0;}).map(function(bi){
+     return '<button type="button" data-word="'+bi+'" style="'+chip+'">'+esc(words[bi])+'</button>';
+    }).join('');
+    slots.querySelectorAll('[data-slot]').forEach(function(b){b.onclick=function(){if(answered)return;picks.splice(Number(b.dataset.slot),1);drawOrder();};});
+    pool.querySelectorAll('[data-word]').forEach(function(b){b.onclick=function(){if(answered)return;picks.push(Number(b.dataset.word));drawOrder();};});
+    if(ck)ck.disabled=answered||picks.length!==words.length;
+   };
+   if(cl)cl.onclick=function(){if(answered)return;picks=[];drawOrder();};
+   if(ck)ck.onclick=function(){
+    if(answered)return;
+    var built=picks.map(function(bi){return words[bi];}).join(' ');
+    var ok=built===it.answer||(typeof altOrder==='function'&&altOrder(picks.map(function(bi){return words[bi];}),it.answer));
+    if(ck)ck.hidden=true;if(cl)cl.hidden=true;
+    finish(it,ok,'');
+   };
+   drawOrder();
+  }
  }
  show();
 }
+/* ---------- XP rules kept from the old reviews ---------- */
+function xpReview(kind,correct){
+ try{
+  if(kind==='srs'){
+   var st=state();if(!st)return;
+   var tk=todayKey();
+   if(correct>=5&&st.xpDay!==tk){st.xpDay=tk;if(typeof addXP==='function')addXP(5);persist();}
+  }else{
+   var k=(typeof dayKey==='function')?dayKey(new Date()):todayKey();
+   if(S.lastReview!==k){S.lastReview=k;if(typeof addXP==='function')addXP(15);persist();}
+  }
+ }catch(e){}
+}
+/* ---------- daily review: everything due, mixed ---------- */
 function openReview(){
- seed();
- var ids=dueCards().slice(0,20);
- if(!ids.length)return;
- var items=ids.map(function(id){var d=cardData(id);if(d)d.cardId=id;return d;}).filter(Boolean);
- if(!items.length)return;
- runSession('🔁 مراجعة اليوم',items,function(correct){
-  var st=state();var today=new Date().toLocaleDateString('en-CA');
-  if(st&&correct>=5&&st.xpDay!==today){st.xpDay=today;try{if(typeof addXP==='function')addXP(5);}catch(e){}persist();}
- });
+ seed();mirrorErrBook();
+ var items=dueItems(20);
+ if(!items.length){toast('لا توجد بطاقات مستحقة للمراجعة الآن');return;}
+ runSession('🔁 مراجعة اليوم',shuffle(items),function(correct){xpReview('srs',correct);});
+}
+/* errors only (the old «المراجعة الذكية» / «مراجعة أخطائي») */
+function openErrorReview(){
+ mirrorErrBook();
+ var ids=dueCards().filter(function(id){return id.indexOf('e:')===0;});
+ var items=[];
+ ids.slice(0,12).forEach(function(id){var it=buildItem(id);if(it)items.push(it);});
+ if(!items.length){openReview();return;}
+ runSession('📕 مراجعة أخطائي',shuffle(items),function(correct){xpReview('srs',correct);});
 }
 function openCum(block){
  var items=cumQuestions(block);
@@ -5177,28 +5491,28 @@ function openCum(block){
   persist();refreshCard();
  });
 }
-/* ---------- review hub: one compact card, list inside (2026-12-26) ----------
-   Mohammed: cumulative cards flooded home/practice. Now home shows ONE
-   compact row; tapping opens an organized hub overlay listing today's
-   review + cumulative reviews grouped by level. Same sessions/XP. */
+/* ---------- review hub ---------- */
 function openReviewHub(){
- seed();
+ seed();mirrorErrBook();
  var due=dueCards().length,blocks=cumBlocks();
+ var dueErr=0;dueCards().forEach(function(id){if(id.indexOf('e:')===0)dueErr++;});
  var card=overlay().querySelector('#edSrsCard');
  var html='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">'+
-  '<h2 style="margin:0;font-size:21px">🔁 المراجعة التراكمية</h2>'+
-  '<button type="button" id="edSrsHubClose" aria-label="إغلاق" style="border:none;background:#eef3f6;color:#33505f;width:36px;height:36px;border-radius:50%;font-size:18px;cursor:pointer">✕</button></div>'+
-  '<p style="margin:2px 0 14px;color:#5a6b78;font-size:15px">مراجعة قصيرة كل يوم تثبّت كلماتك وقواعدك في ذاكرتك.</p>';
+  '<h2 style="margin:0;font-size:calc(21px*var(--ed-font-scale,1))">🔁 المراجعة التراكمية</h2>'+
+  '<button type="button" id="edSrsHubClose" aria-label="إغلاق" style="border:none;background:var(--paper-2,#eef3f6);color:var(--muted,#5a687b);width:36px;height:36px;border-radius:50%;font-size:calc(18px*var(--ed-font-scale,1));cursor:pointer">✕</button></div>'+
+  '<p style="margin:2px 0 14px;color:#5a6b78;font-size:calc(15px*var(--ed-font-scale,1))">مراجعة قصيرة كل يوم تثبّت كلماتك وقواعدك وأخطاءك في ذاكرتك.</p>';
  if(due){
-  html+='<div style="border:2px solid #bfe6d6;background:#e9f7f1;border-radius:16px;padding:14px;margin-bottom:14px">'+
-   '<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:17px">مراجعة اليوم</b>'+
+  html+='<div style="border:2px solid #bfe6d6;background:var(--paper-2,#e9f7f1);color:var(--ink,#17212f);border-radius:16px;padding:14px;margin-bottom:14px">'+
+   '<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:calc(17px*var(--ed-font-scale,1))">مراجعة اليوم</b>'+
    '<span style="background:#0a7d5c;color:#fff;border-radius:99px;padding:2px 12px;font-weight:800">'+due+' بطاقة</span></div>'+
-   '<p style="margin:6px 0 10px;color:#33505f;font-size:15px">من دروسك المكتملة، بجدولة متباعدة حتى لا تنساها.</p>'+
-   '<button type="button" id="edSrsHubStart" style="display:block;width:100%;padding:13px;border:none;border-radius:13px;background:#0a7d5c;color:#fff;font-size:17px;font-weight:800;cursor:pointer">ابدأ مراجعة اليوم ('+Math.min(due,20)+')</button></div>';
+   '<p style="margin:6px 0 10px;color:var(--muted,#5a687b);font-size:calc(15px*var(--ed-font-scale,1))">كلماتك وقواعدك وأي سؤال أخطأت فيه في أي مكان، بجدولة 1 ثم 3 ثم 7 ثم 14 ثم 30 يوماً.</p>'+
+   '<button type="button" id="edSrsHubStart" style="display:block;width:100%;padding:13px;border:none;border-radius:13px;background:#0a7d5c;color:#fff;font-size:calc(17px*var(--ed-font-scale,1));font-weight:800;cursor:pointer">ابدأ مراجعة اليوم ('+Math.min(due,20)+')</button>'+
+   (dueErr?'<button type="button" id="edSrsHubErr" style="display:block;width:100%;margin-top:8px;padding:12px;border-radius:13px;border:2px solid #f3c6c6;background:var(--paper,#fbfcfe);color:#b91c1c;font-size:calc(16px*var(--ed-font-scale,1));font-weight:800;cursor:pointer">📕 راجع أخطاءك ('+dueErr+')</button>':'')+
+   '</div>';
  }
  var allBlocks=allCumBlocks();
- html+='<b style="font-size:17px">📚 المراجعة التراكمية — كل المستويات</b>'+
-  '<p style="margin:4px 0 10px;color:#5a6b78;font-size:15px">كل مراجعة أسئلة من مجموعة ٥ دروس، و+10 XP أول مرة تكملها. المجموعة تفتح بعد إكمال دروسها الخمسة.</p>';
+ html+='<b style="font-size:calc(17px*var(--ed-font-scale,1))">📚 المراجعة التراكمية — كل المستويات</b>'+
+  '<p style="margin:4px 0 10px;color:#5a6b78;font-size:calc(15px*var(--ed-font-scale,1))">كل مراجعة أسئلة من مجموعة ٥ دروس، و+10 XP أول مرة تكملها. المجموعة تفتح بعد إكمال دروسها الخمسة.</p>';
  var byLv={};
  allBlocks.forEach(function(b){(byLv[b.level]=byLv[b.level]||[]).push(b);});
  ['A1','A2','B1','B2','C1','C2'].forEach(function(lv){
@@ -5207,18 +5521,18 @@ function openReviewHub(){
   var lvTotal=blks.reduce(function(a,b){return a+b.total;},0);
   var readyN=blks.filter(function(b){return b.ready&&!b.reviewed;}).length;
   html+='<div style="margin:14px 0 6px"><span style="background:#14202b;color:#fff;border-radius:8px;padding:2px 10px;font-weight:800" dir="ltr">'+lv+'</span>'+
-   ' <span style="color:#5a6b78;font-size:14px">أكملت '+lvDone+' من '+lvTotal+' درساً'+(readyN?' · '+readyN+' مراجعة متاحة':'')+'</span></div>';
+   ' <span style="color:#5a6b78;font-size:calc(14px*var(--ed-font-scale,1))">أكملت '+lvDone+' من '+lvTotal+' درساً'+(readyN?' · '+readyN+' مراجعة متاحة':'')+'</span></div>';
   blks.forEach(function(b){
    var label=b.ready?(b.reviewed?'✓ أعد المراجعة':'ابدأ ←'):('🔒 '+b.doneN+'/'+b.total);
-   html+='<button type="button" data-cum="'+b.key+'" '+(b.ready?'':'disabled')+' style="display:flex;justify-content:space-between;align-items:center;width:100%;margin:6px 0;padding:13px 14px;border-radius:13px;border:2px solid '+(b.ready?'#bfe6d6':'#d7e3ea')+';background:'+(b.ready?'#e9f7f1':'#f4f7f9')+';color:#14202b;font-size:16px;font-weight:700;cursor:'+(b.ready?'pointer':'not-allowed')+';text-align:right;opacity:'+(b.ready?'1':'.75')+'">'+
+   html+='<button type="button" data-cum="'+b.key+'" '+(b.ready?'':'disabled')+' style="display:flex;justify-content:space-between;align-items:center;width:100%;margin:6px 0;padding:13px 14px;border-radius:13px;border:2px solid '+(b.ready?'#bfe6d6':'#d7e3ea')+';background:'+(b.ready?'rgba(16,160,110,.18)':'var(--paper-2,#f4f7f9)')+';color:var(--ink,#17212f);font-size:calc(16px*var(--ed-font-scale,1));font-weight:700;cursor:'+(b.ready?'pointer':'not-allowed')+';text-align:right;opacity:'+(b.ready?'1':'.75')+'">'+
     '<span>الدروس <span dir="ltr">'+b.from+'–'+b.to+'</span> <small style="color:#5a6b78">('+b.doneN+'/'+b.total+' مكتمل)</small></span><span style="color:#0a7d5c">'+label+'</span></button>';
   });
  });
  if(!due&&!blocks.length)html+='<p style="text-align:center;color:#5a6b78;padding:14px 0">🎉 لا مراجعات مستحقة الآن. أكمل ٥ دروس من مستوى لتفتح مراجعتها التراكمية.</p>';
  card.innerHTML=html;
- card.querySelector('#edSrsHubClose').onclick=closeOv;
- var st=card.querySelector('#edSrsHubStart');
- if(st)st.onclick=openReview;
+ var hc=card.querySelector('#edSrsHubClose');if(hc)hc.onclick=closeOv;
+ var st=card.querySelector('#edSrsHubStart');if(st)st.onclick=openReview;
+ var se=card.querySelector('#edSrsHubErr');if(se)se.onclick=openErrorReview;
  card.querySelectorAll('[data-cum]').forEach(function(b){
   b.onclick=function(){
    var blk=allCumBlocks().filter(function(x){return x.key===b.dataset.cum&&x.ready;})[0];
@@ -5226,10 +5540,229 @@ function openReviewHub(){
   };
  });
 }
+/* ---------- دفتر أخطائي, same door, unified source ---------- */
+function errIds(){
+ var st=state();if(!st)return[];
+ return Object.keys(st.cards).filter(function(id){return id.indexOf('e:')===0&&st.cards[id]&&st.cards[id].p;});
+}
+function errCount(){
+ var n=0;
+ errIds().forEach(function(id){if(info(id).step<3)n++;});
+ return n;
+}
+function dueLabel(id){
+ var d=info(id);
+ if(d.due<=Date.now())return 'مستحق اليوم';
+ var days=Math.ceil((d.due-Date.now())/DAY);
+ return 'يعود بعد '+days+(days===1?' يوم':days<11?' أيام':' يوماً');
+}
+function openErrBookUnified(){
+ if(window.__edIsPro!==true){try{if(window.__edProGate)window.__edProGate.upgrade();}catch(e){}return;}
+ seed();mirrorErrBook();
+ try{S.errBadgeSeen=errCount();persist();var bb=document.querySelector('[data-edhi-badge]');if(bb)bb.textContent='';}catch(e){}
+ var ids=errIds();
+ ids.sort(function(a,b){
+  var da=info(a),db=info(b);
+  if((da.due<=Date.now())!==(db.due<=Date.now()))return da.due<=Date.now()?-1:1;
+  return da.step-db.step||da.due-db.due;
+ });
+ var dueNow=0;ids.forEach(function(id){if(info(id).due<=Date.now())dueNow++;});
+ var card=overlay().querySelector('#edSrsCard');
+ var html='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">'+
+  '<h2 style="margin:0;font-size:calc(21px*var(--ed-font-scale,1))">📕 دفتر أخطائي</h2>'+closeXBtn()+'</div>'+
+  '<p style="margin:4px 0 12px;color:#5a6b78;line-height:1.9;font-size:calc(14.5px*var(--ed-font-scale,1))">كل سؤال تغلط فيه في الدروس أو التدريب أو الاختبارات ينحفظ هنا تلقائياً، ويدخل نفس جدول المراجعة الموحد (1 ثم 3 ثم 7 ثم 14 ثم 30 يوماً).</p>';
+ html+='<div style="border:2px solid #f3c6c6;background:#fef2f2;border-radius:16px;padding:14px;margin-bottom:12px">'+
+  '<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:calc(16.5px*var(--ed-font-scale,1))">في دفترك الآن: '+ids.length+' سؤال</b>'+
+  '<span style="background:#b91c1c;color:#fff;border-radius:99px;padding:2px 12px;font-weight:800;font-size:calc(13.5px*var(--ed-font-scale,1))">مستحق اليوم: '+dueNow+'</span></div>';
+ if(ids.length){
+  html+='<button type="button" id="edEbStart" style="display:block;width:100%;margin-top:10px;padding:13px;border:none;border-radius:13px;background:#b91c1c;color:#fff;font-size:calc(17px*var(--ed-font-scale,1));font-weight:800;cursor:pointer">ابدأ تدريب أخطائي · '+Math.min(10,ids.length)+' أسئلة</button>';
+ }else{
+  html+='<p style="margin:8px 0 0;line-height:1.9">دفترك فاضي 🎉 — ما عندك أخطاء محفوظة. أكمل دروسك، وأي غلطة بتجي هنا عشان تعالجها.</p>';
+ }
+ html+='</div>';
+ ids.slice(0,20).forEach(function(id){
+  var c=state().cards[id],p=c.p||{},d=info(id);
+  html+='<div style="border:1px solid #e3ecf1;border-radius:14px;padding:12px 14px;margin-bottom:10px;background:var(--paper,#fbfcfe)">'+
+   '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'+
+   '<small style="color:#5a6b78;font-size:calc(12.5px*var(--ed-font-scale,1))">'+esc(p.src||'')+' · غلطت فيه '+((Number(c.n)||1))+' مرة · '+esc(dueLabel(id))+'</small>'+
+   strengthHtml(d.step)+'</div>'+
+   '<div style="margin:8px 0;font-weight:700;line-height:1.8" dir="auto">'+esc(p.text||'')+'</div>'+
+   '<div style="color:#0a7d5c;line-height:1.8" dir="auto">✓ الصحيحة: '+esc(p.answer||'')+'</div>'+
+   (p.why?'<div style="color:var(--muted,#5a687b);line-height:1.8;margin-top:4px" dir="auto">'+esc(p.why)+'</div>':'')+
+   '</div>';
+ });
+ if(ids.length>20)html+='<p style="color:#5a6b78;font-size:calc(13.5px*var(--ed-font-scale,1))">و'+(ids.length-20)+' سؤالاً آخر في دفترك.</p>';
+ card.innerHTML=html;
+ var x=card.querySelector('#edSrsCloseX');if(x)x.onclick=closeOv;
+ var st=card.querySelector('#edEbStart');
+ if(st)st.onclick=function(){startErrorSession();};
+}
+function startErrorSession(){
+ mirrorErrBook();
+ var ids=errIds();
+ var dueIds=ids.filter(function(id){return info(id).due<=Date.now();});
+ var pick=(dueIds.length?dueIds:ids).slice(0,10);
+ var items=[];
+ pick.forEach(function(id){var it=buildItem(id);if(it)items.push(it);});
+ if(!items.length){toast('لا توجد أسئلة في دفترك بعد');return;}
+ runSession('📕 تدريب أخطائي',shuffle(items),function(correct,total){
+  var left=errCount();
+  var card=document.querySelector('#edSrsOv #edSrsCard');
+  if(card){
+   card.insertAdjacentHTML('afterbegin','<p style="margin:4px 0 8px;color:#5a6b78;line-height:1.9">أجبت صح على '+correct+' من '+total+'. باقي في دفترك: '+left+' سؤال. السؤال يخرج من الدفتر إذا جاوبته صح في يومين مختلفين.</p>');
+  }
+  xpReview('srs',correct);
+ },function(it,ok){
+  try{var eb=window.__edErrBook;if(eb&&typeof eb.grade==='function'&&it&&it.id&&it.id.indexOf('e:')===0)eb.grade({id:it.id.slice(2)},ok);}catch(e){}
+ });
+}
+/* ---------- بطاقات المراجعة (word notebook) on the same source ---------- */
+function dstr(add){
+ var d=new Date();d.setDate(d.getDate()+(add||0));
+ try{return dayKey(d);}catch(e){return d.toISOString().slice(0,10);}
+}
+function nbWords(){
+ try{return (window.__nb&&typeof window.__nb.list==='function')?window.__nb.list():[];}catch(e){return[];}
+}
+function wordIndex(){
+ var st=state(),m={};
+ if(!st)return m;
+ Object.keys(st.cards).forEach(function(id){
+  if(id.indexOf('v:')!==0)return;
+  var en=id.split(':').slice(2).join(':'),s=info(id).step;
+  if(!m[en]||s>m[en].step)m[en]={id:id,step:s};
+ });
+ return m;
+}
+function wordCardId(w,widx){
+ var st=state();if(!st)return null;
+ var k=String(w||'').toLowerCase();
+ if(st.cards['nb:'+k])return 'nb:'+k;
+ var hit=widx?widx[k]:null;
+ return hit?hit.id:null;
+}
+function nbDueWords(){
+ var today=dstr(0);
+ return nbWords().filter(function(x){return x&&x.due<=today;});
+}
+function virtualDueCards(){
+ var out=[],today=dstr(0),words={};
+ nbWords().forEach(function(x){if(x&&x.w)words[String(x.w).toLowerCase()]=1;});
+ dueCards().forEach(function(id){
+  if(id.indexOf('e:')===0)return;
+  if(id.indexOf('v:')===0){var en=id.split(':').slice(2).join(':');if(words[en])return;}
+  var d=info(id);
+  out.push({virtual:true,id:id,w:'',ar:'',box:0,due:today,ok:0,bad:0,t:d.last});
+ });
+ return out;
+}
+function openNotebook(){
+ var nb=(typeof S!=='undefined'&&S.nb)||{};
+ var words=Object.values(nb).sort(function(a,b){return a.due<b.due?-1:1;});
+ var widx=wordIndex();
+ var dueN=nbDueWords().length+virtualDueCards().length;
+ var card=overlay().querySelector('#edSrsCard');
+ var html='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">'+
+  '<h2 style="margin:0;font-size:calc(21px*var(--ed-font-scale,1))">📓 بطاقات المراجعة</h2>'+closeXBtn()+'</div>'+
+  '<p style="margin:4px 0 12px;color:#5a6b78;line-height:1.9;font-size:calc(14.5px*var(--ed-font-scale,1))">دفتر كلماتك مع قوة كل كلمة في جدول المراجعة. كل بطاقة مستحقة اليوم — من كلماتك أو من دروسك أو من أخطائك — تظهر في نفس المراجعة.</p>'+
+  '<div style="border:2px solid #bfe6d6;background:var(--paper-2,#e9f7f1);color:var(--ink,#17212f);border-radius:16px;padding:14px;margin-bottom:14px">'+
+  '<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:calc(16.5px*var(--ed-font-scale,1))">'+words.length+' كلمة في دفترك</b>'+
+  '<span style="background:#0a7d5c;color:#fff;border-radius:99px;padding:2px 12px;font-weight:800;font-size:calc(13.5px*var(--ed-font-scale,1))">مستحق اليوم: '+dueN+'</span></div>';
+ if(dueN)html+='<button type="button" id="edSrsNbStart" style="display:block;width:100%;margin-top:10px;padding:13px;border:none;border-radius:13px;background:#0a7d5c;color:#fff;font-size:calc(17px*var(--ed-font-scale,1));font-weight:800;cursor:pointer">ابدأ المراجعة ('+dueN+')</button>';
+ html+='</div>';
+ if(!words.length){
+  html+='<p style="color:#5a6b78;line-height:1.9">دفترك فارغ. اضغط مطولاً على أي كلمة إنجليزية ثم «أضف إلى دفتري».</p>';
+ }else{
+  html+='<b style="font-size:calc(16px*var(--ed-font-scale,1))">كلماتي</b>';
+  words.forEach(function(x){
+   var cid=wordCardId(x.w,widx),stp=cid?info(cid).step:Math.min(4,Number(x.box)||0);
+   html+='<div style="border:1px solid #e3ecf1;border-radius:14px;padding:11px 13px;margin:8px 0;background:var(--paper,#fbfcfe)">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'+
+    '<div><b dir="ltr" style="font-size:calc(16px*var(--ed-font-scale,1))">'+esc(x.w)+(x.ipa?' <small style="color:#5a6b78">/'+esc(x.ipa)+'/</small>':'')+'</b>'+
+    '<div style="color:var(--muted,#5a687b)">'+esc(x.ar||'')+(x.pos?' · '+esc(x.pos):'')+'</div>'+
+    (x.ex?'<small dir="ltr" style="display:block;color:#5a6b78">'+esc(x.ex)+'</small>':'')+
+    '<small style="color:#5a6b78;font-size:calc(12.5px*var(--ed-font-scale,1))">موعد المراجعة '+esc(x.due||'')+(x.level?' · '+esc(x.level):'')+'</small></div>'+
+    '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">'+strengthHtml(stp)+
+    '<div style="display:flex;gap:6px"><button type="button" data-nbsay="'+esc(x.w)+'" aria-label="استمع" style="width:34px;height:34px;border-radius:50%;border:1px solid #d7e3ea;background:#f4f8fa;cursor:pointer">🔊</button>'+
+    '<button type="button" data-nbdel="'+esc(x.w)+'" aria-label="احذف" style="width:34px;height:34px;border-radius:50%;border:1px solid #d7e3ea;background:#f4f8fa;cursor:pointer">🗑</button></div></div>'+
+    '</div></div>';
+  });
+ }
+ var vd=virtualDueCards();
+ if(vd.length){
+  html+='<b style="display:block;margin-top:14px;font-size:calc(16px*var(--ed-font-scale,1))">مستحق اليوم من جدول المراجعة</b>';
+  vd.slice(0,10).forEach(function(v){
+   var it=buildItem(v.id),d=info(v.id);
+   if(!it)return;
+   html+='<div style="border:1px solid #e3ecf1;border-radius:14px;padding:10px 13px;margin:8px 0;background:var(--paper,#fbfcfe);display:flex;justify-content:space-between;align-items:center;gap:8px">'+
+    '<div style="min-width:0"><small style="color:#5a6b78;font-size:calc(12.5px*var(--ed-font-scale,1))">'+(it.kind==='error'?'من أخطائك':'من دروسك')+' · '+typeLabel(it.type==='mc'?(it.say?'listen':'mc'):it.type)+'</small>'+
+    '<div style="font-weight:700;line-height:1.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" dir="auto">'+esc(it.q)+'</div></div>'+
+    strengthHtml(d.step)+'</div>';
+  });
+  if(vd.length>10)html+='<p style="color:#5a6b78;font-size:calc(13px*var(--ed-font-scale,1))">و'+(vd.length-10)+' بطاقة أخرى مستحقة اليوم.</p>';
+ }
+ card.innerHTML=html;
+ var x=card.querySelector('#edSrsCloseX');if(x)x.onclick=closeOv;
+ var sb=card.querySelector('#edSrsNbStart');if(sb)sb.onclick=openWordReview;
+ card.querySelectorAll('[data-nbsay]').forEach(function(b){b.onclick=function(){try{if(typeof speak==='function')speak(b.dataset.nbsay);}catch(e){}};});
+ card.querySelectorAll('[data-nbdel]').forEach(function(b){
+  b.onclick=function(){
+   var w=b.dataset.nbdel;
+   try{delete S.nb[w];(S.nbGone=S.nbGone||{})[w]=Date.now();persist();}catch(e){}
+   openNotebook();
+  };
+ });
+}
+function openWordReview(){
+ var st=state();
+ var words=nbDueWords();
+ var widx=wordIndex();
+ var items=[],used={};
+ dueCards().slice(0,14).forEach(function(id){
+  var it=buildItem(id);
+  if(!it)return;
+  if(id.indexOf('v:')===0){var en=id.split(':').slice(2).join(':');if(used[en])return;used[en]=1;}
+  items.push(it);
+ });
+ words.forEach(function(x){
+  var k=String(x.w||'').toLowerCase();
+  if(!k||used[k])return;
+  used[k]=1;
+  var cid='nb:'+k;
+  if(!st.cards[cid])st.cards[cid]={log:[],n:0,p:{w:k,ar:x.ar||'',ex:x.ex||''},k:'nb',t:Date.now()};
+  else if(!st.cards[cid].p)st.cards[cid].p={w:k,ar:x.ar||'',ex:x.ex||''};
+  var it=buildItem(cid);
+  if(it)items.push(it);
+ });
+ if(!items.length){toast('لا كلمات مستحقة اليوم');return;}
+ runSession('📓 مراجعة الكلمات',shuffle(items),function(correct,total){
+  xpReview('srs',correct);
+ },function(it,ok){
+  /* keep the notebook word's own Leitner box in step with the unified card */
+  try{
+   var w=it&&it.id&&it.id.indexOf('nb:')===0?it.id.slice(3):'';
+   if(!w)return;
+   var cur=S.nb&&S.nb[w];if(!cur)return;
+   var step=info(it.id).step;
+   cur.box=Math.max(0,Math.min(4,step));
+   if(ok)cur.ok=(cur.ok||0)+1;else cur.bad=(cur.bad||0)+1;
+   cur.due=dstr(ok?(cur.box>=1?[0,1,2,4,8,16,32][Math.min(cur.box,6)]:1):0);
+   cur.t=Date.now();
+   persist();
+  }catch(e){}
+ });
+}
+/* ---------- legacy «المراجعة الذكية» entry: same unified store ---------- */
+function startReview(){
+ mirrorErrBook();
+ var items=[],errs=dueCards().filter(function(id){return id.indexOf('e:')===0;});
+ if(errs.length)errs.slice(0,12).forEach(function(id){var it=buildItem(id);if(it)items.push(it);});
+ if(!items.length)dueItems(12).forEach(function(it){items.push(it);});
+ if(!items.length){toast('لا توجد أسئلة مستحقة للمراجعة الآن');return;}
+ runSession(errs.length?'📕 مراجعة أخطائي':'🔁 مراجعة اليوم',shuffle(items),function(correct){xpReview('errors',correct);});
+}
+/* ---------- home card ---------- */
 function killLegacyReviewBanners(){
- /* Mohammed 2026-12-27: home must show ONE compact مراجعاتي card only.
-    Remove any legacy cumulative-review banner paragraphs/buttons (pre-hub
-    builds / cached DOM) wherever they appear on home. */
  try{
   var nodes=document.querySelectorAll('#page p,#page button,#page div');
   nodes.forEach(function(n){
@@ -5238,7 +5771,6 @@ function killLegacyReviewBanners(){
    if(/وقت المراجعة التراكمية/.test(t)&&t.length<220){n.remove();return;}
    if(n.tagName==='BUTTON'&&/مراجعة تراكمية/.test(t)&&/\d+\s*[–-]\s*\d+/.test(t)&&!n.hasAttribute('data-cum'))n.remove();
   });
-  /* dedupe: never more than one home card */
   var brand=document.querySelector('.edr-brand');
   if(brand){var bb=brand.querySelector('b'),bs=brand.querySelector('small');
    if(bb&&bb.textContent!=='Diploma English')bb.textContent='Diploma English';
@@ -5252,24 +5784,22 @@ function refreshCard(){
  var host=document.getElementById('page')||document.body;
  var old=document.getElementById('edSrsHome');
  var due=dueCards().length,blocks=cumBlocks();
- /* ONE cumulative-review box on home only (Mohammed 2026-12-27).
-    Redesign home detection, not legacy R.view (stale after lessons). */
  var view0='';try{view0=R.view;}catch(e){}
  var onHome=document.body.getAttribute('data-tab')==='home'&&
-   !!document.querySelector('#page [data-edr-home]')&&
-   view0!=='lesson'&&view0!=='exam'&&
-   document.body.getAttribute('data-view')!=='lesson'&&
-   document.body.getAttribute('data-view')!=='exam';
- if(!onHome){['edSrsHome','edPlanHome','edHomeMiniRow'].forEach(function(id){
-   var x=document.getElementById(id);if(x)x.remove();});return;}
+  !!document.querySelector('#page [data-edr-home]')&&
+  view0!=='lesson'&&view0!=='exam'&&
+  document.body.getAttribute('data-view')!=='lesson'&&
+  document.body.getAttribute('data-view')!=='exam';
+ if(document.getElementById('edHomeIcons'))return;if(!onHome){['edSrsHome','edPlanHome','edHomeMiniRow'].forEach(function(id){
+  var x=document.getElementById(id);if(x)x.remove();});return;}
  var el=old||document.createElement('button');
  el.id='edSrsHome';el.type='button';
- el.style.cssText='flex:1 1 0;min-width:0;display:block;margin:0;padding:10px 12px;border-radius:16px;background:#e9f7f1;border:2px solid #bfe6d6;color:#14202b;cursor:pointer;text-align:right;font-family:inherit';
+ el.style.cssText='flex:1 1 0;min-width:0;display:block;margin:0;padding:10px 12px;border-radius:16px;background:var(--paper-2,#e9f7f1);border:2px solid #bfe6d6;color:var(--ink,#17212f);cursor:pointer;text-align:right;font-family:inherit';
  var parts=[];
  if(due)parts.push(due+' بطاقة اليوم');
  parts.push(blocks.length?blocks.length+' مراجعة متاحة':'كل المستويات · مجموعات ٥ دروس');
- el.innerHTML='<span style="display:block;font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🔁 المراجعة التراكمية</span>'+
-  '<span style="display:block;color:#33505f;font-size:12.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+parts.join(' · ')+' ←</span>';
+ el.innerHTML='<span style="display:block;font-size:calc(15px*var(--ed-font-scale,1));font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🔁 المراجعة التراكمية</span>'+
+  '<span style="display:block;color:var(--muted,#5a687b);font-size:calc(12.5px*var(--ed-font-scale,1));margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+parts.join(' · ')+' ←</span>';
  var row=document.getElementById('edHomeMiniRow');
  if(!row){row=document.createElement('div');row.id='edHomeMiniRow';
   row.style.cssText='display:flex;gap:10px;align-items:stretch;margin:0 0 12px';
@@ -5280,17 +5810,242 @@ function refreshCard(){
  if(el.parentNode!==row)row.insertBefore(el,row.firstChild);
  el.onclick=openReviewHub;
 }
-var lastDone=-1;
+/* ---------- in-lesson «أعد المحاولة لاحقاً» ---------- */
+renderLesson=function(page){
+ var run=R.run,L=byId[run.lid],pages=pageList(run),cur=pages[run.p];
+ $('#lvlTag').textContent=L.level+' · الدرس '+L.idx;
+ page.innerHTML='<div class="crumb">'+L.level+' · '+L.ar+'</div><div class="seg">'+pages.map(function(_,i){return '<i class="'+(i<run.p?'d':i===run.p?'n':'')+'"></i>';}).join('')+'</div><div id="pg"></div>';
+ var pg=$('#pg',page);
+ if(cur==='vocab'){
+  pg.innerHTML='<h2>'+(L.steps?'بطاقات الكلمات':'المفردات')+'</h2><p class="note">اضغط على البطاقة لتسمع الكلمة وتظهر جملة مثال.</p><div class="vgrid">'+L.vocab.map(function(v,i){return '<div class="vcard"><button class="vmain" data-vm="'+i+'"><span class="en w">'+v.en+'</span><span class="a">'+v.ar+'</span>'+IC.spk+'</button><button class="vex en" data-vx="'+i+'" hidden>'+v.ex+(v.col?'<br><small>🔗 '+v.col+'</small>':'')+'</button></div>';}).join('')+'</div>';
+ }else if(cur==='tip'){
+  if(L.steps){tipSteps(pg,L,run);}else{pg.innerHTML='<h2>الفكرة</h2><div class="tip">'+L.tip+'</div>';}
+  if((window.WHY||{})[L.id])pg.insertAdjacentHTML('beforeend','<div class="why"><h3>ليش؟</h3>'+window.WHY[L.id]+'</div>');
+ }else if(cur==='sum'){
+  var idxs=[],n=0,ok=0;
+  run.exs.forEach(function(x,i){if(!x._retry)idxs.push(i);});
+  n=idxs.length;
+  idxs.forEach(function(i){if(run.ans[i]&&run.ans[i].ok)ok++;});
+  var unans=run.exs.map(function(x,i){return i;}).filter(function(i){return !run.ans[i]&&run.exs[i].t!=='speak';});
+  if(unans.length){
+   var leftRetry=unans.filter(function(i){return run.exs[i]._retry;}).length;
+   pg.innerHTML='<div class="sum"><h2>الدرس لم يكتمل بعد</h2><p>'+(leftRetry?'بقي '+leftRetry+' سؤال أعدناه عليك لأنك أخطأت فيه — أجب عنه لتُكمل الدرس.':'بقي '+unans.length+' من التمارين دون إجابة. لا يُحتسب الدرس مكتملاً بمجرد فتحه؛ أجب عن كل التمارين أولاً.')+'</p><div class="row" style="justify-content:center"><button class="btn" id="goun">اذهب إلى أول تمرين لم تجب عنه</button><button class="btn ghost" data-unit="'+L.unit.no+'">خريطة الدروس</button></div></div>';
+   $('#goun',pg).onclick=function(){run.p=pageList(run).indexOf(unans[0]);render();window.scrollTo(0,0);};
+   return;
+  }
+  var ratio=n?ok/n:0;var prevScore=Number(S.done[L.id])||0;
+  var firstPass=prevScore<LESSON_PASS&&ratio>=LESSON_PASS;
+  var noRetry=!run.exs.some(function(x){return x._retry;});
+  try{window.__edPerfectAttempt={lesson:L.id,at:Date.now(),perfect:noRetry&&ok===n&&n>=3&&run.exs.every(function(x,i){var a=run.ans[i];return a&&a.ok&&!a.skippedTask&&(!a.skipped||x.extended||x.writing||x.produce);})};}catch(e){}
+  S.done[L.id]=Math.max(prevScore,ratio);if(firstPass){today().lessons++;addXP(10+starsOf(ratio)*5);}save();
+  var st=starsOf(ratio);var nxt=LESSONS[LESSONS.indexOf(L)+1];
+  pg.innerHTML='<div class="sum"><h2>نتيجة الدرس</h2><div class="big">'+ok+' / '+n+'</div>'+starsHtml(st)+'<p>'+(st===3?'ممتاز! أتقنت هذا الدرس.':st===2?'جيد جداً. راجع الأسئلة التي أخطأت فيها.':'بداية جيدة. أعد الدرس لتثبّت الكلمات.')+'</p>'+(ratio<LESSON_PASS?'<p class="note">يلزم 60% على الأقل لفتح الدرس التالي. أعد هذا الدرس.</p>':'')+'<div class="row" style="justify-content:center">'+(nxt&&lessonOpen(nxt)?'<button class="btn" data-open="'+nxt.id+'">الدرس التالي</button>':'')+'<button class="btn ghost" data-open="'+L.id+'">أعد الدرس</button><button class="btn ghost" data-unit="'+L.unit.no+'">خريطة الدروس</button><button class="btn ghost" data-act="index">خريطة الدروس</button></div></div>';
+ }else{
+  var ex=run.exs[cur];
+  pg.append(h('div',{class:'exhead'},'تمرين '+(cur+1)+' من '+run.exs.length+' · '+(ex._retry?'🔁 إعادة: ':'')+exStage(ex)));
+  var host=h('div',{});pg.append(host);
+  renderEx(ex,host,run.ans[cur],function(res){
+   run.ans[cur]=res;
+   if(!res.skipped)noteAns(ex,res.ok,L.id);
+   /* Duolingo-style retry later: a wrong answer comes back at the end
+      of the lesson, before the lesson can be completed. */
+   try{
+    if(!res.skipped&&!res.ok&&!ex._retry&&(run.retries||0)<10){
+     run.retries=(run.retries||0)+1;
+     var cp={};
+     for(var k in ex){if(Object.prototype.hasOwnProperty.call(ex,k))cp[k]=ex[k];}
+     cp._retry=true;cp._ord=null;cp._bank=null;
+     run.exs.push(cp);
+     try{save();}catch(e){}
+    }
+   }catch(e){}
+  });
+ }
+};
+/* ---------- quick review at the start of a new lesson ---------- */
+function quickReview(){
+ try{
+  if(typeof S==='undefined')return false;
+  if(!(typeof R!=='undefined'&&R.view==='lesson'&&R.run))return false;
+  if(Object.keys(R.run.ans||{}).length)return false;
+  mirrorErrBook();
+  var items=dueItems(3);
+  if(!items.length)return false;
+  runSession('⚡ مراجعة سريعة قبل الدرس',shuffle(items),null);
+  return true;
+ }catch(e){return false;}
+}
+var _openLesson=openLesson;
+openLesson=function(id,p){
+ var r=_openLesson.apply(this,arguments);
+ try{
+  var fresh=(p===undefined||p===0);
+  if(fresh&&typeof R!=='undefined'&&R.view==='lesson'&&R.run&&Object.keys(R.run.ans||{}).length===0){
+   setTimeout(function(){quickReview();},60);
+  }
+ }catch(e){}
+ return r;
+};
+/* ---------- hooks: answer capture ---------- */
+/* every exercise rendered anywhere (lessons, node activities, exams, trainings)
+   passes through renderEx: record its result once, and keep wrong node questions
+   so they can be asked again before the lesson/node is finished */
+var _recSeen=null;
+try{
+ var _renderEx=renderEx;
+ renderEx=function(ex,host,prev,cb){
+  var wrapped=function(res){
+   try{
+    if(res&&!res.skipped&&ex){
+     var ok=!!res.ok;
+     _recSeen={ex:ex,ok:ok,t:Date.now()};
+     var lid=(typeof R!=='undefined'&&R.run&&R.run.L&&R.run.L.id)||ex._lid||'';
+     recordEx(ex,ok,lid);
+     if(!ok&&host&&host.closest){
+      var step=document.getElementById('edpStep');
+      if(step&&step.contains(host))pushRetry(ex);
+     }
+    }
+   }catch(e){}
+   if(typeof cb==='function')return cb(res);
+  };
+  return _renderEx(ex,host,prev,wrapped);
+ };
+}catch(e){}
+try{
+ var _noteAns=noteAns;
+ noteAns=function(ex,ok,lid){
+  if(!(ex&&ex._retry)){try{_noteAns(ex,ok,lid);}catch(e){}}
+  try{
+   if(ex&&!ex._retry){
+    var dup=_recSeen&&_recSeen.ex===ex&&_recSeen.ok===!!ok&&(Date.now()-_recSeen.t)<4000;
+    if(!dup)recordEx(ex,ok,lid||ex._lid);
+   }
+  }catch(e){}
+ };
+}catch(e){}
+try{
+ if(window.__edErrBook&&typeof window.__edErrBook==='object'){
+  var _ebOpen=window.__edErrBook.open;
+  window.__edErrBook.open=openErrBookUnified;
+  window.__edErrBook.count=errCount;
+  window.__edErrBook.unified=openErrBookUnified;
+  window.__edErrBook.openOriginal=_ebOpen;
+ }
+}catch(e){}
+try{
+ if(window.__nb&&typeof window.__nb==='object'){
+  window.__nb.notebook=openNotebook;
+  window.__nb.review=openWordReview;
+  window.__nb.due=function(){return nbDueWords().concat(virtualDueCards());};
+  window.__nb.dueWords=nbDueWords;
+ }
+}catch(e){}
+/* header «📓 دفتري» button + the Practice error tile open the unified views */
+document.addEventListener('click',function(e){
+ try{
+  var t=e.target;if(!t||!t.closest)return;
+  if(t.closest('#nbBtn')){e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();openNotebook();return;}
+  if(t.closest('[data-edhi-tile="المراجعة التراكمية"]')||t.closest('[data-edhi="review"]')){
+   e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();openReviewHub();return;
+  }
+  if(t.closest('[data-act="s:errbook2"]')){
+   e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+   if(window.__edIsPro!==true){try{if(window.__edProGate)window.__edProGate.upgrade();}catch(x){}return;}
+   openErrBookUnified();return;
+  }
+ }catch(x){}
+},true);
+/* ---------- real lessons: path/node activity layer ---------- */
+var pathRetry=[],pathLock=false,pathObs=null;
+function pushRetry(ex){
+ try{
+  var e=exEntry(ex);if(!e)return;
+  var id='e:'+djb(e.text+'|'+e.answer);
+  if(pathRetry.indexOf(id)<0)pathRetry.push(id);
+ }catch(x){}
+}
+function showPathRetry(){
+ try{
+  if(document.getElementById('edSrsOv'))return;
+  var items=[];
+  pathRetry.forEach(function(id){var it=buildItem(id);if(it)items.push(it);});
+  if(!items.length){pathRetry=[];return;}
+  pathLock=true;
+  runSession('🔁 أعد المحاولة قبل إكمال الدرس',shuffle(items),function(){pathRetry=[];pathLock=false;});
+ }catch(e){pathLock=false;}
+}
+/* «بطاقات المراجعة» tile used to open the old separate flashcard screen:
+   send it to the unified notebook (same cards, same schedule) */
+function wrapDsx(){
+ try{
+  var d=window.__dsx;
+  if(d&&typeof d.flash==='function'&&!d.flash.__edSrs){
+   var w=function(){try{openNotebook();}catch(e){}};w.__edSrs=1;d.flash=w;
+  }
+ }catch(e){}
+}
+function watchPath(){
+ try{
+  if(pathObs||typeof MutationObserver!=='function')return;
+  pathObs=new MutationObserver(function(){
+   try{
+    if(!pathRetry.length||pathLock)return;
+    var sum=document.querySelector('.edp-act [data-edp-result]');
+    if(sum&&!document.getElementById('edSrsOv'))showPathRetry();
+   }catch(e){}
+  });
+  pathObs.observe(document.body||document.documentElement,{childList:true,subtree:true});
+ }catch(e){}
+}
+function pathQuick(){
+ try{
+  var act=document.querySelector('.edp-act');if(!act)return false;
+  if(document.getElementById('edSrsOv'))return false;
+  var bar=act.querySelector('.edp-pbar i');
+  if(bar&&parseInt(bar.style.width||'0',10)>0)return false;
+  mirrorErrBook();
+  var items=dueItems(3);
+  if(!items.length)return false;
+  runSession('⚡ مراجعة سريعة قبل الدرس',shuffle(items),null);
+  return true;
+ }catch(e){return false;}
+}
+document.addEventListener('click',function(e){
+ try{
+  var t=e.target;if(!t||!t.closest)return;
+  if(t.closest('#edpActBack')){pathRetry=[];return;}
+  var b=t.closest('[data-edp-node]');
+  if(!b||b.classList.contains('locked'))return;
+  pathRetry=[];
+  setTimeout(function(){try{pathQuick();}catch(x){}},420);
+ }catch(x){}
+},true);
+/* ---------- tick ---------- */
+var lastDone=-1,lastBadge=-1;
 function tick(){
  try{
+  wrapDsx();
+  watchPath();
+  migrate();
+  mirrorErrBook();
   var n=doneLessons().length;
   if(n!==lastDone){lastDone=n;seed();}
+  var tiles=document.querySelectorAll('[data-act="s:errbook"]');
+  for(var i=0;i<tiles.length;i++)tiles[i].setAttribute('data-act','s:errbook2');
+  var nbBtn=document.getElementById('nbBtn');
+  if(nbBtn){var dn=nbDueWords().length+virtualDueCards().length;if(dn!==lastBadge){lastBadge=dn;nbBtn.textContent='📓 دفتري'+(dn?' ('+dn+')':'');}}
   refreshCard();
  }catch(e){}
 }
 setInterval(tick,2500);
 setTimeout(tick,800);
-window.__edSRS={seed:seed,due:dueCards,grade:grade,cumBlocks:cumBlocks,allCumBlocks:allCumBlocks,cardData:cardData,openReview:openReview,openReviewHub:openReviewHub,state:state,STEPS:STEPS};
+window.__edSRS={seed:seed,due:dueCards,grade:grade,record:record,info:info,buildItem:buildItem,
+ cardData:cardData,cumBlocks:cumBlocks,allCumBlocks:allCumBlocks,openReview:openReview,
+ openReviewHub:openReviewHub,openErrorReview:openErrorReview,openErrBook:openErrBookUnified,
+ openNotebook:openNotebook,openWordReview:openWordReview,startReview:startReview,quickReview:quickReview,
+ mirror:mirrorErrBook,strength:strengthHtml,state:state,STEPS:STEPS,
+ retry:function(){return pathRetry.slice();},item:buildItem,locked:function(){return pathLock;}};
 })();
 </script>`;
   if(!html.includes('english-diploma-srs')){
@@ -6317,7 +7072,7 @@ function refreshCard(){
    view0!=='lesson'&&view0!=='exam'&&
    document.body.getAttribute('data-view')!=='lesson'&&
    document.body.getAttribute('data-view')!=='exam';
- if(!onHome){['edSrsHome','edPlanHome','edHomeMiniRow'].forEach(function(id){
+ if(document.getElementById('edHomeIcons'))return;if(!onHome){['edSrsHome','edPlanHome','edHomeMiniRow'].forEach(function(id){
    var x=document.getElementById(id);if(x)x.remove();});return;}
  var mins=Math.floor(st.minutes[today()]||0);
  var cur=currentLevel();
@@ -9047,6 +9802,11 @@ window.__edPhaseA={syncMinutes:syncMinutes};
   repB("   '<button type=\"button\" class=\"dsbtn\" data-mock-skip=\"'+i+'\">⏭️ تخطي هذا السؤال</button></div>';",
        "   '</div>';",
        'mock skip');
+  /* SRS skip/auto-advance: legacy edits for the old SRS layer only.
+     The unified SRS v2 layer (2026-12-30) has no skip button and moves on
+     with the «متابعة» button (same as the PWA), so skip these anchors when
+     the new layer is the one being patched. */
+  if(html.includes('id="edSrsSkipQ"')){
   /* SRS skip: removed; answer auto-advances after ~1.2s. */
   repB("   opts+'<button type=\"button\" id=\"edSrsSkipQ\" style=\"display:block;width:100%;margin:8px 0;padding:12px;border-radius:14px;border:2px dashed #b9cbd6;background:#fff;color:#33505f;font-size:16px;font-weight:700;cursor:pointer\">تخطي هذه الخطوة ⏭️</button><div id=\"edSrsFb\"></div>';",
        "   opts+'<div id=\"edSrsFb\"></div>';",
@@ -9056,6 +9816,7 @@ window.__edPhaseA={syncMinutes:syncMinutes};
        "    fb.innerHTML='<p style=\"font-size:16px;line-height:1.7\">'+(ok?'✅ أحسنت! ':'❌ الإجابة الصحيحة مظللة بالأخضر. ')+esc(it.why||'')+'</p>';\n"+
        "    setTimeout(function(){if(card.isConnected){i++;show();}},1200);",
        'srs auto-advance');
+  }
   /* Extended and core-writing steps keep their own skip buttons:
      long tasks must never trap the student. Skip gives no completion,
      no XP and no energy deduction (handlers already enforce this). */
@@ -11227,8 +11988,10 @@ window.__edEnglishQuality=function(text,extraWords){
        "      try{b.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){}\n"+
        "     },0);",
        'core/quiz/exam continue button');
-  /* 2) SRS + cumulative review: same button below the feedback. */
-  repC("    setTimeout(function(){if(card.isConnected){i++;show();}},1200);",
+  /* 2) SRS + cumulative review: same button below the feedback.
+        Legacy SRS layer only: the unified SRS v2 layer (2026-12-30)
+        already shows «متابعة» below the feedback. */
+  if(html.includes('id="edSrsSkipQ"'))repC("    setTimeout(function(){if(card.isConnected){i++;show();}},1200);",
        "    fb.insertAdjacentHTML('beforeend',btn('متابعة',true));\n"+
        "    fb.querySelector('[data-srs-btn]').onclick=function(){if(this.disabled)return;this.disabled=true;i++;show();};",
        'srs/cumulative continue button');
@@ -17425,6 +18188,7 @@ try{
   /* flicker: SRS/plan injectors re-add the mini row every tick and
         home icons remove it -> error-notebook icon blinks. Once the
         icon row exists (handlers captured), injectors stand down. */
+  if(!html.includes("if(document.getElementById('edHomeIcons'))return;if(!onHome){['edSrsHome','edPlanHome','edHomeMiniRow']"))
   must358("if(!onHome){['edSrsHome','edPlanHome','edHomeMiniRow']",
           "if(document.getElementById('edHomeIcons'))return;if(!onHome){['edSrsHome','edPlanHome','edHomeMiniRow']",
           'mini row injector guard');
