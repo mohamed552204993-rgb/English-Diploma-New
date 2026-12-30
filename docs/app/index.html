@@ -19765,7 +19765,7 @@ function overlay(){
  if(ov)return ov;
  ov=document.createElement('div');ov.id='edSrsOv';
  ov.style.cssText='position:fixed;inset:0;z-index:100100;background:rgba(10,20,30,.55);display:flex;align-items:flex-end;justify-content:center';
- ov.innerHTML='<div id="edSrsCard" style="background:var(--paper,#fbfcfe);color:var(--ink,#17212f);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px 18px 28px;font-family:inherit"></div>';
+ ov.innerHTML='<style>#edSrsOv #edLessonTimeChip{display:none!important}</style><div id="edSrsCard" style="position:absolute;left:0;right:0;bottom:0;margin:0 auto;background:var(--paper,#fbfcfe);color:var(--ink,#17212f);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px 18px 28px;font-family:inherit"></div>';
  ov.addEventListener('click',function(e){if(e.target===ov)closeOv();});
  document.body.appendChild(ov);
  return ov;
