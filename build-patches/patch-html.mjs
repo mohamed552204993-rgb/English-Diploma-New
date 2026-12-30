@@ -17703,24 +17703,42 @@ function ensureChip(container){
 function inputKey(el,i){
  return el.id||el.name||el.getAttribute('data-ed-lt')||('i'+i+':'+(el.placeholder||el.type||el.tagName));
 }
+/* Saved answers belong to ONE question: the signature carries the current
+   step index and the question text, so a new question never inherits the
+   previous answer (Mohammed 2026-12-30: the word typed for one writing
+   question stayed in the field of the next one). */
+function inputSig(container){
+ var step=(attempt&&attempt.path&&attempt.path.i!=null)?String(attempt.path.i):'';
+ var q=container&&container.querySelector?container.querySelector('.q'):null;
+ var qt=q?String(q.textContent||'').replace(/\s+/g,' ').trim().slice(0,80):'';
+ return step+'|'+qt;
+}
 function saveInputs(container){
  if(!attempt||!container)return;
+ var sig=inputSig(container);
+ if(!attempt.inputs||attempt.inputs.sig!==sig)attempt.inputs={sig:sig,vals:{}};
+ var vals=attempt.inputs.vals;
  var els=container.querySelectorAll('textarea,input,select');
  els.forEach(function(el,i){
   if(el.type==='password'||el.type==='file')return;
   var k=inputKey(el,i);
-  attempt.inputs[k]=(el.type==='checkbox'||el.type==='radio')?!!el.checked:el.value;
+  vals[k]=(el.type==='checkbox'||el.type==='radio')?!!el.checked:el.value;
  });
  persist();
 }
 function restoreInputs(container){
  if(!attempt||!container||!attempt.inputs)return;
+ var sig=inputSig(container);
+ if(!attempt.inputs.vals||attempt.inputs.sig!==sig){
+  attempt.inputs={sig:sig,vals:{}};persist();return;
+ }
+ var vals=attempt.inputs.vals;
  var els=container.querySelectorAll('textarea,input,select');
  els.forEach(function(el,i){
   var k=inputKey(el,i);
-  if(!(k in attempt.inputs))return;
-  if(el.type==='checkbox'||el.type==='radio')el.checked=!!attempt.inputs[k];
-  else if(!el.value)el.value=attempt.inputs[k];
+  if(!(k in vals))return;
+  if(el.type==='checkbox'||el.type==='radio')el.checked=!!vals[k];
+  else if(!el.value)el.value=vals[k];
  });
 }
 function headingOf(container){
