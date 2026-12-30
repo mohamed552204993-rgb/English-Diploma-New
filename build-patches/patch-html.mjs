@@ -21199,4 +21199,71 @@ var SECS={`,
   } catch (e) { console.log('AUDIO-PACKS-V3: sw bump skipped: ' + e.message); }
 }
 
+/* ===== PRO-GATE-RESILIENT (2026-12-30): a paying subscriber must never
+   see the upgrade sheet just because the access token expired (the
+   subscriptions call answers 401 and the gate used to treat that as
+   "not pro"), or because the network blipped. refresh() renews the
+   session with its refresh_token and retries once (also picking up a
+   token another layer already renewed); a definitive server answer
+   still downgrades; a transient failure keeps the last confirmed
+   subscription while its end date is still valid. ===== */
+{
+  const must = (a, b, label) => {
+    const n = html.split(a).length - 1;
+    if (n !== 1) throw new Error('PRO-GATE-RESILIENT anchor ' + label + ': found ' + n);
+    html = html.replace(a, b);
+  };
+  must("var known=false,pro=false,lastServerCheck=0;",
+       "var known=false,pro=false,lastServerCheck=0,lastCache=null,lastDefinitive=false;",
+       'vars');
+  must("function cached(){try{var uid=sessUid();if(!uid){pro=false;known=true;return;}var j=JSON.parse(ls('dipl-en-pro')||'null');if(j&&j.uid===uid&&typeof j.pro==='boolean'&&(!j.exp||Date.parse(j.exp)>Date.now())&&(Date.now()-(j.at||0)<15*60*1000)){pro=j.pro;known=true;}}catch(e){}}",
+       "function cached(){try{var uid=sessUid();if(!uid){pro=false;known=true;return;}var j=JSON.parse(ls('dipl-en-pro')||'null');if(j&&j.uid===uid&&typeof j.pro==='boolean'&&(!j.exp||Date.parse(j.exp)>Date.now())){lastCache=j;if(Date.now()-(j.at||0)<15*60*1000){pro=j.pro;known=true;}}}catch(e){}}",
+       'cached');
+  const oldRefresh = "async function refresh(){\n if(!sess()){save(false,null);return false;}\n try{\n  var c=window.SUPABASE_CONFIG||{};if(!c.url)return pro;\n  var r=await fetch(c.url.replace(/\\/$/,'')+'/functions/v1/subscriptions',{method:'POST',\n   headers:{'Content-Type':'application/json','Authorization':'Bearer '+sess().access_token,'apikey':c.key},\n   body:JSON.stringify({action:'status'})});\n  var j=await r.json().catch(function(){return null;});\n  if(r.ok&&j){var sub=j.subscription||{};var p=!!(sub.is_pro||sub.isPremium||j.is_pro||j.isPremium||sub.plan==='pro'||j.plan==='pro');\n   save(p,sub.current_period_end||sub.expires_at||j.current_period_end||j.expires_at||null);}\n }catch(e){}\n return pro;\n}";
+  const newRefresh = [
+   "async function refresh(){",
+   " if(!sess()){save(false,null);return false;}",
+   " var c=window.SUPABASE_CONFIG||{};if(!c.url)return pro;",
+   " function ask(tok){return fetch(c.url.replace(/\\/$/,'')+'/functions/v1/subscriptions',{method:'POST',",
+   "  headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok,'apikey':c.key},",
+   "  body:JSON.stringify({action:'status'})});}",
+   " function tokNow(){var q=sess();return q?q.access_token:null;}",
+   " try{",
+   "  var s=sess(),r=null,tok=s.access_token;",
+   "  try{r=await ask(tok);}catch(e0){r=null;}",
+   "  if(r&&r.status===401){",
+   "   if(s.refresh_token){",
+   "    try{",
+   "     var tr=await fetch(c.url.replace(/\\/$/,'')+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{'Content-Type':'application/json','apikey':c.key},body:JSON.stringify({refresh_token:s.refresh_token})});",
+   "     if(tr.ok){var tj=await tr.json();if(tj&&tj.access_token){",
+   "      ls('dipl-en-sess',JSON.stringify({access_token:tj.access_token,refresh_token:tj.refresh_token||s.refresh_token}));",
+   "     }}",
+   "    }catch(e2){}",
+   "   }",
+   "   var cur=tokNow();",
+   "   if(cur&&cur!==tok){try{r=await ask(cur);}catch(e1){r=null;}}",
+   "  }",
+   "  if(r&&r.ok){",
+   "   var j=await r.json().catch(function(){return null;});",
+   "   if(j&&(j.subscription||typeof j.is_pro==='boolean'||typeof j.isPremium==='boolean'||j.plan)){",
+   "    var sub=j.subscription||{};var p=!!(sub.is_pro||sub.isPremium||j.is_pro||j.isPremium||sub.plan==='pro'||j.plan==='pro');",
+   "    lastDefinitive=true;",
+   "    save(p,sub.current_period_end||sub.expires_at||j.current_period_end||j.expires_at||null);",
+   "    return pro;",
+   "   }",
+   "  }",
+   " }catch(e){}",
+   " try{if(lastCache&&lastCache.pro&&(!lastCache.exp||Date.parse(lastCache.exp)>Date.now())){pro=true;known=true;lastServerCheck=Date.now();window.__edIsPro=true;try{document.dispatchEvent(new Event('ed-pro-changed'));}catch(e){}}else if(lastCache&&typeof lastCache.pro==='boolean'){return false;}}catch(e){}",
+   " return pro;",
+   "}"
+  ].join("\n");
+  must(oldRefresh, newRefresh, 'refresh');
+  console.log('PRO-GATE-RESILIENT: token renewal on 401 + keep last confirmed plan on transient failure.');
+  try {
+    const swP = 'www/sw.js';
+    const swA = fs.readFileSync(swP, 'utf8');
+    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v66'), 'utf8');
+    console.log('PRO-GATE-RESILIENT: service worker cache bumped to v66.');
+  } catch (e) { console.log('PRO-GATE-RESILIENT: sw bump skipped: ' + e.message); }
+}
 fs.writeFileSync(file, html, 'utf8');

@@ -16140,25 +16140,47 @@ window.__edSupport={openSupport:openSupport};
 <script id="english-diploma-pro-gate">
 (function(){'use strict';
 var PRO_ACTS={'s:reading':1,'s:listening':1,'s:talk':1,'s:writing':1,'s:vocab':1,'s:daily':1,'s:spec':1,'s:report':1,'s:grammar':1,'x:dict':1,'x:pron':1,'x:flash':1,'x:tutor':1,'s:mock':1,'s:errbook':1,'x:certs':1,'x:badges':1,'study':1,'study-progress':1};
-var known=false,pro=false,lastServerCheck=0;
+var known=false,pro=false,lastServerCheck=0,lastCache=null,lastDefinitive=false;
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){return null;}}
 function sess(){try{var j=JSON.parse(ls('dipl-en-sess')||'null');return j&&j.access_token?j:null;}catch(e){return null;}}
 function sessUid(){try{var s=sess();if(!s)return null;var part=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');while(part.length%4)part+='=';return JSON.parse(atob(part)).sub||null;}catch(e){return null;}}
-function cached(){try{var uid=sessUid();if(!uid){pro=false;known=true;return;}var j=JSON.parse(ls('dipl-en-pro')||'null');if(j&&j.uid===uid&&typeof j.pro==='boolean'&&(!j.exp||Date.parse(j.exp)>Date.now())&&(Date.now()-(j.at||0)<15*60*1000)){pro=j.pro;known=true;}}catch(e){}}
+function cached(){try{var uid=sessUid();if(!uid){pro=false;known=true;return;}var j=JSON.parse(ls('dipl-en-pro')||'null');if(j&&j.uid===uid&&typeof j.pro==='boolean'&&(!j.exp||Date.parse(j.exp)>Date.now())){lastCache=j;if(Date.now()-(j.at||0)<15*60*1000){pro=j.pro;known=true;}}}catch(e){}}
 cached();
 function save(p,exp){pro=!!p;known=true;lastServerCheck=Date.now();ls('dipl-en-pro',JSON.stringify({pro:pro,exp:exp||null,at:Date.now(),uid:sessUid()}));window.__edIsPro=pro;try{document.dispatchEvent(new Event('ed-pro-changed'));}catch(e){}}
 window.__edIsPro=pro;
 async function refresh(){
  if(!sess()){save(false,null);return false;}
+ var c=window.SUPABASE_CONFIG||{};if(!c.url)return pro;
+ function ask(tok){return fetch(c.url.replace(/\/$/,'')+'/functions/v1/subscriptions',{method:'POST',
+  headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok,'apikey':c.key},
+  body:JSON.stringify({action:'status'})});}
+ function tokNow(){var q=sess();return q?q.access_token:null;}
  try{
-  var c=window.SUPABASE_CONFIG||{};if(!c.url)return pro;
-  var r=await fetch(c.url.replace(/\/$/,'')+'/functions/v1/subscriptions',{method:'POST',
-   headers:{'Content-Type':'application/json','Authorization':'Bearer '+sess().access_token,'apikey':c.key},
-   body:JSON.stringify({action:'status'})});
-  var j=await r.json().catch(function(){return null;});
-  if(r.ok&&j){var sub=j.subscription||{};var p=!!(sub.is_pro||sub.isPremium||j.is_pro||j.isPremium||sub.plan==='pro'||j.plan==='pro');
-   save(p,sub.current_period_end||sub.expires_at||j.current_period_end||j.expires_at||null);}
+  var s=sess(),r=null,tok=s.access_token;
+  try{r=await ask(tok);}catch(e0){r=null;}
+  if(r&&r.status===401){
+   if(s.refresh_token){
+    try{
+     var tr=await fetch(c.url.replace(/\/$/,'')+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{'Content-Type':'application/json','apikey':c.key},body:JSON.stringify({refresh_token:s.refresh_token})});
+     if(tr.ok){var tj=await tr.json();if(tj&&tj.access_token){
+      ls('dipl-en-sess',JSON.stringify({access_token:tj.access_token,refresh_token:tj.refresh_token||s.refresh_token}));
+     }}
+    }catch(e2){}
+   }
+   var cur=tokNow();
+   if(cur&&cur!==tok){try{r=await ask(cur);}catch(e1){r=null;}}
+  }
+  if(r&&r.ok){
+   var j=await r.json().catch(function(){return null;});
+   if(j&&(j.subscription||typeof j.is_pro==='boolean'||typeof j.isPremium==='boolean'||j.plan)){
+    var sub=j.subscription||{};var p=!!(sub.is_pro||sub.isPremium||j.is_pro||j.isPremium||sub.plan==='pro'||j.plan==='pro');
+    lastDefinitive=true;
+    save(p,sub.current_period_end||sub.expires_at||j.current_period_end||j.expires_at||null);
+    return pro;
+   }
+  }
  }catch(e){}
+ try{if(lastCache&&lastCache.pro&&(!lastCache.exp||Date.parse(lastCache.exp)>Date.now())){pro=true;known=true;lastServerCheck=Date.now();window.__edIsPro=true;try{document.dispatchEvent(new Event('ed-pro-changed'));}catch(e){}}else if(lastCache&&typeof lastCache.pro==='boolean'){return false;}}catch(e){}
  return pro;
 }
 function upgrade(){
