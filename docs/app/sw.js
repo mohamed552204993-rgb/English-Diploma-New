@@ -3,7 +3,7 @@
    50MB. The cache key drops the rate parameter, matching the page
    fetch wrapper, so page + service worker never keep two copies of
    the same clip and slow/normal playback share one entry. */
-const CACHE_NAME='english-diploma-shell-v66';
+const CACHE_NAME='english-diploma-shell-v67';
 const AUDIO_CACHE='english-diploma-audio-v1';
 const AUDIO_META='english-diploma-audio-meta-v1';
 const AUDIO_CAP=50*1024*1024;

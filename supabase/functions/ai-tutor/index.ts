@@ -118,67 +118,6 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
     }
   }
 
-  // Pro-only (Mohammed 2026-12-24): free plan is A1-C2 lessons only, so the
-  // AI tutor requires an active pro subscription (100/day). Checked
-  // server-side against the live subscriptions table; a free user gets
-  // 403 pro_required even if they bypass the app UI.
-  ctx.stage = "pro_check";
-  const svc = env("SUPABASE_SERVICE_ROLE_KEY");
-  if (svc && user?.id) {
-    try {
-      const r = await fetch(
-        `${supabaseUrl}/rest/v1/subscriptions?user_id=eq.${encodeURIComponent(user.id)}&select=plan,status,current_period_end,expires_at`,
-        { headers: { apikey: svc,
-          ...(svc.startsWith("sb_") ? {} : { Authorization: `Bearer ${svc}` }) },
-          signal: AbortSignal.timeout(10000) },
-      );
-      if (r.ok) {
-        const rows = await r.json().catch(() => []);
-        const row = Array.isArray(rows) ? rows[0] : null;
-        const exp = row?.current_period_end ?? row?.expires_at ?? null;
-        const isPro = !!row && row.plan === "pro" &&
-          (!row.status || row.status === "active") &&
-          (!exp || Date.parse(exp) > Date.now());
-        if (!isPro) return json({ error: "pro_required", plan: row?.plan ?? "free" }, 403);
-      } else {
-        console.error("pro_check_failed", r.status, (await r.text().catch(() => "")).slice(0, 200));
-        return json({ error: "pro_check_failed", status: r.status }, 502);
-      }
-    } catch (e) {
-      console.error("pro_check_error", e instanceof Error ? e.name + ": " + e.message : String(e));
-      return json({ error: "pro_check_failed" }, 502);
-    }
-  } else {
-    console.error("pro_check_not_configured");
-    return json({ error: "pro_check_not_configured" }, 501);
-  }
-
-  // Per-plan daily limit, enforced server-side (pro 100/day;
-  // configurable in app_settings). If the subscriptions migration has not
-  // been applied yet the RPC is missing: fail open so the tutor keeps
-  // working exactly as before instead of breaking for every student.
-  ctx.stage = "quota";
-  const serviceKey = env("SUPABASE_SERVICE_ROLE_KEY");
-  if (serviceKey && user?.id) {
-    try {
-      const r = await fetch(`${supabaseUrl}/rest/v1/rpc/ed_ai_consume`, {
-        method: "POST",
-        headers: { apikey: serviceKey,
-          ...(serviceKey.startsWith("sb_") ? {} : { Authorization: `Bearer ${serviceKey}` }),
-          "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(10000),
-        body: JSON.stringify({ p_user: user.id }),
-      });
-      if (!r.ok) console.error("ed_ai_consume_failed", r.status, await r.text().catch(() => ""));
-      else {
-        const q = await r.json().catch(() => null);
-        if (q && q.allowed === false) {
-          return json({ error: "ai_daily_limit", plan: q.plan, used: q.used, limit: q.limit }, 429);
-        }
-      }
-    } catch (e) { console.error("ed_ai_consume_error", String(e)); /* fail open: quota check must never take the tutor down */ }
-  }
-
   ctx.stage = "payload";
   let payload: {
     messages?: Array<{ role: string; content: string }>;
@@ -207,6 +146,73 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
     : "A2";
   const mode = payload.mode === "check" ? "check" : "chat";
   const scenario = String(payload.scenario ?? "free").slice(0, 60);
+  // Exam-prep tutor modes (exam_writing, exam_speaking, exam_explain,
+  // exam_coach): free for every signed-in learner for now (Mohammed
+  // 2026-12-30), still bounded by the same daily ed_ai_consume quota so
+  // the AI cost stays capped. Every other scenario keeps the pro gate.
+  const isExamMode = mode === "check" && scenario.startsWith("exam_");
+  // Pro-only (Mohammed 2026-12-24): free plan is A1-C2 lessons only, so the
+  // AI tutor requires an active pro subscription (100/day). Checked
+  // server-side against the live subscriptions table; a free user gets
+  // 403 pro_required even if they bypass the app UI.
+  ctx.stage = "pro_check";
+  const svc = env("SUPABASE_SERVICE_ROLE_KEY");
+  if (svc && user?.id) {
+    try {
+      const r = await fetch(
+        `${supabaseUrl}/rest/v1/subscriptions?user_id=eq.${encodeURIComponent(user.id)}&select=plan,status,current_period_end,expires_at`,
+        { headers: { apikey: svc,
+          ...(svc.startsWith("sb_") ? {} : { Authorization: `Bearer ${svc}` }) },
+          signal: AbortSignal.timeout(10000) },
+      );
+      if (r.ok) {
+        const rows = await r.json().catch(() => []);
+        const row = Array.isArray(rows) ? rows[0] : null;
+        const exp = row?.current_period_end ?? row?.expires_at ?? null;
+        const isPro = !!row && row.plan === "pro" &&
+          (!row.status || row.status === "active") &&
+          (!exp || Date.parse(exp) > Date.now());
+        if (!isPro && !isExamMode) return json({ error: "pro_required", plan: row?.plan ?? "free" }, 403);
+      } else {
+        console.error("pro_check_failed", r.status, (await r.text().catch(() => "")).slice(0, 200));
+        return json({ error: "pro_check_failed", status: r.status }, 502);
+      }
+    } catch (e) {
+      console.error("pro_check_error", e instanceof Error ? e.name + ": " + e.message : String(e));
+      return json({ error: "pro_check_failed" }, 502);
+    }
+  } else {
+    console.error("pro_check_not_configured");
+    return json({ error: "pro_check_not_configured" }, 501);
+  }
+
+  // Per-plan daily limit, enforced server-side (pro 100/day, free 10/day,
+  // configurable in app_settings). Exam-prep modes for free learners count
+  // against this same daily cap. If the subscriptions migration has not
+  // been applied yet the RPC is missing: fail open so the tutor keeps
+  // working exactly as before instead of breaking for every student.
+  ctx.stage = "quota";
+  const serviceKey = env("SUPABASE_SERVICE_ROLE_KEY");
+  if (serviceKey && user?.id) {
+    try {
+      const r = await fetch(`${supabaseUrl}/rest/v1/rpc/ed_ai_consume`, {
+        method: "POST",
+        headers: { apikey: serviceKey,
+          ...(serviceKey.startsWith("sb_") ? {} : { Authorization: `Bearer ${serviceKey}` }),
+          "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({ p_user: user.id }),
+      });
+      if (!r.ok) console.error("ed_ai_consume_failed", r.status, await r.text().catch(() => ""));
+      else {
+        const q = await r.json().catch(() => null);
+        if (q && q.allowed === false) {
+          return json({ error: "ai_daily_limit", plan: q.plan, used: q.used, limit: q.limit }, 429);
+        }
+      }
+    } catch (e) { console.error("ed_ai_consume_error", String(e)); /* fail open: quota check must never take the tutor down */ }
+  }
+
   // Explanation language follows the app UI: English mode stays fully
   // English; Arabic mode (and any missing/unknown value, since the
   // learners are Arabic speakers) explains in Arabic.
@@ -327,9 +333,12 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
       ];
   } else if (mode === "check") {
     // speaking_check (incl. CEFR assessment), dictionary_search,
-    // word_translate: the app prompt already names the exact sections
-    // and language; follow it exactly instead of overriding it.
+    // word_translate, and the exam-prep modes (exam_writing,
+    // exam_speaking, exam_explain, exam_coach): the app prompt already
+    // names the exact sections and language; follow it exactly instead
+    // of overriding it.
     task = [
+      ...(isExamMode ? ["This is an international-exam preparation task (IELTS, TOEFL, PTE, Duolingo English Test, Cambridge or TOEIC). Coach the learner for that exam: be concrete, exam-focused and honest about the indicative nature of any estimate."] : []),
       "The learner's message is a task with its own requested format.",
       "Follow that format and its section headings EXACTLY as asked,",
       "in the order asked, and put the whole answer in \"reply\".",

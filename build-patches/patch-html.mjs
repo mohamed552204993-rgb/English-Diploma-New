@@ -21266,4 +21266,31 @@ var SECS={`,
     console.log('PRO-GATE-RESILIENT: service worker cache bumped to v66.');
   } catch (e) { console.log('PRO-GATE-RESILIENT: sw bump skipped: ' + e.message); }
 }
+/* ===== EXAM-PREP (2026-12-30): "الاختبارات العالمية" section =====
+   A free, standalone section that prepares the learner for six
+   international English tests (IELTS, TOEFL iBT, PTE Academic,
+   Duolingo English Test, Cambridge English, TOEIC). Data lives in
+   exam-data.js (original questions written for this app, no real test
+   material) and the engine in exam-prep.js. Existing lessons, energy,
+   subscription and payment code are untouched. */
+{
+  if (!html.includes('id="ed-exam-data"')) {
+    const dataRaw = bpText('exam-data.js');
+    const prepRaw = bpText('exam-prep.js');
+    if (!dataRaw) throw new Error('EXAM-PREP: exam-data.js not found next to patch-html.mjs');
+    if (!prepRaw) throw new Error('EXAM-PREP: exam-prep.js not found next to patch-html.mjs');
+    if (dataRaw.includes('</script') || prepRaw.includes('</script')) throw new Error('EXAM-PREP: script terminator inside layer');
+    const at = html.lastIndexOf('</body>');
+    if (at < 0) throw new Error('EXAM-PREP: </body> not found');
+    const layer = '<script id="ed-exam-data">\n' + dataRaw + '\n</script>\n<script id="ed-exam-prep">\n' + prepRaw + '\n</script>\n';
+    html = html.slice(0, at) + layer + html.slice(at);
+    console.log('EXAM-PREP: data (' + dataRaw.length + ' chars) + engine (' + prepRaw.length + ' chars) injected.');
+  }
+  try {
+    const swP = 'www/sw.js';
+    const swA = fs.readFileSync(swP, 'utf8');
+    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v67'), 'utf8');
+    console.log('EXAM-PREP: service worker cache bumped to v67.');
+  } catch (e) { console.log('EXAM-PREP: sw bump skipped: ' + e.message); }
+}
 fs.writeFileSync(file, html, 'utf8');
