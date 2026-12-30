@@ -17622,7 +17622,11 @@ function restore(){
 function elapsed(){
  if(!attempt)return 0;
  var ms=attempt.elapsedMs||0;
- if(attempt.lastResume&&document.visibilityState==='visible')ms+=now()-attempt.lastResume;
+ /* Always count the running session, whatever the visibility state:
+    pause() runs on visibilitychange(hidden) and must store the real
+    total (Mohammed 2026-12-30: the timer reset to 00:00 after the app
+    was minimised because this line ignored lastResume while hidden). */
+ if(attempt.lastResume)ms+=now()-attempt.lastResume;
  return Math.min(ms,2*60*60*1000);
 }
 function pause(){
@@ -17633,6 +17637,14 @@ function resumeClock(){
  if(attempt&&!attempt.lastResume&&document.visibilityState==='visible'){
   attempt.lastResume=now();persist();
  }
+}
+/* Periodic save (every 5s) while an attempt is active, so time is kept
+   even if the app is killed in the background without a pause event. */
+function checkpoint(){
+ if(!attempt)return;
+ if(document.visibilityState!=='visible'){pause();return;}
+ if(attempt.lastResume){attempt.elapsedMs=elapsed();attempt.lastResume=now();}
+ persist();
 }
 function planState(){
  try{
@@ -17865,6 +17877,9 @@ function scrubCounts(){
 }
 function scan(){
  try{
+  /* hidden: stop the clock right away even if the visibilitychange
+     event was missed, and do not touch the UI while away. */
+  if(document.visibilityState!=='visible'){if(attempt&&attempt.lastResume)pause();return;}
   scrubCounts();
   var act=findActivity();
   if(!act){
@@ -17927,6 +17942,7 @@ try{
  new MutationObserver(scheduleScan).observe(document.body,{childList:true,subtree:true});
 }catch(e){}
 setInterval(scan,1000);
+setInterval(checkpoint,5000);
 restore();
 setTimeout(scan,600);
 window.__edLessonTime={
@@ -21075,5 +21091,22 @@ var SECS={`,
     fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v59'), 'utf8');
     console.log('PHASE-C: service worker cache bumped to v59.');
   } catch (e) { console.log('PHASE-C: sw bump skipped: ' + e.message); }
+}
+/* ===== PROFILE-V3 (2026-12-30): redesigned profile screen ===== */
+{
+  if (!html.includes('english-diploma-profile-v3-css')) {
+    const raw = bpText('profile-v3.layer.html');
+    if (!raw) throw new Error('PROFILE-V3: profile-v3.layer.html not found next to patch-html.mjs');
+    const at = html.lastIndexOf('</body>');
+    if (at < 0) throw new Error('PROFILE-V3: </body> not found');
+    html = html.slice(0, at) + raw + '\n' + html.slice(at);
+    console.log('PROFILE-V3: layer injected (' + raw.length + ' chars)');
+  }
+  try {
+    const swP = 'www/sw.js';
+    const swA = fs.readFileSync(swP, 'utf8');
+    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v60'), 'utf8');
+    console.log('PROFILE-V3: service worker cache bumped to v60.');
+  } catch (e) { console.log('PROFILE-V3: sw bump skipped: ' + e.message); }
 }
 fs.writeFileSync(file, html, 'utf8');

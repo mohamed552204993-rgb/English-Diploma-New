@@ -30040,7 +30040,11 @@ function restore(){
 function elapsed(){
  if(!attempt)return 0;
  var ms=attempt.elapsedMs||0;
- if(attempt.lastResume&&document.visibilityState==='visible')ms+=now()-attempt.lastResume;
+ /* Always count the running session, whatever the visibility state:
+    pause() runs on visibilitychange(hidden) and must store the real
+    total (Mohammed 2026-12-30: the timer reset to 00:00 after the app
+    was minimised because this line ignored lastResume while hidden). */
+ if(attempt.lastResume)ms+=now()-attempt.lastResume;
  return Math.min(ms,2*60*60*1000);
 }
 function pause(){
@@ -30051,6 +30055,14 @@ function resumeClock(){
  if(attempt&&!attempt.lastResume&&document.visibilityState==='visible'){
   attempt.lastResume=now();persist();
  }
+}
+/* Periodic save (every 5s) while an attempt is active, so time is kept
+   even if the app is killed in the background without a pause event. */
+function checkpoint(){
+ if(!attempt)return;
+ if(document.visibilityState!=='visible'){pause();return;}
+ if(attempt.lastResume){attempt.elapsedMs=elapsed();attempt.lastResume=now();}
+ persist();
 }
 function planState(){
  try{
@@ -30283,6 +30295,9 @@ function scrubCounts(){
 }
 function scan(){
  try{
+  /* hidden: stop the clock right away even if the visibilitychange
+     event was missed, and do not touch the UI while away. */
+  if(document.visibilityState!=='visible'){if(attempt&&attempt.lastResume)pause();return;}
   scrubCounts();
   var act=findActivity();
   if(!act){
@@ -30345,6 +30360,7 @@ try{
  new MutationObserver(scheduleScan).observe(document.body,{childList:true,subtree:true});
 }catch(e){}
 setInterval(scan,1000);
+setInterval(checkpoint,5000);
 restore();
 setTimeout(scan,600);
 window.__edLessonTime={
@@ -33588,4 +33604,432 @@ window.__edX={build:html,bind:bind,grade:grade,items:items};
 })();
 
 </script>
+<style id="english-diploma-profile-v3-css">
+/* ===== Profile v3 (Mohammed 2026-12-30) =====
+   Clean header card, unified stats strip, compact subscription card with
+   a single «عرض الخطط» button, and three tidy sections (حسابي / التفضيلات /
+   المزيد). Existing layer nodes are reused (moved, not recreated) so every
+   current feature keeps working: name edit, certificates, support, redeem
+   code, theme / font size / language / daily goal, study center, badges,
+   export + backup, streak protection (gems purchase), sign out. */
+body[data-tab="profile"] #dsTop [data-top="theme"],
+body[data-tab="profile"] #dsTop [data-top="lang"]{display:none!important}
+body[data-tab="profile"] #dsTop .ttl{white-space:nowrap!important;overflow:visible!important;text-overflow:clip!important;flex:1 1 auto;min-width:0;font-size:.95rem!important;font-weight:800!important}
+@media (max-width:374px){
+  body[data-tab="profile"] #dsTop{gap:4px!important}
+  body[data-tab="profile"] #dsTop .ttl{font-size:.86rem!important}
+  body[data-tab="profile"] #dsTop .ibtn{min-width:40px}
+}
+.edv3{--edv3-green:#0f766e;--edv3-green-soft:color-mix(in srgb,#0f766e 11%,var(--paper,#fff));--edv3-green-line:color-mix(in srgb,#0f766e 30%,var(--line,#E1E6F0));--edv3-btn:#0f766e}
+:root[data-theme="dark"] .edv3{--edv3-green:#2dd4bf;--edv3-green-soft:color-mix(in srgb,#2dd4bf 14%,var(--paper,#131D2E));--edv3-green-line:color-mix(in srgb,#2dd4bf 32%,var(--line,#25344A));--edv3-btn:#0f766e}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]) .edv3{--edv3-green:#2dd4bf;--edv3-green-soft:color-mix(in srgb,#2dd4bf 14%,var(--paper,#131D2E));--edv3-green-line:color-mix(in srgb,#2dd4bf 32%,var(--line,#25344A));--edv3-btn:#0f766e}
+}
+/* legacy blocks hidden on the redesigned profile */
+.edv3 [data-edv3-hide]{display:none!important}
+.edv3 > .sec{display:none!important}
+.edv3 [data-edr-progress]{display:none!important}
+.edv3 #edSubCard .edPlans{display:none!important}
+/* header card */
+.edv3 .dsh.edv3-head{display:flex;align-items:center;gap:14px;margin:0 0 12px;padding:16px 14px;border-radius:22px;background:var(--paper,#fff);border:1px solid var(--line,#E1E6F0);box-shadow:var(--sh-1,0 1px 2px rgba(16,27,51,.06))}
+.edv3 .edv3-head .av{width:66px;height:66px;border-radius:50%;background:linear-gradient(140deg,#0f766e 0%,#14b8a6 100%);color:#fff;display:grid;place-items:center;font-weight:900;font-size:1.65rem;flex:none;border:3px solid var(--paper,#fff);box-shadow:0 6px 16px rgba(15,118,110,.28)}
+.edv3 .edv3-head>div{flex:1;min-width:0}
+.edv3 .edv3-head>div>div:not(.edv3-badges){display:none!important}
+.edv3 .edv3-head h1{margin:0;font-size:1.32rem;font-weight:900;line-height:1.35;overflow-wrap:anywhere;color:var(--ink,#172033)}
+.edv3 .edv3-head h1 .eic{opacity:.7}
+.edv3 .edv3-head small{display:block;direction:ltr;text-align:right;margin-top:2px;font-size:.8rem;font-weight:600;color:var(--muted,#566178);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.edv3 .edv3-badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.edv3 .edv3-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:999px;font-size:.74rem;font-weight:800;line-height:1.6;border:1px solid transparent}
+.edv3 .edv3-badge .ic{width:13px;height:13px}
+.edv3 .edv3-badge.lvl{background:var(--edv3-green-soft);color:var(--edv3-green);border-color:var(--edv3-green-line)}
+.edv3 .edv3-badge.plan.pro{background:var(--edv3-btn);color:#fff}
+.edv3 .edv3-badge.plan.free{background:var(--paper-2,#F1F3FA);color:var(--muted,#566178);border-color:var(--line,#E1E6F0)}
+/* stats strip */
+.edv3 .edv3-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 12px}
+.edv3 .edv3-stat{--tint:#0f766e;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:102px;padding:12px 4px 10px;border-radius:18px;background:var(--paper,#fff);border:1px solid var(--line,#E1E6F0);box-shadow:var(--sh-1,0 1px 2px rgba(16,27,51,.06));text-align:center}
+.edv3 .edv3-stat .edv3-stat-ic{display:grid;place-items:center;width:34px;height:34px;border-radius:12px;background:color-mix(in srgb,var(--tint) 16%,var(--paper,#fff));color:var(--tint);margin-bottom:3px}
+.edv3 .edv3-stat .edv3-stat-ic .ic{width:19px;height:19px}
+.edv3 .edv3-stat b{font-size:1.28rem;font-weight:900;line-height:1.15;color:var(--ink,#172033);font-variant-numeric:tabular-nums;direction:ltr}
+.edv3 .edv3-stat span{font-size:.74rem;font-weight:700;color:var(--muted,#566178);line-height:1.35}
+.edv3 .edv3-stat small{display:inline-flex;align-items:center;gap:3px;margin-top:2px;font-size:.7rem;font-weight:700;color:var(--muted,#566178)}
+.edv3 .edv3-stat small .ic{width:12px;height:12px;color:#d97706}
+/* subscription card (compact) */
+.edv3 #edSubCard{padding:16px 14px;border-radius:22px;background:linear-gradient(165deg,var(--edv3-green-soft) 0%,var(--paper,#fff) 62%);border:1px solid var(--edv3-green-line);box-shadow:var(--sh-1,0 1px 2px rgba(16,27,51,.06));margin:0 0 12px}
+.edv3 #edSubCard>p{margin:6px 0 0;font-size:.84rem;font-weight:600;color:var(--muted,#566178);line-height:1.8}
+.edv3 #edSubCard>p b{color:var(--ink,#172033);font-weight:900;letter-spacing:.6px;background:var(--paper,#fff);border:1px dashed var(--edv3-green-line);border-radius:9px;padding:1px 8px;display:inline-block;margin-inline-start:4px}
+.edv3 #edSubCard .edv3-subrow{display:flex;gap:8px;margin-top:12px}
+.edv3 #edSubCard .edv3-subrow .dsbtn{flex:1 1 0;min-width:0;min-height:46px;padding:0 8px;border-radius:14px;font-size:.86rem;font-weight:800;gap:5px}
+.edv3 #edSubCard #edInviteBtn{background:var(--edv3-btn);color:#fff}
+.edv3 #edSubCard #edInviteBtn:hover{background:#0d6b63}
+.edv3 #edSubCard #edv3PlansBtn{background:var(--paper,#fff);color:var(--edv3-green);border:1.5px solid var(--edv3-green)}
+/* sections */
+.edv3 .edv3-sec{margin:0 0 14px}
+.edv3 .edv3-sec-h{display:flex;align-items:center;gap:7px;margin:2px 4px 8px;font-size:.96rem;font-weight:900;color:var(--ink,#172033)}
+.edv3 .edv3-sec-h .ic{width:18px;height:18px;color:var(--edv3-green)}
+.edv3 .edv3-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.edv3 .edv3-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:94px;padding:12px 4px;border-radius:18px;background:var(--paper,#fff);border:1px solid var(--line,#E1E6F0);box-shadow:var(--sh-1,0 1px 2px rgba(16,27,51,.06));color:var(--ink,#172033);font:800 .84rem/1.3 var(--ff-ar,inherit);cursor:pointer;text-align:center;transition:transform .14s,border-color .14s}
+.edv3 .edv3-tile:active{transform:scale(.96)}
+.edv3 .edv3-tile[aria-expanded="true"]{border-color:var(--edv3-green);background:var(--edv3-green-soft)}
+.edv3 .edv3-tic{display:grid;place-items:center;width:40px;height:40px;border-radius:14px;background:var(--edv3-green-soft);color:var(--edv3-green)}
+.edv3 .edv3-tic .ic{width:21px;height:21px}
+/* preferences */
+.edv3 .edv3-prefs{border-radius:22px;background:var(--paper,#fff);border:1px solid var(--line,#E1E6F0);box-shadow:var(--sh-1,0 1px 2px rgba(16,27,51,.06));padding:2px 14px}
+.edv3 .edv3-pref{padding:12px 0;border-bottom:1px solid var(--line,#E1E6F0)}
+.edv3 .edv3-pref:last-child{border-bottom:0}
+.edv3 .edv3-pref-l{font-size:.84rem;font-weight:800;color:var(--muted,#566178);margin-bottom:8px}
+.edv3 .edv3-pref .seg2{display:flex;width:100%;box-sizing:border-box}
+.edv3 .edv3-pref .seg2 button{flex:1 1 0;min-width:0;justify-content:center;min-height:44px;padding:0 6px;font-size:.84rem;white-space:nowrap}
+/* more list */
+.edv3 .edv3-list{display:flex;flex-direction:column;gap:8px}
+.edv3 .edv3-list .li{padding:10px 12px;min-height:60px;border-radius:16px}
+.edv3 .edv3-list .li .ico{width:38px;height:38px;border-radius:12px;background:var(--edv3-green-soft);color:var(--edv3-green)}
+.edv3 .edv3-list .li[aria-expanded="true"]{border-color:var(--edv3-green);background:var(--edv3-green-soft)}
+.edv3 .edv3-list .li .chev{color:var(--muted,#566178);transition:transform .15s}
+.edv3 .edv3-list .li[aria-expanded="true"] .chev{transform:rotate(90deg)}
+/* panels */
+.edv3 .edv3-panel{margin-top:10px;padding:14px;border-radius:18px;background:var(--paper,#fff);border:1px solid var(--line,#E1E6F0);box-shadow:var(--sh-1,0 1px 2px rgba(16,27,51,.06))}
+.edv3 .edv3-panel[hidden]{display:none}
+.edv3 .edv3-panel p{margin:0 0 10px;font-size:.84rem;font-weight:600;color:var(--muted,#566178);line-height:1.8}
+.edv3 .edv3-redeem-row{display:flex;gap:8px}
+.edv3 .edv3-redeem-row input{flex:1;min-width:0;min-height:46px;padding:0 12px;border-radius:12px;border:1.5px solid var(--line-strong,#C9D0DF);background:var(--paper,#fff);color:var(--ink,#172033);font:inherit}
+.edv3 .edv3-redeem-row .dsbtn{flex:none;min-height:46px;padding:0 16px;border-radius:12px;background:var(--edv3-btn);color:#fff;font-weight:800}
+.edv3 .edv3-redeem-row .dsbtn:hover{background:#0d6b63}
+.edv3 .edv3-btns{display:grid;gap:8px}
+.edv3 .edv3-btns .dsbtn{width:100%;min-height:46px;border-radius:12px;font-weight:800}
+.edv3 .edv3-btns .dsbtn[data-act="export"]{background:var(--edv3-btn);color:#fff}
+.edv3 .edv3-btns .dsbtn[data-act="s:settings"]{background:var(--paper-2,#F1F3FA);color:var(--ink,#172033);border:1px solid var(--line,#E1E6F0)}
+/* streak protection: small collapsed card */
+.edv3 #edFreezeCard{margin:0 0 14px;padding:14px;border-radius:18px;background:var(--paper,#fff);border:1px solid var(--line,#E1E6F0);box-shadow:var(--sh-1,0 1px 2px rgba(16,27,51,.06));cursor:pointer}
+.edv3 #edFreezeCard h3{display:flex;align-items:center;gap:7px;margin:0;font-size:.9rem;font-weight:800;color:var(--ink,#172033)}
+.edv3 #edFreezeCard h3 .ic{width:18px;height:18px;color:var(--edv3-green)}
+.edv3 #edFreezeCard .edv3-frzchev{margin-inline-start:auto;display:inline-grid;place-items:center;color:var(--muted,#566178);transition:transform .15s}
+.edv3 #edFreezeCard .edv3-frzchev .ic{width:18px;height:18px}
+.edv3 #edFreezeCard.open .edv3-frzchev{transform:rotate(90deg)}
+.edv3 #edFreezeCard:not(.open) p,.edv3 #edFreezeCard:not(.open) #edFreezeBuy{display:none}
+.edv3 #edFreezeCard p{margin:8px 0 10px;font-size:.82rem;font-weight:600;line-height:1.8;color:var(--muted,#566178)}
+.edv3 #edFreezeCard #edFreezeBuy{min-height:44px;padding:0 16px;border-radius:12px;background:var(--edv3-btn);color:#fff;font-weight:800;border:0;cursor:pointer}
+/* plans sheet */
+#edv3PlansOv{position:fixed;inset:0;z-index:100090;display:flex;align-items:flex-end;justify-content:center;background:rgba(9,16,30,.55);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+#edv3PlansOv[hidden]{display:none}
+#edv3PlansSheet{width:100%;max-width:520px;max-height:86vh;overflow:auto;-webkit-overflow-scrolling:touch;background:var(--paper,#fff);color:var(--ink,#172033);border-radius:24px 24px 0 0;padding:14px 14px calc(20px + env(safe-area-inset-bottom,0px));box-shadow:0 -12px 40px rgba(0,0,0,.3);animation:edv3Up .22s ease both}
+@keyframes edv3Up{from{transform:translateY(26px);opacity:.5}to{transform:none;opacity:1}}
+#edv3PlansSheet header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px}
+#edv3PlansSheet h2{margin:0;font-size:1.05rem;font-weight:900}
+#edv3PlansClose{min-width:44px;min-height:44px;border-radius:999px;border:1px solid var(--line,#E1E6F0);background:var(--paper-2,#F1F3FA);color:var(--ink,#172033);font-weight:900;font-size:1.1rem;cursor:pointer;display:grid;place-items:center}
+</style>
+<script id="english-diploma-profile-v3">
+(function(){
+'use strict';
+if(window.__edProfileV3)return;window.__edProfileV3=true;
+function $(s,r){return (r||document).querySelector(s);}
+function el(tag,cls,html){var d=document.createElement(tag);if(cls)d.className=cls;if(html!=null)d.innerHTML=html;return d;}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+var IC={
+ user:'<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+ sliders:'<line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/>',
+ grid:'<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+ award:'<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>',
+ support:'<path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/>',
+ ticket:'<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>',
+ zap:'<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+ flame:'<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+ book:'<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
+ star:'<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>',
+ timer:'<line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/>',
+ trophy:'<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
+ download:'<path d="M12 2v14"/><path d="m19 9-7 7-7-7"/><path d="M5 22h14"/>',
+ lock:'<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+ chev:'<path d="m9 18 6-6-6-6"/>',
+ gift:'<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/>'
+};
+function svg(name,cls){return '<svg class="ic'+(cls?' '+cls:'')+'" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+(IC[name]||'')+'</svg>';}
+
+function isProfilePage(){
+ if(document.body.getAttribute('data-tab')!=='profile')return null;
+ var p=document.getElementById('page');if(!p)return null;
+ var pg=p.querySelector('.dsPage');if(!pg)return null;
+ if(!pg.querySelector('[data-act^="theme:"]'))return null;
+ return pg;
+}
+function hideNode(n){if(n)n.setAttribute('data-edv3-hide','1');}
+function levelNow(){
+ try{var lv=window.__edPlan&&window.__edPlan.currentLevel&&window.__edPlan.currentLevel();if(lv)return lv;}catch(e){}
+ try{if(typeof S!=='undefined'&&S.profile&&S.profile.level)return S.profile.level;}catch(e){}
+ return 'A1';
+}
+function isProLS(){
+ try{
+  var j=JSON.parse(localStorage.getItem('dipl-en-pro')||'null');
+  if(!j||!j.pro)return false;
+  if(j.exp&&Date.parse(j.exp)<=Date.now())return false;
+  return true;
+ }catch(e){return false;}
+}
+function planNow(){
+ var sub=document.getElementById('edSubCard');
+ var t=sub?(sub.querySelector('b')?sub.querySelector('b').textContent:''):'';
+ if(t.indexOf('الاحترافية')>=0)return 'pro';
+ if(t.indexOf('المجانية')>=0)return 'free';
+ return isProLS()?'pro':'';
+}
+function statsData(){
+ var o={xp:0,streak:0,done:0,total:0,stars:0};
+ try{if(typeof S!=='undefined'&&S)o.xp=Number(S.xp)||0;}catch(e){}
+ try{if(typeof streak==='function')o.streak=Number(streak())||0;}catch(e){}
+ try{if(typeof doneCount==='function')o.done=Number(doneCount())||0;}catch(e){}
+ try{if(typeof totalCount==='function')o.total=Number(totalCount())||0;}catch(e){}
+ try{if(typeof S!=='undefined'&&S&&S.done&&typeof LESSONS!=='undefined'&&typeof starsOf==='function'){
+  LESSONS.forEach(function(l){var r=S.done[l.id];if(r!=null&&r!==false)o.stars+=starsOf(Number(r)||0);});
+ }}catch(e){}
+ return o;
+}
+function buildStats(){
+ var d=statsData();
+ var w=el('div','edv3-stats');
+ w.innerHTML=
+  '<div class="edv3-stat" style="--tint:#f59e0b"><span class="edv3-stat-ic">'+svg('zap')+'</span><b data-k="xp">'+esc(d.xp)+'</b><span>نقطة خبرة</span></div>'+
+  '<div class="edv3-stat" style="--tint:#f97316"><span class="edv3-stat-ic">'+svg('flame')+'</span><b data-k="streak">'+esc(d.streak)+'</b><span data-k="streaklb">'+(d.streak===1?'يوم متتالي':'أيام متتالية')+'</span></div>'+
+  '<div class="edv3-stat" style="--tint:#0f766e"><span class="edv3-stat-ic">'+svg('book')+'</span><b data-k="done">'+esc(d.done)+'</b><span>درس مكتمل</span><small>'+svg('star')+'<span data-k="stars">'+esc(d.stars)+' نجمة</span></small></div>';
+ w.setAttribute('data-sig',[d.xp,d.streak,d.done,d.stars].join('|'));
+ return w;
+}
+function refreshStats(w){
+ var d=statsData();
+ var sig=[d.xp,d.streak,d.done,d.stars].join('|');
+ if(w.getAttribute('data-sig')===sig)return;
+ w.setAttribute('data-sig',sig);
+ var q=function(k){return w.querySelector('[data-k="'+k+'"]');};
+ if(q('xp'))q('xp').textContent=String(d.xp);
+ if(q('streak'))q('streak').textContent=String(d.streak);
+ if(q('streaklb'))q('streaklb').textContent=d.streak===1?'يوم متتالي':'أيام متتالية';
+ if(q('done'))q('done').textContent=String(d.done);
+ if(q('stars'))q('stars').textContent=d.stars+' نجمة';
+}
+function refreshBadges(pg){
+ var head=pg.querySelector('.edv3-head');if(!head)return;
+ var box=head.querySelector('.edv3-badges');if(!box)return;
+ var lvl=levelNow(),plan=planNow();
+ var sig=lvl+'|'+plan;
+ if(box.getAttribute('data-sig')===sig)return;
+ box.setAttribute('data-sig',sig);
+ var lb=box.querySelector('[data-k="lvl"]'),pb=box.querySelector('[data-k="plan"]');
+ if(lb)lb.textContent='المستوى '+lvl;
+ if(pb){
+  if(plan==='pro'){pb.className='edv3-badge plan pro';pb.innerHTML=svg('star')+'<span>احترافي</span>';}
+  else if(plan==='free'){pb.className='edv3-badge plan free';pb.textContent='مجاني';}
+  else {pb.className='edv3-badge plan';pb.style.display='none';}
+ }
+}
+function refreshBadgeCount(pg){
+ var s=pg.querySelector('[data-k="badges"]');if(!s)return;
+ var n=0,t=0;
+ try{n=Object.keys(S.badges||{}).length;}catch(e){}
+ try{t=(typeof BADGES!=='undefined'&&BADGES.length)||0;}catch(e){}
+ var txt=t?('حصلت على '+n+' من '+t):'';
+ if(s.textContent!==txt)s.textContent=txt;
+}
+function openPlans(){
+ var ov=document.getElementById('edv3PlansOv');
+ if(!ov){
+  ov=el('div','');ov.id='edv3PlansOv';ov.hidden=true;
+  ov.innerHTML='<div id="edv3PlansSheet" role="dialog" aria-modal="true" aria-label="خطط الاشتراك">'+
+   '<header><h2>خطط الاشتراك</h2><button type="button" id="edv3PlansClose" aria-label="إغلاق">×</button></header>'+
+   '<div id="edv3PlansBody"></div></div>';
+  document.body.appendChild(ov);
+  ov.addEventListener('click',function(e){
+   if(e.target===ov||(e.target.closest&&e.target.closest('#edv3PlansClose'))){ov.hidden=true;}
+  });
+ }
+ var plans=document.querySelector('#edSubCard .edPlans');
+ var grid=plans?plans.querySelector('div'):null;
+ var body=ov.querySelector('#edv3PlansBody');
+ body.innerHTML=grid?grid.outerHTML:(plans?plans.innerHTML:'<p style="margin:8px 0;font-weight:700">جارٍ تحميل الخطط…</p>');
+ ov.hidden=false;
+}
+function ensureSub(pg){
+ var sub=document.getElementById('edSubCard');if(!sub)return;
+ sub.classList.add('edv3-sub');
+ var inv=document.getElementById('edInviteBtn');
+ var btn=document.getElementById('edv3PlansBtn');
+ if(!btn){
+  btn=document.createElement('button');btn.type='button';btn.id='edv3PlansBtn';btn.className='dsbtn';btn.textContent='عرض الخطط';
+ }
+ btn.onclick=openPlans;
+ if(inv){
+  var row=sub.querySelector('.edv3-subrow');
+  if(!row){row=el('div','edv3-subrow');inv.parentNode.insertBefore(row,inv);}
+  if(row.parentNode!==sub)sub.appendChild(row);
+  if(inv.parentNode!==row)row.appendChild(inv);
+  if(btn.parentNode!==row)row.appendChild(btn);
+  if(inv.getAttribute('data-edv3')!=='1'){inv.setAttribute('data-edv3','1');inv.innerHTML=svg('gift')+'<span>ادعُ صديقاً</span>';}
+ }else if(btn.parentNode!==sub)sub.appendChild(btn);
+}
+function bind(pg){
+ var cert=pg.querySelector('#edv3CertTile');
+ if(cert)cert.onclick=function(){
+  var b=document.getElementById('edMyCerts');
+  if(b){b.click();return;}
+  var h=document.getElementById('edLbProfile');
+  if(h){var c=h.querySelector('.dsbtn');if(c)c.click();}
+ };
+ var sup=pg.querySelector('#edv3SupTile');
+ if(sup)sup.onclick=function(){var b=document.getElementById('edSupBtn');if(b)b.click();};
+ var rd=pg.querySelector('#edv3RedeemTile'),rp=pg.querySelector('#edv3RedeemPanel');
+ if(rd&&rp)rd.onclick=function(){
+  var open=rp.hasAttribute('hidden');
+  if(open)rp.removeAttribute('hidden');else rp.setAttribute('hidden','');
+  rd.setAttribute('aria-expanded',open?'true':'false');
+  if(open){var i=document.getElementById('edRedeemCode');if(i){try{i.focus();}catch(e){}}}
+ };
+ var bk=pg.querySelector('#edv3BackupRow'),bp=pg.querySelector('#edv3BackupPanel');
+ if(bk&&bp)bk.onclick=function(){
+  var open=bp.hasAttribute('hidden');
+  if(open)bp.removeAttribute('hidden');else bp.setAttribute('hidden','');
+ bk.setAttribute('aria-expanded',open?'true':'false');
+ };
+}
+function restructure(pg){
+ pg.classList.add('edv3');
+ pg.setAttribute('data-edv3','1');
+ /* 1) header card */
+ var head=pg.querySelector('.dsh');
+ if(head){
+  head.classList.add('edv3-head');
+  if(!head.querySelector('.edv3-badges')){
+   var box=el('div','edv3-badges','<span class="edv3-badge lvl" data-k="lvl"></span><span class="edv3-badge plan" data-k="plan"></span>');
+   (head.querySelector('div')||head).appendChild(box);
+  }
+ }
+ /* 2) stats strip right under the header (or the guest note) */
+ var anchor=head;
+ try{var g=pg.querySelector(':scope > .guest');if(g)anchor=g;}catch(e){}
+ var stats=pg.querySelector('.edv3-stats');
+ if(!stats)stats=buildStats();
+ if(anchor&&anchor.parentNode===pg){if(stats.previousElementSibling!==anchor)anchor.after(stats);}
+ else if(stats.parentNode!==pg){pg.insertBefore(stats,pg.firstChild);}
+ var sub=document.getElementById('edSubCard');
+ if(sub&&sub.parentNode===pg&&stats.nextElementSibling!==sub)stats.after(sub);
+ /* 3) legacy blocks: keep in the DOM (layers rely on their ids) but hidden */
+ hideNode(document.getElementById('edLbProfile'));
+ hideNode(document.getElementById('edSupCard'));
+ try{[].slice.call(pg.querySelectorAll(':scope > .sec')).forEach(hideNode);}catch(e){}
+ try{[].slice.call(pg.querySelectorAll(':scope > .list')).forEach(hideNode);}catch(e){}
+ /* 4) preferences: move the real segmented controls (handlers stay attached) */
+ var prefsBox=el('div','edv3-prefs');prefsBox.id='edv3Prefs';
+ function segOf(sel){var b=pg.querySelector(sel);return b?b.closest('.seg2'):null;}
+ var fontCard=document.getElementById('edFontSize');
+ var prefs=[
+  ['المظهر',segOf('[data-act^="theme:"]')],
+  ['حجم الخط',fontCard?fontCard.querySelector('.seg2'):null],
+  ['اللغة',segOf('[data-act^="lang:"]')],
+  ['الهدف اليومي',segOf('[data-act^="goal:"]')]
+ ];
+ prefs.forEach(function(pair){
+  var seg=pair[1];if(!seg)return;
+  var card=seg.closest('.card');
+  var row=el('div','edv3-pref','<div class="edv3-pref-l">'+esc(pair[0])+'</div>');
+  row.appendChild(seg);
+  prefsBox.appendChild(row);
+  if(card)hideNode(card);
+ });
+ if(fontCard)hideNode(fontCard);
+ /* 5) sections */
+ var isGuest=false;try{isGuest=!!pg.querySelector(':scope > .guest');}catch(e){}
+ var secs=el('div','edv3-secs');
+ secs.innerHTML=
+  '<section class="edv3-sec" data-edv3="account">'+
+   '<h2 class="edv3-sec-h">'+svg('user')+'<span>حسابي</span></h2>'+
+   '<div class="edv3-tiles">'+
+    '<button type="button" class="edv3-tile" id="edv3CertTile"><span class="edv3-tic">'+svg('award')+'</span><span>شهاداتي</span></button>'+
+    '<button type="button" class="edv3-tile" id="edv3SupTile"><span class="edv3-tic">'+svg('support')+'</span><span>الدعم الفني</span></button>'+
+    '<button type="button" class="edv3-tile" id="edv3RedeemTile" aria-expanded="false"><span class="edv3-tic">'+svg('ticket')+'</span><span>تفعيل كود</span></button>'+
+   '</div>'+
+   '<div class="edv3-panel" id="edv3RedeemPanel" hidden>'+
+    '<p>أدخل كود دعوة صديق أو كوداً ترويجياً لتفعيله على حسابك.</p>'+
+    '<div class="edv3-redeem-row" id="edv3RedeemRow"></div>'+
+   '</div>'+
+  '</section>'+
+  '<section class="edv3-sec" data-edv3="prefs">'+
+   '<h2 class="edv3-sec-h">'+svg('sliders')+'<span>التفضيلات</span></h2>'+
+   '<div id="edv3PrefsSlot"></div>'+
+  '</section>'+
+  '<section class="edv3-sec" data-edv3="more">'+
+   '<h2 class="edv3-sec-h">'+svg('grid')+'<span>المزيد</span></h2>'+
+   '<div class="edv3-list">'+
+    '<button type="button" class="li" data-act="study"><span class="ico">'+svg('timer')+'</span><span class="tx"><b>مركز المذاكرة</b><small>مؤقت التركيز والملاحظات</small></span>'+svg('chev','chev flip')+'</button>'+
+    '<button type="button" class="li" data-act="x:badges"><span class="ico">'+svg('trophy')+'</span><span class="tx"><b>الشارات</b><small data-k="badges"></small></span>'+svg('chev','chev flip')+'</button>'+
+    '<button type="button" class="li" id="edv3BackupRow" aria-expanded="false"><span class="ico">'+svg('download')+'</span><span class="tx"><b>النسخ الاحتياطي والتصدير</b><small>تصدير بياناتك JSON · الإعدادات والاستعادة</small></span>'+svg('chev','chev flip')+'</button>'+
+    (isGuest?'':'<button type="button" class="li" data-act="logout"><span class="ico">'+svg('lock')+'</span><span class="tx"><b>تسجيل الخروج</b><small>يُرفع تقدّمك قبل الخروج</small></span>'+svg('chev','chev flip')+'</button>')+
+   '</div>'+
+   '<div class="edv3-panel" id="edv3BackupPanel" hidden>'+
+    '<div class="edv3-btns">'+
+     '<button type="button" class="dsbtn" data-act="export">تصدير بياناتي (JSON)</button>'+
+     '<button type="button" class="dsbtn" data-act="s:settings">الإعدادات والنسخ الاحتياطي</button>'+
+    '</div>'+
+   '</div>'+
+  '</section>';
+ var slot=secs.querySelector('#edv3PrefsSlot');
+ if(slot&&slot.parentNode)slot.parentNode.replaceChild(prefsBox,slot);
+ /* redeem form: move the real input/button/message (handlers stay attached) */
+ var rr=secs.querySelector('#edv3RedeemRow');
+ var ci=document.getElementById('edRedeemCode'),cb=document.getElementById('edRedeemBtn'),cm=document.getElementById('edRedeemMsg');
+ if(ci&&cb&&rr){rr.appendChild(ci);rr.appendChild(cb);}
+ if(cm){var rp=secs.querySelector('#edv3RedeemPanel');if(rp)rp.appendChild(cm);}
+ /* place the sections right before the streak-protection card (always last) */
+ var frz=document.getElementById('edFreezeCard');
+ if(frz&&frz.parentNode===pg)pg.insertBefore(secs,frz);else pg.appendChild(secs);
+}
+function refresh(pg){
+refreshBadges(pg);
+var st=pg.querySelector('.edv3-stats');if(st)refreshStats(st);
+ /* the subscriptions layer inserts #edSubCard right after the header when it
+    first appears; keep it directly under the stats strip instead. */
+ var subEl=document.getElementById('edSubCard');
+ if(st&&subEl&&subEl.parentNode===pg&&subEl.previousElementSibling!==st)st.after(subEl);
+ensureSub(pg);
+ refreshBadgeCount(pg);
+ /* font-size control is injected slightly later by its own layer */
+ var fs=document.getElementById('edFontSize');
+ if(fs&&!fs.getAttribute('data-edv3-hide')){
+  var seg=fs.querySelector('.seg2'),box=pg.querySelector('#edv3Prefs');
+  if(seg&&box){
+   var row=el('div','edv3-pref','<div class="edv3-pref-l">حجم الخط</div>');
+   row.appendChild(seg);
+   var first=box.children[0];
+   if(first)box.insertBefore(row,first.nextSibling);else box.appendChild(row);
+  }
+  hideNode(fs);
+ }
+ /* streak protection card: collapsed with a chevron */
+ var frz=document.getElementById('edFreezeCard');
+ if(frz){
+  frz.classList.add('edv3-frz');
+  if(!frz.__edv3Tap){frz.__edv3Tap=1;frz.onclick=function(e){
+   if(e.target&&e.target.closest&&e.target.closest('#edFreezeBuy'))return;
+   frz.classList.toggle('open');
+  };}
+  var h3=frz.querySelector('h3');
+  if(h3&&!h3.querySelector('.edv3-frzchev')){
+   var sp=document.createElement('span');sp.className='edv3-frzchev';sp.innerHTML=svg('chev');
+   h3.appendChild(sp);
+  }
+ }
+}
+var timer=0;
+function run(){
+ try{
+  var pg=isProfilePage();if(!pg)return;
+  if(pg.getAttribute('data-edv3')!=='1'){restructure(pg);bind(pg);}
+  refresh(pg);
+ }catch(e){try{if(window.console&&console.warn)console.warn('profile-v3',e);}catch(x){}}
+}
+function schedule(){if(timer)return;timer=setTimeout(function(){timer=0;run();},80);}
+try{new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-tab']});}catch(e){}
+document.addEventListener('click',function(e){try{if(e.target&&e.target.closest&&e.target.closest('[data-tab],#dsNav button'))schedule();}catch(x){}},true);
+setInterval(run,1200);
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule);else schedule();
+window.__edProfileV3Api={run:run,openPlans:openPlans};
+})();
+</script>
+
 </body></html>
