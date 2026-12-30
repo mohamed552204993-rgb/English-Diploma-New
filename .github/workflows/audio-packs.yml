@@ -31,13 +31,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="audio-packs-2026.12.28.1"
+          TAG="audio-packs-2026.12.30.1"
           ls -lh audio-packs/dist
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" audio-packs/dist/* --clobber
           else
             gh release create "$TAG" audio-packs/dist/* \
-              --title "Audio packs 2026.12.28.1" \
+              --title "Audio packs 2026.12.30.1" \
               --notes "Diploma English offline audio packs (A1-C2, general, placement) plus packs-manifest-summary.json. Built in GitHub Actions from Supabase Storage tts-audio; every pack fingerprint and SHA-256 verified against the manifest before publishing."
           fi
           echo "Release assets:"
