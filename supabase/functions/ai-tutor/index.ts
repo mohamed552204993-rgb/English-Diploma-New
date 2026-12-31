@@ -79,6 +79,59 @@ async function svcRpc(
   }
 }
 
+/* ميزانية الذكاء لكل ميزة (migration 15): عدّاد يومي على مستوى المشروع
+   بسقوف في app_settings (0 = بلا سقف) وتنبيهات 50/80/95%. حماية تكلفة لا
+   حماية أمان: إن تعذّر نداء الدالة نكمل (fail-open) حتى لا يتوقف المدرس
+   الذكي كله بسبب مشكلة مؤقتة في العدّاد. */
+function aiFeatureOf(mode: string, scenario: string): string {
+  if (mode === "check") {
+    if (scenario === "writing_check") return "writing_check";
+    if (scenario === "speaking_check") return "speaking_check";
+    if (scenario.startsWith("exam_")) return "exam";
+    if (scenario === "dictionary_search" || scenario === "word_translate") return "dictionary";
+    return "tutor_chat";
+  }
+  if (scenario.startsWith("voice_chat_")) return "voice_chat";
+  return "tutor_chat";
+}
+async function aiBudgetHit(
+  supabaseUrl: string, svc: string, feature: string,
+): Promise<{ allowed: boolean; alerts: Array<Record<string, unknown>> }> {
+  const r = await svcRpc(supabaseUrl, svc, "ed_ai_budget_hit", { p_feature: feature });
+  if (!r.ok || !r.data || typeof r.data.allowed !== "boolean") {
+    console.error("ai_budget_rpc_failed", r.status);
+    return { allowed: true, alerts: [] };
+  }
+  return {
+    allowed: r.data.allowed !== false,
+    alerts: Array.isArray(r.data.alerts) ? r.data.alerts : [],
+  };
+}
+// تنبيه بريديّ عند أول بلوغ 50% أو 80% أو 95% من سقف ميزة/السقف الكلي.
+// يحتاج سر RESEND_API_KEY (نفس سر دالة support)؛ بدونه يبقى التنبيه مسجّلًا
+// في جدول ed_ai_alerts فقط.
+async function aiBudgetAlertEmail(alerts: Array<Record<string, unknown>>) {
+  const key = env("RESEND_API_KEY");
+  if (!key || !alerts.length) return;
+  try {
+    const lines = alerts.map((a) =>
+      `- ${a.feature}: ${a.threshold}% (${a.used}/${a.cap})`).join("\n");
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: env("SUPPORT_FROM") || "English Diploma <onboarding@resend.dev>",
+        to: ["mohamed552204993@gmail.com"],
+        subject: "[English Diploma] تنبيه ميزانية الذكاء اليومية",
+        text: `بلغ استهلاك الذكاء الاصطناعي اليوم عتبة تنبيه:\n${lines}\n\nالتاريخ: ${new Date().toISOString()}\nيمكن تعديل السقوف من app_settings (ai_budget_*) أو عرضها بـ ed_ai_budget_today().`,
+      }),
+    });
+    if (!r.ok) console.error("ai_budget_alert_email_failed", r.status);
+  } catch (e) {
+    console.error("ai_budget_alert_email_error", e instanceof Error ? e.name : String(e));
+  }
+}
+
 Deno.serve(async (req: Request) => {
   const ctx = { stage: "start" };
   try {
@@ -340,6 +393,14 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
     if (claim.data.state !== "claim") {
       return json({ error: "why_wrong_not_configured" }, 501);
     }
+    // ميزانية «ليش غلط؟» اليومية على مستوى المشروع (migration 15)
+    const wwBudget = await aiBudgetHit(supabaseUrl, svcWw, "why_wrong");
+    if (wwBudget.alerts.length) await aiBudgetAlertEmail(wwBudget.alerts);
+    if (!wwBudget.allowed) {
+      await svcRpc(supabaseUrl, svcWw, "ed_why_wrong_release",
+        { p_hash: hash, p_refund: true });
+      return json({ error: "ai_busy", feature: "why_wrong" }, 429);
+    }
     // First generation counts against the student's existing allowance.
     const quota = await svcRpc(supabaseUrl, svcWw, "ed_ai_consume", { p_user: user.id });
     if (!quota.ok || !quota.data || quota.data.allowed === false) {
@@ -437,6 +498,15 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
   // against this same daily cap. P0-6: fails CLOSED - if the quota RPC is
   // unavailable or answers something unexpected, generation stops with
   // 503 ai_quota_unavailable instead of running uncounted.
+  // ميزانية الميزة اليومية (migration 15). عند بلوغ السقف تُرجع رسالة انشغال
+  // صادقة (ai_busy) بدل خطأ المزوّد؛ والافتراضي في app_settings سخي جدًا.
+  ctx.stage = "budget";
+  {
+    const feature = aiFeatureOf(mode, scenario);
+    const budget = await aiBudgetHit(supabaseUrl, svc, feature);
+    if (budget.alerts.length) await aiBudgetAlertEmail(budget.alerts);
+    if (!budget.allowed) return json({ error: "ai_busy", feature }, 429);
+  }
   ctx.stage = "quota";
   const serviceKey = env("SUPABASE_SERVICE_ROLE_KEY");
   if (!serviceKey || !user?.id) {

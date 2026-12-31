@@ -154,6 +154,11 @@ Deno.serve(async(req)=>{
     // ---- admin only below ----
     if(!(await isAdmin(u))) return J({ok:false,error:"forbidden"},403);
     if(action==="admin_stats"){
+      // Fast path: one DB-side count (migration 14). Falls back to the old
+      // row-fetching path only if the RPC is unavailable.
+      const fast=await db("rpc/ed_admin_stats",{method:"POST",body:"{}"}).catch(()=>null);
+      if(fast&&typeof fast==="object"&&!Array.isArray(fast)&&typeof fast.users==="number")
+        return J({ok:true,stats:fast});
       const [tickets,errors,queue,users,subs,refs]=await Promise.all([
         db("ed_support_tickets?select=status"),db("ed_error_events?select=status,occurrences"),
         db("ed_email_queue?select=status"),
