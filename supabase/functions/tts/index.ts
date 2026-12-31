@@ -29,27 +29,33 @@
 // via the AI_API_KEY secret shared with ai-tutor, cached the same
 // way. A Gemini failure also returns 502.
 //
-// Abuse protection (2026-12-28): stored audio stays free for
-// everyone (guests learn with the full stored curriculum, no auth).
-// Only NOVEL text generation (cache miss = paid Polly/Gemini call)
-// is rate-limited: guests 30/hour/IP, signed-in 120/hour/user,
-// plus a global 1000 generations/day wallet cap. Tradeoff: an
-// attacker rotating IPs/accounts can still burn the global cap,
-// after which novel phrases wait until tomorrow while all stored
-// lesson audio keeps working.
-//
-// Natural-slow generation is capped to the Amazon free tier per
-// calendar month (Mohammed 2026-12-29): Generative 100k chars,
-// Neural 1M chars, counted in ed_tts_slow_monthly via
-// ed_tts_slow_reserve. Stored slow clips stay free forever; once
-// the month's cap is used, novel slow requests return 429
-// slow_cap and the client plays the normal clip stretched 0.55
-// until next month automatically.
+// Abuse protection (security phase 1, P0-5): stored audio stays free
+// for everyone (guests learn with the full stored curriculum, no
+// auth). NOVEL text generation (cache miss = paid Polly/Gemini call)
+// is account-only and runs through this order:
+//   1. canonical text (NFKC, no zero-width chars, collapsed spaces)
+//   2. caller identity: signed ticket &tk= from ed_tts_ticket()
+//      (confirmed accounts, valid through today+tomorrow UTC) or a
+//      verified Bearer JWT of a confirmed account; guests get 403
+//      tts_auth_required for novel text only
+//   3. rate limit: 120/hour/user + 1000/day global (local + DB);
+//      a limiter outage fails closed (503 tts_guard_unavailable)
+//   4. monthly chars cap per engine, reserved before the paid call
+//      (ed_tts_monthly_reserve): Generative 100k, Neural 1M, Gemini
+//      300k, tunable in app_settings tts_cap_<kind>; kill switch
+//      app_settings.tts_gen_enabled = 0 stops all novel generation
+//   5. the reserved characters are refunded when the paid call fails
+//      or the clip could not be stored
+// Stored clips stay free forever; when the monthly cap is used, novel
+// English slow requests return 429 slow_cap (the client plays the
+// normal clip stretched 0.55) and other novel requests 429
+// tts_monthly_cap until next month.
 //
 // Cache hits carry X-TTS-Engine: stored; fresh generations carry
-// polly-generative / polly / gemini. Responses keep the one-year
-// immutable Cache-Control plus a deterministic v7 ETag, so each
-// phrase is also generated at most once per browser.
+// polly-generative / polly / gemini. Only stored audio gets the
+// one-year immutable Cache-Control; a fresh clip that could not be
+// stored is served once with no-store. Stored uploads never overwrite
+// an existing object (409 = already stored).
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
@@ -141,15 +147,21 @@ function audioResponse(
   etag: string,
   engine: string,
   voice: string,
+  stored = true,
 ): Response {
   return new Response(bytes, {
     headers: {
       ...cors,
       "Content-Type": mime,
-      "Cache-Control": CACHE,
+      // P0-5: only audio that is safely in the permanent store may be
+      // cached for a year; a freshly generated clip that could not be
+      // stored is served once with no-store so a transient storage
+      // error never pins an un-stored clip in browser caches.
+      "Cache-Control": stored ? CACHE : "no-store",
       ETag: etag,
       "X-TTS-Engine": engine,
       "X-TTS-Voice": voice,
+      "X-TTS-Stored": stored ? "1" : "0",
     },
   });
 }
@@ -263,14 +275,15 @@ async function storageUpload(
       headers: {
         ...storageHeaders(cfg),
         "Content-Type": mime,
-        // Upsert: two concurrent misses for the same phrase both
-        // generate; last write wins with equivalent audio.
-        "x-upsert": "true",
+        // P0-5: never overwrite an existing stored clip. The key is a
+        // content hash, so an existing object is the same audio; a 409
+        // (already exists) counts as stored.
         "cache-control": "max-age=31536000",
       },
       body: bytes,
       signal: AbortSignal.timeout(8000),
     });
+    if (r.status === 409) return true;
     if (!r.ok) {
       console.error("tts_storage_upload_failed", r.status);
       return false;
@@ -506,7 +519,21 @@ async function pollyTts(
 }
 
 
-// --- generation rate limiting (cache misses only) ----------------
+// --- text normalization (P0-5) -----------------------------------
+// One canonical form before hashing, length caps and billing so
+// invisible characters / spacing variants cannot mint new cache keys
+// or distort billed character counts.
+function normalizeText(raw: string): string {
+  let t = (raw || "").normalize("NFKC");
+  t = t.replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, "");
+  t = t.replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D]/g, '"');
+  t = t.replace(/\s+/g, " ").trim();
+  return t;
+}
+
+// --- novel-generation gate (P0-5, cache misses only) --------------
+// Order: identify caller (ticket or verified JWT) -> rate limit ->
+// monthly chars reserve -> paid call -> refund on failure / not stored.
 const genBuckets = new Map<string, { start: number; n: number }>();
 function localGenAllowed(key: string, limit: number, windowMs: number): boolean {
   const now = Date.now();
@@ -519,6 +546,7 @@ function localGenAllowed(key: string, limit: number, windowMs: number): boolean 
   b.n++;
   return b.n <= limit;
 }
+
 async function dbRateHit(
   cfg: StorageCfg, bucket: string, key: string, limit: number, windowSeconds: number,
 ): Promise<boolean | null> {
@@ -531,68 +559,134 @@ async function dbRateHit(
       }),
       signal: AbortSignal.timeout(4000),
     });
-    if (!r.ok) return null; // migration not deployed yet: local bucket still applies
+    if (!r.ok) return null;
     return (await r.json()) === true;
   } catch {
     return null;
   }
 }
 
-async function slowCapReserve(
-  cfg: StorageCfg | null, engine: string, chars: number,
-): Promise<boolean> {
-  const cap = engine === "generative" ? 100000 : 1000000;
-  if (!cfg) return false; // fail closed: no counter, no paid slow gen
+// Reserve characters against the single monthly cap (see migration
+// 20261231_06_tts_ticket_monthly_cap.sql): kill switch, caps and
+// counters live in the database. Returns true (reserved), false
+// (cap reached / disabled) or null (guard unavailable -> fail closed).
+async function monthlyReserve(
+  cfg: StorageCfg | null, kind: string, chars: number,
+): Promise<boolean | null> {
+  if (!cfg) return null;
   try {
-    const r = await fetch(`${cfg.url}/rest/v1/rpc/ed_tts_slow_reserve`, {
+    const r = await fetch(`${cfg.url}/rest/v1/rpc/ed_tts_monthly_reserve`, {
       method: "POST",
       headers: { ...storageHeaders(cfg), "Content-Type": "application/json" },
-      body: JSON.stringify({ p_engine: engine, p_chars: chars, p_cap: cap }),
+      body: JSON.stringify({ p_kind: kind, p_chars: chars }),
       signal: AbortSignal.timeout(4000),
     });
-    if (!r.ok) return false;
+    if (!r.ok) return null;
     return (await r.json()) === true;
   } catch {
-    return false;
+    return null;
   }
 }
 
-async function generationAllowed(req: Request, cfg: StorageCfg | null): Promise<boolean> {
-  const ip = (req.headers.get("cf-connecting-ip") ||
+async function monthlyRefund(cfg: StorageCfg | null, kind: string, chars: number): Promise<void> {
+  if (!cfg) return;
+  try {
+    await fetch(`${cfg.url}/rest/v1/rpc/ed_tts_monthly_refund`, {
+      method: "POST",
+      headers: { ...storageHeaders(cfg), "Content-Type": "application/json" },
+      body: JSON.stringify({ p_kind: kind, p_chars: chars }),
+      signal: AbortSignal.timeout(4000),
+    });
+  } catch { /* best effort: a failed refund only under-counts once */ }
+}
+
+function callerIp(req: Request): string {
+  return (req.headers.get("cf-connecting-ip") ||
     (req.headers.get("x-forwarded-for") || "").split(",")[0] || "unknown").trim();
-  const auth = req.headers.get("authorization") || "";
-  let userKey: string | null = null;
-  if (cfg && auth.startsWith("Bearer ") && auth.length > 40) {
-    try {
-      const anon = (Deno.env.get("SUPABASE_ANON_KEY") || "").trim();
-      const r = await fetch(`${cfg.url}/auth/v1/user`, {
-        headers: { apikey: anon || cfg.key, Authorization: auth },
-        signal: AbortSignal.timeout(4000),
-      });
-      if (r.ok) {
-        const u = await r.json().catch(() => null);
-        if (u?.id) userKey = "u:" + u.id;
-      }
-    } catch { /* treat as guest */ }
+}
+
+// Signed short-lived ticket issued by ed_tts_ticket() to confirmed
+// accounts (the app appends it as &tk=). Verified server-side only.
+async function ticketUser(cfg: StorageCfg, ticket: string): Promise<string | null> {
+  if (!ticket || ticket.length > 200) return null;
+  try {
+    const r = await fetch(`${cfg.url}/rest/v1/rpc/ed_tts_ticket_check`, {
+      method: "POST",
+      headers: { ...storageHeaders(cfg), "Content-Type": "application/json" },
+      body: JSON.stringify({ p_ticket: ticket }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return typeof j === "string" && j.length > 0 ? j : null;
+  } catch {
+    return null;
   }
-  const key = userKey || "ip:" + (await sha256Hex(ip)).slice(0, 32);
-  const limit = userKey ? 120 : 30;
-  if (!localGenAllowed(key, limit, 3600_000)) return false;
-  if (!localGenAllowed("global", 1000, 86400_000)) return false;
-  if (cfg) {
-    const perCaller = await dbRateHit(cfg, "tts_gen", key, limit, 3600);
-    if (perCaller === false) return false;
-    const global = await dbRateHit(cfg, "tts_gen_global", "all", 1000, 86400);
-    if (global === false) return false;
+}
+
+// Bearer JWT of a confirmed account (optional path; the WebView audio
+// element cannot send headers, so the app uses the ticket instead).
+async function jwtUser(cfg: StorageCfg, auth: string): Promise<string | null> {
+  if (!auth.startsWith("Bearer ") || auth.length < 40) return null;
+  try {
+    const anon = (Deno.env.get("SUPABASE_ANON_KEY") || "").trim();
+    const r = await fetch(`${cfg.url}/auth/v1/user`, {
+      headers: { apikey: anon || cfg.key, Authorization: auth },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!r.ok) return null;
+    const u = await r.json().catch(() => null);
+    if (!u?.id) return null;
+    if (!(u.email_confirmed_at || u.phone_confirmed_at)) return null;
+    return String(u.id);
+  } catch {
+    return null;
   }
-  return true;
+}
+
+type GateResult = { ok: true; uid: string } | { ok: false; status: number; body: string };
+
+async function novelGenerationGate(
+  req: Request, cfg: StorageCfg | null, ticket: string,
+): Promise<GateResult> {
+  const ip = callerIp(req);
+  const ipKey = "ip:" + (await sha256Hex(ip)).slice(0, 32);
+  // Cheap local flood bucket first (applies to every miss, guest or not).
+  if (!localGenAllowed("miss:" + ipKey, 180, 3600_000)) {
+    return { ok: false, status: 429, body: "tts_rate_limited" };
+  }
+  if (!cfg) return { ok: false, status: 503, body: "tts_guard_unavailable" };
+  let uid: string | null = null;
+  if (ticket) uid = await ticketUser(cfg, ticket);
+  if (!uid) uid = await jwtUser(cfg, req.headers.get("authorization") || "");
+  if (!uid) {
+    // Guests keep the whole stored library; novel text is account-only.
+    return { ok: false, status: 403, body: "tts_auth_required" };
+  }
+  const key = "u:" + uid;
+  const limit = 120;
+  if (!localGenAllowed(key, limit, 3600_000)) {
+    return { ok: false, status: 429, body: "tts_rate_limited" };
+  }
+  if (!localGenAllowed("global", 1000, 86400_000)) {
+    return { ok: false, status: 429, body: "tts_rate_limited" };
+  }
+  // Database limiter is authoritative and fails closed (P0-5).
+  const perCaller = await dbRateHit(cfg, "tts_gen", key, limit, 3600);
+  if (perCaller === null) return { ok: false, status: 503, body: "tts_guard_unavailable" };
+  if (perCaller === false) return { ok: false, status: 429, body: "tts_rate_limited" };
+  const global = await dbRateHit(cfg, "tts_gen_global", "all", 1000, 86400);
+  if (global === null) return { ok: false, status: 503, body: "tts_guard_unavailable" };
+  if (global === false) return { ok: false, status: 429, body: "tts_rate_limited" };
+  return { ok: true, uid };
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   if (req.method !== "GET") return new Response("method_not_allowed", { status: 405, headers: cors });
   const u = new URL(req.url);
-  const text = (u.searchParams.get("text") || "").trim().replace(/\s+/g, " ");
+  // P0-5: canonical text before hashing / length / billing.
+  const text = normalizeText(u.searchParams.get("text") || "");
   const lang = u.searchParams.get("lang") || "en-US";
   // `rate` is accepted for client compatibility. pace=slow asks
   // for the natural slow variant (separate stored clip).
@@ -633,52 +727,72 @@ Deno.serve(async (req) => {
   const storageKey = `v1/${voiceName}-${engineKey}${slow ? "-slow" : ""}/${hash}.${ext}`;
   // v7: rate-normalized, storage-cached audio identity.
   const etag = `"v8${slow ? "-slow" : ""}-${hash.slice(0, 32)}"`;
-  if (req.headers.get("if-none-match") === etag) {
-    return new Response(null, { status: 304, headers: { ...cors, "Cache-Control": CACHE, ETag: etag } });
-  }
 
-  // Cache-first: serve stored bytes when present.
+  // Cache-first: serve stored bytes when present. Stored audio stays
+  // public and free for everyone (guests included).
   const cfg = storageCfg();
   if (cfg) {
     if (await ensureBucket(cfg)) {
       const stored = await storageDownload(cfg, storageKey);
-      if (stored) return audioResponse(stored, mime, etag, "stored", voiceName);
+      if (stored) {
+        if (req.headers.get("if-none-match") === etag) {
+          return new Response(null, {
+            status: 304,
+            headers: { ...cors, "Cache-Control": CACHE, ETag: etag },
+          });
+        }
+        return audioResponse(stored, mime, etag, "stored", voiceName, true);
+      }
     }
   } else {
     console.error("tts_storage_not_configured");
   }
 
-  // Novel natural-slow English: reserve against this month's
-  // Amazon free-tier chars first (see header). Arabic Gemini slow
-  // is not Polly and is not counted here.
-  if (slow && !isArabic) {
-    const okCap = await slowCapReserve(cfg, pollySpec.engine, text.length);
-    if (!okCap) {
+  // Miss = novel text = paid generation. Gate order (P0-5): caller
+  // identity + rate limit first, then the monthly chars reserve.
+  const gate = await novelGenerationGate(req, cfg, (u.searchParams.get("tk") || "").trim());
+  if (!gate.ok) {
+    const h: Record<string, string> = { ...cors };
+    if (gate.status === 429) h["Retry-After"] = "3600";
+    return new Response(gate.body, { status: gate.status, headers: h });
+  }
+
+  const engineKind = isArabic ? "gemini" : pollySpec.engine; // generative | neural
+  const billedChars = text.length;
+  const reserved = await monthlyReserve(cfg, engineKind, billedChars);
+  if (reserved !== true) {
+    if (reserved === false && slow && !isArabic) {
+      // Same signal the client already understands for a capped slow clip.
       return new Response("slow_cap", {
         status: 429,
         headers: { ...cors, "Retry-After": "86400", "X-TTS-Engine": "slow-cap" },
       });
     }
+    return new Response(
+      reserved === null ? "tts_guard_unavailable" : "tts_monthly_cap",
+      {
+        status: reserved === null ? 503 : 429,
+        headers: { ...cors, ...(reserved === null ? {} : { "Retry-After": "86400" }) },
+      },
+    );
   }
+  const refund = () => monthlyRefund(cfg, engineKind, billedChars);
 
-  // Miss: novel text = paid generation, rate-limited (see header).
-  if (!(await generationAllowed(req, cfg))) {
-    return new Response("tts_rate_limited", {
-      status: 429,
-      headers: { ...cors, "Retry-After": "3600" },
-    });
-  }
-
-  // Generate with the one engine for the language.
+  // Generate with the one engine for the language. Any failure gives
+  // the reserved characters back.
   let got: { bytes: Uint8Array; mime: string; voice: string } | null = null;
   let storable = true;
   if (isArabic) {
     const geminiKey = (Deno.env.get("AI_API_KEY") || "").trim();
     if (!geminiKey) {
+      await refund();
       return new Response("gemini_not_configured", { status: 502, headers: cors });
     }
     got = await geminiTts(geminiKey, text, voiceKind, slow);
-    if (!got) return new Response("gemini_tts_failed", { status: 502, headers: cors });
+    if (!got) {
+      await refund();
+      return new Response("gemini_tts_failed", { status: 502, headers: cors });
+    }
     // Only WAV belongs under the .wav key; unexpected MP3 is
     // served once but not stored under a misleading extension.
     storable = got.mime === "audio/wav";
@@ -686,22 +800,28 @@ Deno.serve(async (req) => {
     const awsKey = (Deno.env.get("AWS_ACCESS_KEY_ID") || "").trim();
     const awsSecret = (Deno.env.get("AWS_SECRET_ACCESS_KEY") || "").trim();
     if (!awsKey || !awsSecret) {
+      await refund();
       return new Response("polly_not_configured", { status: 502, headers: cors });
     }
     const polly = await pollyTts(awsKey, awsSecret, text, pollySpec, false, slow);
-    if (!polly) return new Response("polly_tts_failed", { status: 502, headers: cors });
+    if (!polly) {
+      await refund();
+      return new Response("polly_tts_failed", { status: 502, headers: cors });
+    }
     got = polly;
     storable = !polly.plainFallback;
   }
 
   // Store before serving so a returned response means the phrase
-  // is cached for everyone; an upload failure is logged and the
-  // generated audio is still served.
+  // is cached for everyone. A clip that could not be stored is
+  // served once with no-store and its reserved characters refunded.
+  let storedOk = false;
   if (cfg && storable) {
-    const stored = await storageUpload(cfg, storageKey, got.bytes, got.mime);
-    if (stored && !isArabic) {
+    storedOk = await storageUpload(cfg, storageKey, got.bytes, got.mime);
+    if (storedOk && !isArabic) {
       await recordNewClip(cfg, storageKey, text, voiceParam, slow);
     }
   }
-  return audioResponse(got.bytes, got.mime, etag, engineLabel, got.voice);
+  if (!storedOk) await refund();
+  return audioResponse(got.bytes, got.mime, etag, engineLabel, got.voice, storedOk);
 });

@@ -91,6 +91,41 @@ Deno.serve(async (req: Request) => {
   }
 });
 
+/* P0-6 (security phase 1): every scenario the app may send is listed
+   here. Anything else is rejected (400 unknown_scenario), so a client
+   can never turn the tutor into a general-purpose assistant, and the
+   chat scenario interpolated into the prompt is always one of ours. */
+const CHECK_SCENARIOS = new Set([
+  "writing_check",
+  "speaking_check",
+  "dictionary_search",
+  "word_translate",
+  "exam_writing",
+  "exam_speaking",
+  "exam_explain",
+  "exam_coach",
+]);
+// Exam-prep check modes: free for signed-in learners (Mohammed's rule),
+// only these exact names bypass the Pro gate.
+const EXAM_SCENARIOS = new Set([
+  "exam_writing",
+  "exam_speaking",
+  "exam_explain",
+  "exam_coach",
+]);
+const CHAT_SCENARIOS = new Set([
+  "free",
+  "job_interview",
+  "travel",
+  "restaurant",
+  "shopping",
+  "university",
+  "business_meeting",
+  "daily",
+  "professional",
+]);
+const VOICE_CHAT_RE = /^voice_chat_(meet|restaurant|airport|doctor|interview)(_new)?$/;
+
 async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -130,25 +165,21 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
   }
 
   // Banned accounts stop here even with a still-valid access token.
+  // P0-6: fails CLOSED - if the ban RPC cannot be reached the tutor
+  // refuses to generate (503) rather than serving a possibly banned account.
   ctx.stage = "ban_check";
   {
     const svc0 = env("SUPABASE_SERVICE_ROLE_KEY");
-    if (svc0) {
-      try {
-        const r = await fetch(`${supabaseUrl}/rest/v1/rpc/ed_ban_status`, {
-          method: "POST",
-          headers: { apikey: svc0,
-            ...(svc0.startsWith("sb_") ? {} : { Authorization: `Bearer ${svc0}` }),
-            "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(10000),
-          body: JSON.stringify({ p_user: user.id }),
-        });
-        if (r.ok) {
-          const b = await r.json().catch(() => null);
-          if (b?.banned === true) return json({ error: "account_banned" }, 403);
-        }
-      } catch { /* ban check must not take the tutor down */ }
+    if (!svc0) {
+      console.error("ban_check_not_configured");
+      return json({ error: "ban_guard_unavailable" }, 503);
     }
+    const ban = await svcRpc(supabaseUrl, svc0, "ed_ban_status", { p_user: user.id });
+    if (!ban.ok || !ban.data || typeof ban.data.banned !== "boolean") {
+      console.error("ban_check_failed", ban.status);
+      return json({ error: "ban_guard_unavailable" }, 503);
+    }
+    if (ban.data.banned === true) return json({ error: "account_banned" }, 403);
   }
 
   ctx.stage = "payload";
@@ -181,44 +212,77 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
     : "A2";
   const mode = payload.mode === "check" ? "check" : "chat";
   const scenario = String(payload.scenario ?? "free").slice(0, 60);
+  // P0-6: strict scenario whitelist (why_wrong is handled on its own path).
+  if (!isWhyWrong) {
+    const allowed = mode === "check"
+      ? CHECK_SCENARIOS.has(scenario)
+      : (CHAT_SCENARIOS.has(scenario) || VOICE_CHAT_RE.test(scenario));
+    if (!allowed) return json({ error: "unknown_scenario" }, 400);
+  }
+  // P0-6: a check task is one learner message; never a client-supplied
+  // conversation history or role.
+  if (mode === "check" && !isWhyWrong) {
+    const last = [...history].reverse().find((m) => m.role === "user");
+    history.length = 0;
+    if (last) history.push({ role: "user", content: last.content });
+  }
   // Exam-prep tutor modes (exam_writing, exam_speaking, exam_explain,
   // exam_coach): free for every signed-in learner for now (Mohammed
   // 2026-12-30), still bounded by the same daily ed_ai_consume quota so
-  // the AI cost stays capped. Every other scenario keeps the pro gate.
-  const isExamMode = mode === "check" && scenario.startsWith("exam_");
+  // the AI cost stays capped. Only the four exact names above count
+  // (P0-6: no startsWith("exam_") bypass any more). Every other
+  // scenario keeps the pro gate.
+  const isExamMode = mode === "check" && EXAM_SCENARIOS.has(scenario);
   // Pro-only (Mohammed 2026-12-24): free plan is A1-C2 lessons only, so the
   // AI tutor requires an active pro subscription (100/day). Checked
-  // server-side against the live subscriptions table; a free user gets
-  // 403 pro_required even if they bypass the app UI.
+  // server-side through ed_is_pro() - the same single definition that
+  // ed_ai_consume() uses for the plan name and daily limit (P0-6).
+  // A free user gets 403 pro_required even if they bypass the app UI.
   ctx.stage = "pro_check";
   const svc = env("SUPABASE_SERVICE_ROLE_KEY");
-  if (svc && user?.id) {
-    try {
-      const r = await fetch(
-        `${supabaseUrl}/rest/v1/subscriptions?user_id=eq.${encodeURIComponent(user.id)}&select=plan,status,current_period_end,expires_at`,
-        { headers: { apikey: svc,
-          ...(svc.startsWith("sb_") ? {} : { Authorization: `Bearer ${svc}` }) },
-          signal: AbortSignal.timeout(10000) },
-      );
-      if (r.ok) {
-        const rows = await r.json().catch(() => []);
-        const row = Array.isArray(rows) ? rows[0] : null;
-        const exp = row?.current_period_end ?? row?.expires_at ?? null;
-        const isPro = !!row && row.plan === "pro" &&
-          (!row.status || row.status === "active") &&
-          (!exp || Date.parse(exp) > Date.now());
-        if (!isPro && !isExamMode) return json({ error: "pro_required", plan: row?.plan ?? "free" }, 403);
-      } else {
-        console.error("pro_check_failed", r.status, (await r.text().catch(() => "")).slice(0, 200));
-        return json({ error: "pro_check_failed", status: r.status }, 502);
-      }
-    } catch (e) {
-      console.error("pro_check_error", e instanceof Error ? e.name + ": " + e.message : String(e));
-      return json({ error: "pro_check_failed" }, 502);
-    }
-  } else {
+  if (!svc || !user?.id) {
     console.error("pro_check_not_configured");
     return json({ error: "pro_check_not_configured" }, 501);
+  }
+  const proRes = await svcRpc(supabaseUrl, svc, "ed_is_pro", { p_uid: user.id });
+  if (!proRes.ok || typeof proRes.data !== "boolean") {
+    console.error("pro_check_failed", proRes.status);
+    return json({ error: "pro_check_failed", status: proRes.status }, 502);
+  }
+  const isPro = proRes.data === true;
+  if (!isPro && !isExamMode) return json({ error: "pro_required", plan: "free" }, 403);
+  // P0-6: the free exam modes stay free, but only for confirmed accounts.
+  if (isExamMode && !isPro) {
+    const confirmed = !!(user.email_confirmed_at || user.phone_confirmed_at);
+    if (!confirmed) return json({ error: "email_unverified" }, 403);
+  }
+
+  // P0-6: per-IP and global daily caps on top of the per-account quota,
+  // so many accounts (or one script) cannot drain the shared AI budget.
+  // The limiter is authoritative and fails closed (503).
+  ctx.stage = "rate_limit";
+  {
+    const ip = (req.headers.get("cf-connecting-ip") ||
+      (req.headers.get("x-forwarded-for") || "").split(",")[0] || "unknown").trim();
+    const ipKey = (await sha256Hex(ip)).slice(0, 32);
+    const ipLimit = isPro ? 200 : (isExamMode ? 30 : 15);
+    const globalLimit = 2000;
+    const ipHit = await svcRpc(supabaseUrl, svc, "ed_rate_hit", {
+      p_bucket: "ai_ip", p_key: ipKey, p_limit: ipLimit, p_window_seconds: 86400,
+    });
+    if (!ipHit.ok || typeof ipHit.data !== "boolean") {
+      console.error("ai_rate_guard_failed", ipHit.status);
+      return json({ error: "ai_guard_unavailable" }, 503);
+    }
+    if (ipHit.data === false) return json({ error: "ai_rate_limited" }, 429);
+    const gHit = await svcRpc(supabaseUrl, svc, "ed_rate_hit", {
+      p_bucket: "ai_global", p_key: "all", p_limit: globalLimit, p_window_seconds: 86400,
+    });
+    if (!gHit.ok || typeof gHit.data !== "boolean") {
+      console.error("ai_rate_guard_failed", gHit.status);
+      return json({ error: "ai_guard_unavailable" }, 503);
+    }
+    if (gHit.data === false) return json({ error: "ai_global_limit" }, 429);
   }
 
   /* «ليش غلط؟» (ed-why-wrong-v1): Pro already enforced above for every
@@ -370,29 +434,27 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
 
   // Per-plan daily limit, enforced server-side (pro 100/day, free 10/day,
   // configurable in app_settings). Exam-prep modes for free learners count
-  // against this same daily cap. If the subscriptions migration has not
-  // been applied yet the RPC is missing: fail open so the tutor keeps
-  // working exactly as before instead of breaking for every student.
+  // against this same daily cap. P0-6: fails CLOSED - if the quota RPC is
+  // unavailable or answers something unexpected, generation stops with
+  // 503 ai_quota_unavailable instead of running uncounted.
   ctx.stage = "quota";
   const serviceKey = env("SUPABASE_SERVICE_ROLE_KEY");
-  if (serviceKey && user?.id) {
-    try {
-      const r = await fetch(`${supabaseUrl}/rest/v1/rpc/ed_ai_consume`, {
-        method: "POST",
-        headers: { apikey: serviceKey,
-          ...(serviceKey.startsWith("sb_") ? {} : { Authorization: `Bearer ${serviceKey}` }),
-          "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(10000),
-        body: JSON.stringify({ p_user: user.id }),
-      });
-      if (!r.ok) console.error("ed_ai_consume_failed", r.status, await r.text().catch(() => ""));
-      else {
-        const q = await r.json().catch(() => null);
-        if (q && q.allowed === false) {
-          return json({ error: "ai_daily_limit", plan: q.plan, used: q.used, limit: q.limit }, 429);
-        }
-      }
-    } catch (e) { console.error("ed_ai_consume_error", String(e)); /* fail open: quota check must never take the tutor down */ }
+  if (!serviceKey || !user?.id) {
+    console.error("ai_quota_not_configured");
+    return json({ error: "ai_quota_unavailable" }, 503);
+  }
+  const quota = await svcRpc(supabaseUrl, serviceKey, "ed_ai_consume", { p_user: user.id });
+  if (!quota.ok || !quota.data || typeof quota.data.allowed !== "boolean") {
+    console.error("ed_ai_consume_failed", quota.status);
+    return json({ error: "ai_quota_unavailable" }, 503);
+  }
+  if (quota.data.allowed === false) {
+    return json({
+      error: "ai_daily_limit",
+      plan: quota.data.plan,
+      used: quota.data.used,
+      limit: quota.data.limit,
+    }, 429);
   }
 
   // Explanation language follows the app UI: English mode stays fully
