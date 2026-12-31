@@ -46,6 +46,39 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+/* «ليش غلط؟» helpers (ed-why-wrong-v1, Mohammed 2026-12-31). */
+function cleanText(v: unknown, max: number): string {
+  return String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+function normKey(v: string): string {
+  return v.toLowerCase().replace(/[«»"'`.,!?؟:;()[\]{}]/g, " ")
+    .replace(/\s+/g, " ").trim();
+}
+async function sha256Hex(s: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function svcRpc(
+  supabaseUrl: string, svc: string, fn: string, args: Record<string, unknown>,
+): Promise<{ ok: boolean; status: number; data: any }> {
+  try {
+    const r = await fetch(`${supabaseUrl}/rest/v1/rpc/${fn}`, {
+      method: "POST",
+      headers: {
+        apikey: svc,
+        ...(svc.startsWith("sb_") ? {} : { Authorization: `Bearer ${svc}` }),
+        "Content-Type": "application/json",
+      },
+      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify(args),
+    });
+    const data = await r.json().catch(() => null);
+    return { ok: r.ok, status: r.status, data };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  }
+}
+
 Deno.serve(async (req: Request) => {
   const ctx = { stage: "start" };
   try {
@@ -125,6 +158,7 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
     scenario?: string;
     mode?: string;
     ui_lang?: string;
+    why_wrong?: Record<string, unknown>;
   };
   try {
     payload = await req.json();
@@ -139,7 +173,8 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
       role: m.role === "assistant" ? "assistant" : "user",
       content: String(m.content).slice(0, 2000),
     }));
-  if (!history.length) return json({ error: "no_messages" }, 400);
+  const isWhyWrong = payload.mode === "why_wrong" || payload.scenario === "why_wrong";
+  if (!history.length && !isWhyWrong) return json({ error: "no_messages" }, 400);
 
   const level = ["A1", "A2", "B1", "B2", "C1", "C2"].includes(payload.level ?? "")
     ? payload.level
@@ -184,6 +219,153 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
   } else {
     console.error("pro_check_not_configured");
     return json({ error: "pro_check_not_configured" }, 501);
+  }
+
+  /* «ليش غلط؟» (ed-why-wrong-v1): Pro already enforced above for every
+     non-exam mode, and this mode is never an exam mode, so free/guest
+     can never generate. Cache lookup happens BEFORE ed_ai_consume, so a
+     cached explanation consumes no generation allowance. A first
+     generation claims one slot under a shared daily cap, then counts
+     against the student's existing AI-tutor allowance (fail-closed).
+     Any failure returns a structured error and the app falls back to
+     the explanation it already shows. */
+  if (isWhyWrong) {
+    ctx.stage = "why_wrong";
+    const w = (payload.why_wrong ?? {}) as Record<string, unknown>;
+    const wwLevel = ["A1", "A2", "B1", "B2", "C1", "C2"].includes(String(w.level ?? payload.level ?? ""))
+      ? String(w.level ?? payload.level) : "A2";
+    const wwLang = (w.ui_lang ?? payload.ui_lang) === "en" ? "en" : "ar";
+    const question = cleanText(w.question, 800);
+    const context = cleanText(w.context, 1600);
+    const chosen = cleanText(w.chosen, 300);
+    const correct = cleanText(w.correct, 300);
+    const existing = cleanText(w.explanation, 900);
+    const options = (Array.isArray(w.options) ? w.options : [])
+      .map((o) => cleanText(o, 300)).filter(Boolean).slice(0, 8);
+    if (!question || !chosen || !correct || normKey(chosen) === normKey(correct)) {
+      return json({ error: "why_wrong_bad_input" }, 400);
+    }
+    const svcWw = env("SUPABASE_SERVICE_ROLE_KEY");
+    if (!svcWw) return json({ error: "why_wrong_not_configured" }, 501);
+    const hash = await sha256Hex(JSON.stringify({
+      q: normKey(question), c: normKey(context),
+      o: options.map(normKey).sort(), chosen: normKey(chosen),
+      correct: normKey(correct), level: wwLevel, lang: wwLang,
+    }));
+    const dailyCap = Math.min(2000, Math.max(1,
+      Number(env("WHY_WRONG_DAILY_CAP") ?? "300") || 300));
+    const claim = await svcRpc(supabaseUrl, svcWw, "ed_why_wrong_claim", {
+      p_hash: hash, p_question: question, p_context: context,
+      p_options: options, p_chosen: chosen, p_correct: correct,
+      p_level: wwLevel, p_ui_lang: wwLang, p_daily_cap: dailyCap,
+    });
+    if (!claim.ok || !claim.data?.state) {
+      console.error("why_wrong_claim_failed", claim.status);
+      return json({ error: "why_wrong_not_configured" }, 501);
+    }
+    if (claim.data.state === "cached" && claim.data.explanation) {
+      return json({
+        reply: String(claim.data.explanation),
+        explanation: String(claim.data.explanation),
+        cached: true, version: "ed-why-wrong-v1",
+      });
+    }
+    if (claim.data.state === "cap" || claim.data.state === "busy") {
+      return json({ error: "why_wrong_daily_cap", state: claim.data.state }, 429);
+    }
+    if (claim.data.state !== "claim") {
+      return json({ error: "why_wrong_not_configured" }, 501);
+    }
+    // First generation counts against the student's existing allowance.
+    const quota = await svcRpc(supabaseUrl, svcWw, "ed_ai_consume", { p_user: user.id });
+    if (!quota.ok || !quota.data || quota.data.allowed === false) {
+      await svcRpc(supabaseUrl, svcWw, "ed_why_wrong_release",
+        { p_hash: hash, p_refund: true });
+      return json({
+        error: quota.data?.allowed === false ? "ai_daily_limit" : "why_wrong_not_configured",
+        plan: quota.data?.plan, used: quota.data?.used, limit: quota.data?.limit,
+      }, quota.data?.allowed === false ? 429 : 501);
+    }
+    const baseUrlWw = (env("AI_BASE_URL") ?? "https://api.openai.com/v1").replace(/\/+$/, "");
+    const modelWw = env("AI_MODEL") ?? "gpt-4o-mini";
+    const fallbackEnvWw = env("AI_MODEL_FALLBACKS");
+    const fallbacksWw = fallbackEnvWw
+      ? fallbackEnvWw.split(",").map((s) => s.trim()).filter(Boolean)
+      : baseUrlWw.includes("generativelanguage.googleapis.com")
+      ? ["gemini-3.1-flash-lite", "gemini-3.8-flash"] : [];
+    const arWw = wwLang === "ar";
+    const systemWw = [
+      "You explain ONE wrong answer to an Arabic-speaking English learner",
+      "at CEFR level " + wwLevel + " in the English Diploma app.",
+      arWw
+        ? "Write in VERY simple, short Arabic sentences with everyday words. " +
+          "Quote the learner's chosen answer and the correct answer exactly. " +
+          "Explain specifically why the CHOSEN answer is wrong here (its " +
+          "meaning or grammar), not only why the correct one is right. " +
+          "Then give the correct form and exactly ONE tiny English example " +
+          "with its Arabic meaning. Maximum 90 Arabic words. No long grammar " +
+          "lecture, no invented context, do not dispute the given correct answer."
+        : "Write in simple, short English suited to level " + wwLevel + ". " +
+          "Quote the chosen and correct answers exactly, explain specifically " +
+          "why the CHOSEN answer is wrong here, give the correct form and " +
+          "exactly ONE tiny example. Maximum 90 words, no invented context.",
+      'Respond with ONLY a JSON object: {"explanation":"..."}',
+    ].join(" ");
+    const userWw = JSON.stringify({
+      question, context, options, chosen_answer: chosen,
+      correct_answer: correct, existing_explanation: existing,
+    });
+    let explanation = "";
+    let usedModel = "";
+    for (const candidate of [...new Set([modelWw, ...fallbacksWw])]) {
+      try {
+        const r = await fetch(`${baseUrlWw}/chat/completions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${aiKey}` },
+          signal: AbortSignal.timeout(30000),
+          body: JSON.stringify({
+            model: candidate, temperature: 0.3, max_tokens: 500,
+            response_format: { type: "json_object" },
+            messages: [
+              { role: "system", content: systemWw },
+              { role: "user", content: userWw },
+            ],
+          }),
+        });
+        if (!r.ok) {
+          const st = r.status;
+          await r.body?.cancel().catch(() => {});
+          if (![404, 429, 500, 502, 503].includes(st)) break;
+          continue;
+        }
+        const data = await r.json().catch(() => null);
+        const raw = data?.choices?.[0]?.message?.content;
+        let parsed: any = {};
+        try { parsed = JSON.parse(typeof raw === "string" ? raw : ""); }
+        catch { parsed = { explanation: String(raw ?? "").trim() }; }
+        explanation = cleanText(parsed?.explanation ?? parsed?.reply, 1200);
+        usedModel = candidate;
+        break;
+      } catch (e) {
+        console.error("why_wrong_provider_error", candidate,
+          e instanceof Error ? e.name : String(e));
+      }
+    }
+    const mentions = explanation &&
+      (normKey(explanation).includes(normKey(chosen)) ||
+       normKey(explanation).includes(normKey(correct)));
+    if (!explanation || explanation.length < 20 || !mentions) {
+      await svcRpc(supabaseUrl, svcWw, "ed_why_wrong_release",
+        { p_hash: hash, p_refund: false });
+      return json({ error: "why_wrong_provider_error" }, 502);
+    }
+    const done = await svcRpc(supabaseUrl, svcWw, "ed_why_wrong_complete",
+      { p_hash: hash, p_explanation: explanation, p_model: usedModel });
+    if (!done.ok) console.error("why_wrong_complete_failed", done.status);
+    return json({
+      reply: explanation, explanation, cached: false,
+      model: usedModel, version: "ed-why-wrong-v1",
+    });
   }
 
   // Per-plan daily limit, enforced server-side (pro 100/day, free 10/day,
