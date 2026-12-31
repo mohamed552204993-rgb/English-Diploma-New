@@ -38,7 +38,7 @@ var cur=null;
 function E(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){return null;}}
 function st(){try{var j=JSON.parse(ls(KEY)||'{}');if(!j||typeof j!=='object')j={};if(!j.attempts)j.attempts={};return j;}catch(e){return {attempts:{}};}}
-function persist(){try{var s=st();ls(KEY,JSON.stringify(s));try{if(typeof S!=='undefined'&&S){S.examPrep=s;if(typeof save==='function')save();}}catch(e){}}catch(e){}}
+function persist(s){try{s=s||st();ls(KEY,JSON.stringify(s));try{if(typeof S!=='undefined'&&S){S.examPrep=s;if(typeof save==='function')save();}}catch(e){}}catch(e){}}
 function fmt(sec){sec=Math.max(0,Math.round(sec));var m=Math.floor(sec/60),s=sec%60;return (m<10?'0':'')+m+':'+(s<10?'0':'')+s;}
 function arDate(d){try{return new Date(d).toLocaleDateString('ar-u-nu-latn',{year:'numeric',month:'long',day:'numeric'});}catch(e){return '';}}
 function toast(m){try{if(typeof window.toast==='function')window.toast(m);}catch(e){}}
@@ -176,7 +176,16 @@ var css=''+
 '#edExamHomeBtn .ex-eic{flex:none;width:46px;height:46px;border-radius:13px;background:#0f766e;color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.3rem}'+
 '#edExamHomeBtn b{display:block;font-size:1rem}'+
 '#edExamHomeBtn small{display:block;opacity:.75;font-size:.8rem;line-height:1.6}'+
-'@media(max-width:350px){.ex-list{grid-template-columns:1fr}}';
+'@media(max-width:350px){.ex-list{grid-template-columns:1fr}}'+
+'.ex-mockflag{display:inline-flex;align-items:center;gap:6px;background:#fef3c7;color:#7c2d12;border:1px solid #f59e0b;border-radius:99px;padding:2px 10px;font-size:.78rem;font-weight:800;white-space:nowrap}'+
+'.ex-opt.picked{border-color:#0f766e;background:rgba(15,118,110,.12);box-shadow:0 0 0 2px rgba(15,118,110,.35)}'+
+'.ex-mocknote{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:12px;padding:10px 12px;font-size:.86rem;line-height:1.8;margin:8px 0}'+
+'.ex-mode{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 2px}'+
+'.ex-mode>div{flex:1 1 150px;border:1px solid var(--line,#d6deea);border-radius:14px;padding:10px 12px;background:var(--paper,#fff)}'+
+'.ex-mode b{display:block;margin-bottom:3px}'+
+'.ex-mode small{display:block;line-height:1.75;font-size:.8rem;opacity:.85}'+
+'.ex-tabs button{min-height:44px}'+
+'.ex-note{line-height:1.85}';
 function injectCss(){if(document.getElementById('ed-exam-css'))return;var s=document.createElement('style');s.id='ed-exam-css';s.textContent=css;document.head.appendChild(s);}
 
 /* ---------- overlay ---------- */
@@ -196,6 +205,7 @@ function openOv(title,sub){
 /* ---------- home list ---------- */
 function openList(){
  var ov=openOv('الاختبارات العالمية');
+ if(!TESTS.length){ov.body.innerHTML='<div class="ex-card"><h4>بيانات الاختبارات غير محمّلة</h4><p>تعذّر تحميل أسئلة الاختبارات العالمية الآن. تحقق من اتصالك ثم أعد المحاولة.</p><div class="ex-row"><button type="button" class="ex-btn wide" data-retry="1">إعادة المحاولة</button></div></div>';ov.body.querySelector('[data-retry]').onclick=function(){try{location.reload();}catch(e){}};return;}
  var h='<div class="ex-hero"><h3>🎯 الاختبارات العالمية</h3><p>تدرّب على أشهر اختبارات الإنجليزية الدولية: تتعلم أولاً، ثم تتدرب على كل قسم، ثم تخوض اختباراً تجريبياً موقوتاً، ثم تحصل على تقرير جاهزية يوضح نقاط قوتك وضعفك.</p><span class="ex-scale">قسم مجاني حالياً</span></div>';
  h+='<div class="ex-list">';
  TESTS.forEach(function(t){
@@ -203,7 +213,7 @@ function openList(){
  });
  h+='</div>';
  h+='<div class="ex-row"><button type="button" class="ex-btn wide" data-ex="summary">📊 تقرير الجاهزية الشامل</button></div>';
- h+='<div class="ex-note">كل الأسئلة هنا أصلية وتمارين محاكية لبنية الاختبارات وأنواع أسئلتها، وليست أسئلة حقيقية مسرّبة. النتائج تقديرية للتدريب فقط، وليست درجات رسمية ولا شهادات معتمدة دولياً.</div>';
+ h+='<div class="ex-note">كل الأسئلة هنا أصلية وتمارين محاكية لبنية الاختبارات وأنواع أسئلتها، وليست أسئلة حقيقية مسرّبة. هذا القسم تدريب مستقل من منصة مدار، غير تابع ولا معتمد من أي جهة اختبارات. النتائج تقديرية للتدريب فقط، وليست درجات رسمية ولا شهادات معتمدة دولياً.</div>';
  ov.body.innerHTML=h;
  ov.body.querySelectorAll('[data-ex=test]').forEach(function(b){b.onclick=function(){var id=b.getAttribute('data-id');ov.close();openTest(id);};});
  ov.body.querySelector('[data-ex=summary]').onclick=function(){ov.close();openSummary();};
@@ -247,8 +257,8 @@ function openTest(id){
   var h='<div class="ex-hero" style="background:linear-gradient(135deg,'+E(t.color||'#0f766e')+',#1e3a8a)"><h3>'+E(t.en)+'</h3><p>'+E(t.about)+'</p><span class="ex-scale">'+E(t.scaleLabel)+'</span></div>';
   h+='<div class="ex-tabs">'+
    '<button type="button" data-tab="overview" class="'+(tab==='overview'?'on':'')+'">نظرة عامة</button>'+
-   '<button type="button" data-tab="practice" class="'+(tab==='practice'?'on':'')+'">التدريب</button>'+
-   '<button type="button" data-tab="mock" class="'+(tab==='mock'?'on':'')+'">الاختبار التجريبي</button>'+
+   '<button type="button" data-tab="practice" class="'+(tab==='practice'?'on':'')+'">تدرّب</button>'+
+   '<button type="button" data-tab="mock" class="'+(tab==='mock'?'on':'')+'">محاكاة</button>'+
    '<button type="button" data-tab="report" class="'+(tab==='report'?'on':'')+'">تقريري</button>'+
    '</div><div id="exTab"></div>';
   ov.body.innerHTML=h;
@@ -281,7 +291,7 @@ function paintOverview(el,t){
   h+='</div>';
  }
  if(t.scaleNote)h+='<div class="ex-note">'+E(t.scaleNote)+'</div>';
- h+='<div class="ex-row"><button type="button" class="ex-btn" data-go="practice">ابدأ التدريب</button><button type="button" class="ex-btn ghost" data-go="mock">الاختبار التجريبي</button></div>';
+ h+='<div class="ex-row"><button type="button" class="ex-btn" data-go="practice">تدرّب الآن</button><button type="button" class="ex-btn ghost" data-go="mock">ابدأ المحاكاة</button></div>'+'<div class="ex-mode"><div><b>وضع تدرّب</b><small>تغذية فورية وشرح بعد كل سؤال، وأخطاؤك تُحفظ في دفترك. مناسب للتعلم أولاً.</small></div><div><b>وضع محاكاة</b><small>مؤقت وأقسام بترتيب الاختبار، بلا صح/خطأ ولا شرح ولا نتيجة حتى التسليم.</small></div></div>';
  el.innerHTML=h;
  el.querySelectorAll('[data-go]').forEach(function(b){b.onclick=function(){
   var tabs=document.querySelectorAll('.ex-tabs button');for(var i=0;i<tabs.length;i++)if(tabs[i].getAttribute('data-tab')===b.getAttribute('data-go'))tabs[i].click();
@@ -306,10 +316,11 @@ function paintMock(el,t){
  var s=st();var hist=(s.attempts[t.id]||[]).filter(function(a){return a.kind==='mock';});
  var h='<div class="ex-card"><h4>محاكاة الاختبار</h4><p>اختبار تجريبي موقوت يحاكي ترتيب أقسام '+E(t.en)+' وتعليماته وأنواع أسئلته. تجيب عن كل قسم ثم ينتقل تلقائياً للقسم التالي، وإذا انتهى الوقت يُسلَّم تلقائياً.</p></div>';
  (t.mocks||[]).forEach(function(m){
-  h+='<div class="ex-card"><h4>'+E(m.name)+'</h4><p>'+E(m.desc||'')+'</p><p><b>'+m.minutes+' دقيقة</b> · '+m.parts.length+' أقسام · '+countItems(m)+' سؤالاً</p><button type="button" class="ex-btn wide" data-mock="'+E(m.id)+'">ابدأ الآن</button></div>';
+  h+='<div class="ex-card"><h4>'+E(mockTitle(m))+'</h4><p>'+E(m.desc||'')+'</p><p><b>'+m.minutes+' دقيقة</b> · '+m.parts.length+' أقسام · '+countItems(m)+' سؤالاً</p><button type="button" class="ex-btn wide" data-mock="'+E(m.id)+'">ابدأ الآن</button></div>';
  });
  if(hist.length)h+='<div class="ex-note">آخر محاولة: '+E(hist[hist.length-1].band)+' · '+arDate(hist[hist.length-1].at)+'</div>';
- h+='<div class="ex-note">النتائج تقديرية ومحسوبة من إجاباتك داخل التطبيق، وقد تختلف عن درجتك في الاختبار الرسمي. هذه المحاكاة للتدريب فقط.</div>';
+ h+='<div class="ex-note">وضع المحاكاة: لا يظهر التصحيح ولا الشرح ولا النتيجة أثناء الاختبار — النتيجة تظهر بعد التسليم فقط. أسئلة الكتابة والتحدث لا تُحتسب في النسبة.</div>';
+ h+='<div class="ex-note">هذا تدريب مستقل من منصة مدار، غير تابع ولا معتمد من أي جهة اختبارات دولية. النتائج تقديرية ومحسوبة من إجاباتك داخل التطبيق، وقد تختلف عن درجتك في الاختبار الرسمي.</div>';
  el.innerHTML=h;
  el.querySelectorAll('[data-mock]').forEach(function(b){b.onclick=function(){
   var m=t.mocks.filter(function(x){return x.id===b.getAttribute('data-mock');})[0];
@@ -321,7 +332,7 @@ function countItems(m){var n=0;m.parts.forEach(function(p){n+=p.items.length;});
 function paintReport(el,t,hist){
  var h='';
  if(!hist.length){
-  h+='<div class="ex-card"><h4>ما عندك تقرير بعد</h4><p>خض اختباراً تجريبياً أولاً وسيظهر هنا تقرير الجاهزية: تقدير مستواك وفق CEFR، وأداؤك في كل مهارة، ونقاط القوة والضعف، والدروس المقترحة من منهجك.</p><button type="button" class="ex-btn wide" data-go="mock">اذهب للاختبار التجريبي</button></div>';
+  h+='<div class="ex-card"><h4>ما عندك تقرير بعد</h4><p>خض اختباراً تجريبياً أولاً وسيظهر هنا تقرير الجاهزية: تقدير مستواك وفق CEFR، وأداؤك في كل مهارة، ونقاط القوة والضعف، والدروس المقترحة من منهجك.</p><button type="button" class="ex-btn wide" data-go="mock">اذهب للمحاكاة</button></div>';
   el.innerHTML=h;el.querySelector('[data-go]').onclick=function(){var tabs=document.querySelectorAll('.ex-tabs button');for(var i=0;i<tabs.length;i++)if(tabs[i].getAttribute('data-tab')==='mock')tabs[i].click();};
   return;
  }
@@ -387,10 +398,11 @@ function buildAiPrompt(scn,item,ans){
 /* ctx: {onAnswer(item, correct), showFeedback:bool} */
 function renderItem(host,item,ctx){
  var wrap=document.createElement('div');wrap.className='ex-q';
+ var MOCK=!!(ctx&&ctx.mock);
  var h='';
  if(item.type==='listen'){
   h+='<div class="ex-qt">🎧 '+E(item.q)+'</div>'+
-     '<div class="ex-row"><button type="button" class="ex-btn ghost" data-play="1">▶ تشغيل المقطع</button><button type="button" class="ex-btn ghost" data-reveal="1">عرض النص</button></div>'+
+     '<div class="ex-row"><button type="button" class="ex-btn ghost" data-play="1">▶ تشغيل المقطع</button>'+(MOCK?'':'<button type="button" class="ex-btn ghost" data-reveal="1">عرض النص</button>')+'</div>'+
      '<div class="ex-ctx ex-hide" data-script>'+E(item.t)+'</div>';
   h+=optsHtml(item);
  } else if(item.type==='mcq'){
@@ -417,9 +429,9 @@ function renderItem(host,item,ctx){
   right.forEach(function(x){h+='<button type="button" data-side="r" data-k="'+x.k+'">'+E(x.t)+'</button>';});
   h+='</div></div><div class="ex-row"><button type="button" class="ex-btn" data-check="1">تحقق</button></div>';
  } else if(item.type==='write'){
-  h+='<div class="ex-qt">✍️ '+E(item.q)+'</div><div class="ex-note">'+E(item.hint||('اكتب '+(item.min||80)+' كلمة على الأقل.'))+'</div><textarea class="ex-ta" placeholder="Write your answer here…"></textarea><div class="ex-row"><button type="button" class="ex-btn" data-check="1">صحّح إجابتي</button></div>';
+  h+='<div class="ex-qt">✍️ '+E(item.q)+'</div><div class="ex-note">'+E(item.hint||('اكتب '+(item.min||80)+' كلمة على الأقل.'))+'</div><textarea class="ex-ta" placeholder="Write your answer here…"></textarea><div class="ex-row"><button type="button" class="ex-btn" data-check="1">'+(MOCK?'حفظ الإجابة':'صحّح إجابتي')+'</button></div>';
  } else if(item.type==='speak'){
-  h+='<div class="ex-qt">🗣️ '+E(item.q)+'</div><div class="ex-note">'+E(item.hint||'جاوب بصوت عالٍ في 30–60 ثانية، ثم اكتب هنا أهم ما قلته لتقييم تقديري.')+'</div><textarea class="ex-ta" placeholder="Type what you said…"></textarea><div class="ex-row"><button type="button" class="ex-btn" data-check="1">قيّم إجابتي</button></div>';
+  h+='<div class="ex-qt">🗣️ '+E(item.q)+'</div><div class="ex-note">'+E(item.hint||'جاوب بصوت عالٍ في 30–60 ثانية، ثم اكتب هنا أهم ما قلته لتقييم تقديري.')+'</div><textarea class="ex-ta" placeholder="Type what you said…"></textarea><div class="ex-row"><button type="button" class="ex-btn" data-check="1">'+(MOCK?'حفظ الإجابة':'قيّم إجابتي')+'</button></div>';
  }
  h+='<div data-fb></div>';
  wrap.innerHTML=h;
@@ -429,6 +441,13 @@ function renderItem(host,item,ctx){
 
  function finish(correct,correctText,why){
   if(answered)return;answered=true;
+  if(MOCK){
+   /* وضع المحاكاة: لا تصحيح ولا إجابة صحيحة ولا شرح قبل التسليم */
+   fb.innerHTML='<div class="ex-fb info">✓ تم حفظ إجابتك — لا تظهر النتيجة قبل التسليم.</div>';
+   var mockOk=(item.type==='write'||item.type==='speak')?null:!!correct;
+   if(ctx&&ctx.onAnswer)ctx.onAnswer(item,mockOk);
+   return;
+  }
   var cls=correct?'ok':'bad';
   var fh='<div class="ex-fb '+cls+'"><b>'+(correct?'✅ إجابة صحيحة':'❌ إجابة غير صحيحة')+'</b>';
   if(!correct&&correctText)fh+='<br>الإجابة الصحيحة: <b>'+E(correctText)+'</b>';
@@ -456,7 +475,7 @@ function renderItem(host,item,ctx){
 
  if(item.type==='listen'){
   wrap.querySelector('[data-play]').onclick=function(){speak(item.t);};
-  wrap.querySelector('[data-reveal]').onclick=function(){var s=wrap.querySelector('[data-script]');s.classList.toggle('ex-hide');};
+  var revBtn=wrap.querySelector('[data-reveal]');if(revBtn)revBtn.onclick=function(){var s=wrap.querySelector('[data-script]');s.classList.toggle('ex-hide');};
  }
  wrap.querySelectorAll('button.ex-opt').forEach(function(b){
   b.onclick=function(){
@@ -464,6 +483,7 @@ function renderItem(host,item,ctx){
    var ok=false;
    if(item.type==='tf'){ok=(b.getAttribute('data-tf')==='1')===!!item.a;}
    else{ok=Number(b.getAttribute('data-i'))===item.a;}
+   if(MOCK){b.classList.add('picked');finish(ok,'',item.why);return;}
    wrap.querySelectorAll('button.ex-opt').forEach(function(x){
     if(item.type==='tf'){if((x.getAttribute('data-tf')==='1')===!!item.a)x.classList.add('ok');}
     else if(Number(x.getAttribute('data-i'))===item.a)x.classList.add('ok');
@@ -489,7 +509,7 @@ function renderItem(host,item,ctx){
    var allok=true;wrap.querySelectorAll('[data-side=l]').forEach(function(lb){
     var k=lb.getAttribute('data-k');var pair=wrap.querySelector('[data-side=r][data-k="'+k+'"]');
     var chosen=pair&&pair.getAttribute('data-picked');
-    if(chosen==='1'){lb.classList.add('ok');pair.classList.add('ok');}else{allok=false;lb.classList.add('bad');}
+    if(chosen==='1'){if(!MOCK){lb.classList.add('ok');pair.classList.add('ok');}}else{allok=false;if(!MOCK)lb.classList.add('bad');}
    });
    chk.disabled=true;finish(allok,'',item.why);
   } else if(item.type==='write'||item.type==='speak'){
@@ -562,8 +582,9 @@ function openDrill(t,sec){
 }
 
 /* ---------- mock runner ---------- */
+function mockTitle(m){return String((m&&m.name)||'').replace(/^الاختبار التجريبي/,'محاكاة');}
 function startMock(t,m){
- var ov=openOv(m.name);
+ var ov=openOv(mockTitle(m));
  var parts=m.parts,pi=0,ii=0;
  var answers={},items=[],order=[];
  parts.forEach(function(p,pidx){p.items.forEach(function(it,idx){items.push({part:p,partIdx:pidx,idx:idx,it:it});});});
@@ -587,20 +608,21 @@ function startMock(t,m){
  function partIntro(){
   stopTimer();
   var p=parts[pi];
-  ov.body.innerHTML='<div class="ex-partintro"><h3>'+E(p.name)+'</h3><p>'+E(p.instructions||'')+'</p><p><b>'+p.items.length+' أسئلة</b> · <b>'+fmt(perPartSec[pi])+'</b></p><p class="ex-prog">القسم '+(pi+1)+' من '+parts.length+'</p><button type="button" class="ex-btn wide" data-begin="1">ابدأ هذا القسم</button></div>';
+  var ins=String(p.instructions||'').replace(/\s*يمكنك عرض النص بعد المحاولة\.?/,' النص غير متاح أثناء المحاكاة.');
+  ov.body.innerHTML='<div class="ex-partintro"><span class="ex-mockflag">وضع المحاكاة</span><h3>'+E(p.name)+'</h3><p>'+E(ins)+'</p><p><b>'+p.items.length+' أسئلة</b> · <b>'+fmt(perPartSec[pi])+'</b></p><p class="ex-prog">القسم '+(pi+1)+' من '+parts.length+'</p><p class="ex-mocknote">لن يظهر التصحيح ولا الشرح ولا أي عدد صحيح أثناء المحاكاة؛ النتيجة تظهر بعد التسليم فقط.</p><button type="button" class="ex-btn wide" data-begin="1">ابدأ هذا القسم</button></div>';
   ov.body.querySelector('[data-begin]').onclick=function(){partLeft=perPartSec[pi];startTimer();renderQ();};
  }
  function renderQ(){
   var p=parts[pi];
   if(ii>=p.items.length){nextPart(false);return;}
   var item=p.items[ii];
-  ov.body.innerHTML='<div class="ex-mockhead"><span class="ex-clock">'+fmt(partLeft)+'</span><span class="ex-prog">'+E(p.name)+' · سؤال '+(ii+1)+' من '+p.items.length+'</span><button type="button" class="ex-btn ghost" style="margin-inline-start:auto;min-height:38px;padding:0 12px" data-skip="1">تخطي</button></div><div id="exQ"></div>';
+  ov.body.innerHTML='<div class="ex-mockhead"><span class="ex-clock">'+fmt(partLeft)+'</span><span class="ex-prog">'+E(p.name)+' · سؤال '+(ii+1)+' من '+p.items.length+'</span><span class="ex-mockflag" style="margin-inline-start:auto">وضع المحاكاة</span><button type="button" class="ex-btn ghost" style="min-height:38px;padding:0 12px" data-skip="1">تخطي</button></div><div id="exQ"></div>';
   head=ov.body.querySelector('.ex-mockhead');
   var host=ov.body.querySelector('#exQ');
   var it=Object.assign({},item,{skill:p.skill||p.name});
   var key=pi+':'+ii;
-  var w=renderItem(host,it,{onAnswer:function(itm,ok){
-   answers[key]={ok:ok,type:itm.type};
+  var w=renderItem(host,it,{mock:true,onAnswer:function(itm,ok){
+   answers[key]={ok:ok,type:itm.type,ungraded:(ok===null)};
    var nxt=document.createElement('button');nxt.type='button';nxt.className='ex-btn wide';nxt.textContent=(ii+1<p.items.length?'السؤال التالي':'القسم التالي');
    nxt.onclick=function(){ii++;renderQ();};
    host.appendChild(nxt);
@@ -618,7 +640,7 @@ function startMock(t,m){
   if(finished)return;finished=true;stopTimer();
   var res=grade(t,m,parts,items,answers);
   res.kind='mock';res.at=Date.now();res.timeUp=!!timeUp;res.mins=Math.max(1,Math.round((totalSec-left)/60));
-  var s=st();if(!s.attempts[t.id])s.attempts[t.id]=[];s.attempts[t.id].push(res);persist();
+  var s=st();if(!s.attempts[t.id])s.attempts[t.id]=[];s.attempts[t.id].push(res);persist(s);
   try{if(typeof window.__edRecordXp==='function')window.__edRecordXp(Math.round(20+res.pct/2),'exam-mock');}catch(e){}
   ov.close();showReport(t,res);
  }
@@ -633,21 +655,22 @@ function startMock(t,m){
 
 /* ---------- grading ---------- */
 function grade(t,m,parts,items,answers){
- var bySkill={},right=0,total=0;
+ var bySkill={},right=0,total=0,ungraded=0;
  items.forEach(function(x,i){
   var key=x.partIdx+':'+x.idx;
   var a=answers[key];
   var skill=x.part.skill||x.part.name;
   if(!bySkill[skill])bySkill[skill]={r:0,n:0};
+  if(a&&a.ungraded){ungraded++;return;}
   bySkill[skill].n++;total++;
   if(a&&a.ok){bySkill[skill].r++;right++;}
  });
  var pct=total?Math.round(100*right/total):0;
  var band=bandFor(t,pct);
  var cefr=cefrFor(pct);
- var skills=Object.keys(bySkill).map(function(k){return {name:k,pct:Math.round(100*bySkill[k].r/bySkill[k].n),r:bySkill[k].r,n:bySkill[k].n};});
+ var skills=Object.keys(bySkill).map(function(k){return {name:k,pct:bySkill[k].n?Math.round(100*bySkill[k].r/bySkill[k].n):0,r:bySkill[k].r,n:bySkill[k].n};}).filter(function(x){return x.n>0;});
  skills.sort(function(a,b){return b.pct-a.pct;});
- return {test:t.id,mock:m.id,mockName:m.name,pct:pct,right:right,total:total,band:band,cefr:cefr,skills:skills,at:Date.now()};
+ return {test:t.id,mock:m.id,mockName:mockTitle(m),pct:pct,right:right,total:total,ungraded:ungraded,band:band,cefr:cefr,skills:skills,at:Date.now()};
 }
 function bandFor(t,pct){
  var b=t.bands||[];var out=b.length?b[0][1]:String(pct)+'٪';
@@ -661,6 +684,7 @@ function cefrFor(pct){
 function renderReportHtml(t,r,full){
  var col=r.pct>=80?'#16a34a':r.pct>=60?'#0f766e':r.pct>=40?'#d97706':'#dc2626';
  var h='<div class="ex-card"><div class="ex-score"><div class="ex-ring" style="background:'+col+'"><b>'+E(r.band)+'</b><small>تقديري</small></div><div style="flex:1;min-width:160px"><h4 style="margin:0">'+E(t.ar)+' · '+E(r.mockName||'')+'</h4><p>'+r.right+' من '+r.total+' ('+r.pct+'٪) · المستوى التقديري وفق CEFR: <b>'+E(r.cefr)+'</b></p><p style="font-size:.8rem;opacity:.75">'+arDate(r.at)+'</p></div></div></div>';
+ if(r.ungraded)h+='<div class="ex-note">أسئلة الكتابة والتحدث ('+r.ungraded+') غير محتسبة في النسبة لأن تصحيحها آلي تقديري؛ تدرّب عليها في تبويب «تدرّب» لتحصل على ملاحظات فورية.</div>';
  h+='<div class="ex-card"><h4>أداؤك في كل مهارة</h4>';
  r.skills.forEach(function(s){
   h+='<div class="ex-skill"><div class="ex-sk-h"><span>'+E(s.name)+'</span><span>'+s.r+'/'+s.n+' · '+s.pct+'٪</span></div><div class="ex-bar"><i style="width:'+s.pct+'%;background:'+(s.pct>=70?'#16a34a':s.pct>=45?'#0f766e':'#dc2626')+'"></i></div></div>';
@@ -731,7 +755,7 @@ function showReport(t,r){
 }
 
 /* ---------- certificate ---------- */
-function certName(){var n=ls(LS);if(!n){try{n=(typeof S!=='undefined'&&S&&S.certName)||'';}catch(e){}}return (n||'').trim()||'طالب دبلوم إنجليزي';}
+function certName(){var n=ls(LS);if(!n){try{n=(typeof S!=='undefined'&&S&&S.certName)||'';}catch(e){}}return (n||'').trim()||'طالب في مدار';}
 function openCert(t){
  var s=st();var hist=(s.attempts[t.id]||[]).filter(function(a){return a.kind==='mock';});
  if(!hist.length){toast('أكمل اختباراً تجريبياً أولاً');return;}
@@ -739,7 +763,7 @@ function openCert(t){
  var ov=openOv('شهادة إتمام تعليمية');
  function paintCert(){
  var name=certName();
- var h='<div class="ex-cert"><div class="ex-seal">🎓</div><small>منصة ديبلوما لتعليم الإنجليزية</small><h3>شهادة إتمام تعليمية</h3><p style="line-height:1.9">تشهد هذه الوثيقة أن<br><b style="font-size:1.15rem">'+E(name)+'</b><br>أكمل اختباراً تجريبياً في قسم الاختبارات العالمية</p>'+
+ var h='<div class="ex-cert"><div class="ex-seal">🎓</div><small>منصة مدار لتعليم الإنجليزية</small><h3>شهادة إتمام تعليمية</h3><p style="line-height:1.9">تشهد هذه الوثيقة أن<br><b style="font-size:1.15rem">'+E(name)+'</b><br>أكمل اختباراً تجريبياً في قسم الاختبارات العالمية</p>'+
   '<p><b>'+E(t.ar)+' — '+E(t.en)+'</b><br>'+E(last.mockName||'')+'<br>النتيجة التقديرية: <b>'+E(last.band)+'</b> · المستوى وفق CEFR: <b>'+E(last.cefr)+'</b></p>'+
   '<p style="font-size:.82rem;opacity:.8">'+arDate(last.at)+'</p>'+
   '<small>هذه شهادة إتمام تعليمية داخل التطبيق فقط، وليست شهادة معتمدة دولياً ولا نتيجة رسمية لأي اختبار. النتائج تقديرية للتدريب.</small></div>';
