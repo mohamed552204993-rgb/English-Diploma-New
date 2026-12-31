@@ -35518,4 +35518,367 @@ window.__edLessonHead={wrap:wrap,mapHead:mapHead};
 })();
 </script>
 
+<style id="english-diploma-why-wrong-css">
+.edww-row{display:flex;gap:8px;align-items:stretch;width:100%;margin:14px 0 6px;box-sizing:border-box}
+.edww-row>button{margin:0!important;min-height:52px!important;box-sizing:border-box}
+.edww-row>.edww-cont{flex:1 1 auto;width:auto!important;min-width:0}
+.edww-btn{flex:0 0 38%;max-width:190px;border:2px solid #b45309;background:#fffbeb;color:#92400e;
+  border-radius:16px;padding:12px 8px;font:800 1rem inherit;cursor:pointer}
+.edww-btn:disabled{opacity:.65;cursor:wait}
+.edww-panel{margin:10px 0 6px;padding:13px 14px;border:1.5px solid #fcd34d;border-radius:16px;
+  background:#fffbeb;color:#451a03;line-height:1.9;white-space:pre-wrap;overflow-wrap:break-word}
+.edww-panel .edww-tag{display:block;font-size:.82rem;font-weight:800;color:#b45309;margin-bottom:4px}
+.edww-panel button{margin-top:10px;padding:10px 16px;border-radius:12px;border:0;background:#b45309;
+  color:#fff;font:800 .95rem inherit;cursor:pointer}
+.edww-standalone{display:block;width:100%;max-width:none;margin:12px 0 6px;min-height:52px}
+.edxf-screen .edww-row{position:fixed;bottom:calc(74px + env(safe-area-inset-bottom));
+  inset-inline:14px;max-width:612px;margin-inline:auto;z-index:61}
+.edxf-screen .edww-row>.edp-cont,.edxf-screen .edww-row>[data-ed-continue]{
+  position:static!important;inset:auto!important;max-width:none!important}
+.edxf-screen.edww-has{padding-bottom:154px}
+html[data-theme="dark"] .edww-btn,body.dark .edww-btn{background:#2a1e05;color:#fcd34d;border-color:#b45309}
+html[data-theme="dark"] .edww-panel,body.dark .edww-panel{background:#241a04;color:#fde68a;border-color:#92400e}
+@media(max-width:380px){.edww-btn{flex-basis:40%;font-size:.94rem;padding-inline:5px}}
+</style>
+<script id="english-diploma-why-wrong">
+(function(){
+'use strict';
+if(window.__edWhyWrong)return;
+
+/* «ليش غلط؟» (Mohammed 2026-12-31): after a wrong answer is revealed,
+   a button beside «متابعة» explains why THIS student's chosen answer
+   is wrong, in simple Arabic with one tiny example. Pro only (server
+   enforces it; no generation for free/guest), cached server-side per
+   question+chosen answer, no energy deduction, «متابعة» untouched.
+   Deliberately excluded: timed/no-help answering (mock, CEFR,
+   placement, skip/level exams, global-exam section while its free
+   tutor decision is pending), speaking/writing correction screens,
+   matching games and skipped/unanswered questions. Post-exam error
+   review (correctness already shown) is included. */
+
+var CONT_SEL='[data-ed-continue],[data-ed-continue-all],[data-ed-continue-resume-skip],'+
+  '[data-ed-ext-continue],.edp-cont,#edEbNext,[data-srs-btn]';
+var WRONG_SEL='.opt.wrong,.opt.no,label.ed-q-wrong,.dc-option.ed-q-wrong,'+
+  'button[data-opt].ed-q-wrong,.edp-mbtn.bad,.ex-opt.bad';
+var RIGHT_SEL='.opt.right,.opt.ok,label.ed-q-right,.dc-option.ed-q-right,'+
+  'button[data-opt].ed-q-right,.edp-mbtn.ok,.ex-opt.ok';
+var OPT_SEL='.opt,.dc-option,.edp-mbtn,button[data-opt],button[data-eb-opt],'+
+  'label.ed-q-right,label.ed-q-wrong';
+var FB_SEL='.fb,.qr,.dc-feedback,.grx-feedback,.ex-fb,#edSrsFb,#edEbFb,#edpFb,.edCurrWhy';
+
+function clean(s,max){
+  s=String(s==null?'':s).replace(/\s+/g,' ').trim();
+  return max&&s.length>max?s.slice(0,max).trim():s;
+}
+function textOf(el){
+  if(!el)return '';
+  var c=el.cloneNode(true);
+  c.querySelectorAll('script,style,button,input,textarea,select,.ed-tr-wrap,.edww-row,.edww-panel')
+    .forEach(function(x){x.remove();});
+  return clean(c.textContent);
+}
+function optText(el){
+  if(!el)return '';
+  var c=el.cloneNode(true);
+  c.querySelectorAll('input,script,style,.ed-tr-wrap').forEach(function(x){x.remove();});
+  return clean(c.textContent,300);
+}
+function sess(){
+  try{var j=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');
+    return j&&j.access_token?j:null;}catch(e){return null;}
+}
+function cfg(){return window.SUPABASE_CONFIG||{};}
+function uiLang(){
+  try{
+    if(document.documentElement.lang==='en')return 'en';
+    if(localStorage.getItem('dipl-en-lang')==='en')return 'en';
+  }catch(e){}
+  return 'ar';
+}
+function levelOf(scope){
+  var t='';
+  try{
+    var head=document.querySelector('.edp-head,.edxf-meta,#page h1,#page h2');
+    t=(scope?scope.textContent:'')+' '+(head?head.textContent:'');
+  }catch(e){}
+  var m=t.match(/\b(A1|A2|B1|B2|C1|C2)\b/);
+  return m?m[1]:'A2';
+}
+function feedbackText(scope){
+  var parts=[];
+  scope.querySelectorAll(FB_SEL).forEach(function(el){
+    if(el.closest('.edww-panel'))return;
+    var t=clean(el.textContent,900);
+    if(t&&parts.indexOf(t)<0)parts.push(t);
+  });
+  return clean(parts.join(' '),900);
+}
+function fromFeedback(fb,label){
+  if(!fb)return '';
+  var re=new RegExp(label+'\\s*[:：]\\s*([^✓✗❌✅]+?)(?=(?:✓|✗|❌|✅|الصحيحة\\s*[:：]|إجابتك\\s*[:：]|$))');
+  var m=fb.match(re);
+  return m?clean(m[1].replace(/[·|]+$/,''),300):'';
+}
+function questionOf(scope,options,chosen,correct,fb){
+  var sels=['[data-q-text]','.q','.question','.ex-qt','.edp-card h3','h3','h2',
+    '.card > b','b[dir="auto"]','p[style*="font-weight:700"]','p'];
+  for(var i=0;i<sels.length;i++){
+    var els=scope.querySelectorAll(sels[i]);
+    for(var j=0;j<els.length;j++){
+      var t=textOf(els[j]);
+      if(t.length>=4&&t.length<=600&&options.indexOf(t)<0&&t!==chosen&&t!==correct&&
+         !/^(متابعة|ليش غلط|إجابة|الصحيحة|أحسنت|اختبار قصير|شرح أخطائك)/.test(t)&&
+         fb.indexOf(t)<0)return t;
+    }
+  }
+  var clone=scope.cloneNode(true);
+  clone.querySelectorAll(OPT_SEL+','+FB_SEL+',button,input,textarea,select,script,style,.ed-tr-wrap,.edww-row,.edww-panel')
+    .forEach(function(x){x.remove();});
+  var lines=clean(clone.textContent,1200).split(/(?<=[؟?。.!])\s+/).filter(function(x){
+    return x.length>=4&&options.indexOf(x)<0;
+  });
+  return clean(lines[0]||'',600);
+}
+function contextOf(scope){
+  var sels=['.rd-text','.edp-rd','.ctx,.context,.passage,.ex-ctx','[data-context]'];
+  for(var i=0;i<sels.length;i++){
+    var el=scope.querySelector(sels[i]);
+    if(el){var t=textOf(el);if(t.length>=10)return clean(t,1400);}
+  }
+  var head=document.querySelector('.edp-head small,.edp-head h1,#page h1');
+  return head?clean(head.textContent,300):'';
+}
+function extract(scope){
+  if(!scope||!scope.querySelector)return null;
+  var wrongEls=Array.prototype.slice.call(scope.querySelectorAll(WRONG_SEL));
+  var rightEls=Array.prototype.slice.call(scope.querySelectorAll(RIGHT_SEL));
+  /* error-notebook drill marks with outlines instead of classes */
+  scope.querySelectorAll('[data-eb-opt]').forEach(function(b){
+    var o=(b.style&&b.style.outline)||'';
+    if(/220,\s*38,\s*38|#dc2626/i.test(o))wrongEls.push(b);
+    if(/5,\s*150,\s*105|#059669/i.test(o))rightEls.push(b);
+  });
+  /* SRS marks with inline border colours */
+  scope.querySelectorAll('#edSrsCard [data-opt]').forEach(function(b){
+    var bc=(b.style&&b.style.borderColor)||'';
+    if(/221,\s*51,\s*51|#d33|220,\s*60,\s*60/i.test(bc))wrongEls.push(b);
+    if(/10,\s*125,\s*92|#0a7d5c/i.test(bc))rightEls.push(b);
+  });
+  var fb=feedbackText(scope);
+  if(!fb&&/إجابتك\s*[:：]/.test(scope.textContent)&&/الصحيحة\s*[:：]/.test(scope.textContent)){
+    /* post-exam review card: chosen/correct live in plain paragraphs */
+    fb=clean(scope.textContent,900);
+  }
+  var wrongText=/إجابة غير صحيحة|الإجابة الصحيحة|❌|✗/.test(fb);
+  if(!wrongEls.length&&!wrongText)return null;
+  if(wrongEls.length>1){
+    var uniq={};wrongEls.forEach(function(e){uniq[optText(e)]=1;});
+    if(Object.keys(uniq).length>1)return null; /* several questions / matching */
+  }
+  var options=[];
+  scope.querySelectorAll(OPT_SEL).forEach(function(el){
+    var t=optText(el);
+    if(t&&options.indexOf(t)<0&&options.length<8)options.push(t);
+  });
+  var chosen=wrongEls.length?optText(wrongEls[0]):'';
+  var correct=rightEls.length?optText(rightEls[0]):'';
+  if(!chosen)chosen=fromFeedback(fb,'إجابتك');
+  if(!correct)correct=fromFeedback(fb,'الصحيحة')||fromFeedback(fb,'الإجابة الصحيحة');
+  if(!chosen){
+    var inp=scope.querySelector('input[type="text"]:not([type="radio"]),textarea');
+    if(inp&&inp.value)chosen=clean(inp.value,300);
+  }
+  if(!chosen){
+    var slots=scope.querySelector('#edEbSlots,#edSrsSlots,[data-ans]');
+    if(slots)chosen=clean(slots.textContent,300);
+  }
+  if(!chosen||!correct||chosen===correct)return null;
+  if(/^(لم تجب|تم التخطي|skipped)$/i.test(chosen))return null;
+  var question=questionOf(scope,options,chosen,correct,fb);
+  if(!question)question='اختر الإجابة الصحيحة';
+  var explanation=fb
+    .replace(/❌|✅|✗|✓/g,' ')
+    .replace(/إجابة غير صحيحة|إجابة صحيحة/g,' ')
+    .replace(new RegExp('إجابتك\\s*[:：]\\s*'+chosen.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')),' ')
+    .replace(new RegExp('(?:الإجابة )?الصحيحة\\s*[:：]\\s*'+correct.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')),' ');
+  explanation=clean(explanation.replace(/متابعة/g,' '),700);
+  return {
+    question:question,context:contextOf(scope),options:options,
+    chosen:chosen,correct:correct,explanation:explanation,
+    level:levelOf(scope),ui_lang:uiLang()
+  };
+}
+function excluded(scope,btn){
+  if(!scope)return true;
+  if(scope.closest('#edExamOv,.ex-q,.ex-fb,[data-exam-prep]'))return true;
+  if(document.querySelector('#edMockClock,#edMockSubmit,#cefrSubmit,#edCefrOv'))return true;
+  var title='';
+  try{
+    var ov=scope.closest('[id$="Ov"],.overlay,#page');
+    var h=ov?ov.querySelector('h1,h2'):null;
+    title=(h?h.textContent:'')+' '+(document.title||'');
+  }catch(e){}
+  if(/تحديد المستوى|القفز إلى هنا|اختبار المستوى|اختبار نهاية المستوى|محاكاة موقوتة|الاختبارات العالمية|CEFR|شهادة المستوى/i.test(title))return true;
+  /* speaking/writing correction: no discrete option/input choice */
+  var hasDiscrete=scope.querySelector(OPT_SEL+',input[type="text"],#edEbSlots,#edSrsSlots');
+  if(!hasDiscrete&&(scope.querySelector('textarea,audio,[data-sp]')||
+      /تحدّث بصوتك|اكتب بنفسك|تصحيح كتابتك|نطقك/.test(scope.textContent)))return true;
+  if(scope.querySelector('.edp-match,.ex-match'))return true;
+  return false;
+}
+function scopeFor(btn){
+  var el=btn.parentElement,depth=0;
+  while(el&&el!==document.body&&depth<9){
+    var data=extract(el);
+    if(data)return {scope:el,data:data};
+    if(el.id==='page'||el.id==='edSrsCard')break;
+    el=el.parentElement;depth++;
+  }
+  return null;
+}
+function panelAfter(row){
+  var p=row.nextElementSibling;
+  if(p&&p.classList.contains('edww-panel'))return p;
+  p=document.createElement('div');
+  p.className='edww-panel';p.hidden=true;p.setAttribute('dir','rtl');
+  row.parentNode.insertBefore(p,row.nextSibling);
+  return p;
+}
+function showPanel(panel,tag,text,upgrade){
+  panel.hidden=false;
+  panel.innerHTML='';
+  var t=document.createElement('span');t.className='edww-tag';t.textContent=tag;
+  panel.appendChild(t);
+  panel.appendChild(document.createTextNode(text));
+  if(upgrade){
+    var b=document.createElement('button');b.type='button';
+    b.textContent='شوف الاحترافي';
+    b.onclick=function(){try{if(window.__edProGate)window.__edProGate.upgrade();}catch(e){}};
+    panel.appendChild(document.createElement('br'));panel.appendChild(b);
+  }
+  try{panel.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(e){}
+}
+async function callTutor(payload,retried){
+  var c=cfg(),s=sess();
+  var r=await fetch(String(c.url||'').replace(/\/$/,'')+'/functions/v1/ai-tutor',{
+    method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.access_token,'apikey':c.key},
+    body:JSON.stringify(payload)
+  });
+  if(r.status===401&&!retried&&s.refresh_token){
+    var rr=await fetch(String(c.url||'').replace(/\/$/,'')+'/auth/v1/token?grant_type=refresh_token',{
+      method:'POST',headers:{'Content-Type':'application/json','apikey':c.key},
+      body:JSON.stringify({refresh_token:s.refresh_token})});
+    if(rr.ok){
+      var jj=await rr.json().catch(function(){return {};});
+      if(jj.access_token){
+        try{localStorage.setItem('dipl-en-sess',JSON.stringify({
+          access_token:jj.access_token,refresh_token:jj.refresh_token||s.refresh_token}));}catch(e){}
+        return callTutor(payload,true);
+      }
+    }
+  }
+  var j=await r.json().catch(function(){return {};});
+  return {status:r.status,ok:r.ok,j:j};
+}
+function wire(btn,row,data,surface){
+  btn.onclick=async function(){
+    if(btn.disabled)return;
+    var panel=panelAfter(row);
+    if(!sess()){
+      showPanel(panel,'ليش غلط؟ · احترافي',
+        'هذا الشرح للمشتركين الاحترافي. الشرح الموجود فوق يبقى متاحاً لك، وسجّل دخولك واشترك عشان تعرف ليش اختيارك أنت غلط بالضبط.',true);
+      return;
+    }
+    btn.disabled=true;
+    var old=btn.textContent;btn.textContent='يفكّر…';
+    showPanel(panel,'ليش غلط؟','لحظة، نجهّز شرحاً لاختيارك…');
+    try{
+      var res=await callTutor({
+        mode:'why_wrong',scenario:'why_wrong',level:data.level,ui_lang:data.ui_lang,
+        why_wrong:Object.assign({},data,{surface:surface||'lesson'})
+      });
+      var j=res.j||{};
+      if(res.status===403&&j.error==='pro_required'){
+        showPanel(panel,'ليش غلط؟ · احترافي',
+          'هذا الشرح للمشتركين الاحترافي (20 ريالاً بالشهر). الشرح الموجود فوق يبقى متاحاً لك كما هو.',true);
+      }else if(res.ok&&(j.explanation||j.reply)){
+        showPanel(panel,j.cached?'ليش غلط؟ · شرح محفوظ':'ليش غلط؟',
+          String(j.explanation||j.reply));
+      }else{
+        showPanel(panel,'ليش غلط؟',
+          'تعذّر تجهيز شرح خاص باختيارك الآن'+
+          (res.status===429?' لأن حد اليوم خلص':'')+
+          '. الشرح الموجود: '+(data.explanation||('الإجابة الصحيحة هي «'+data.correct+'».'))+
+          ' تقدر تضغط «متابعة» وتكمل عادي.');
+      }
+    }catch(e){
+      showPanel(panel,'ليش غلط؟',
+        'تعذّر الاتصال الآن. الشرح الموجود: '+
+        (data.explanation||('الإجابة الصحيحة هي «'+data.correct+'».'))+
+        ' تقدر تضغط «متابعة» وتكمل عادي.');
+    }finally{
+      btn.disabled=false;btn.textContent=old;
+    }
+  };
+}
+function installBeside(cont){
+  if(!cont||cont.closest('.edww-row'))return;
+  if(!/متابعة/.test(cont.textContent||''))return;
+  if(cont.disabled&&cont.closest('.edxf-screen')&&
+     !cont.closest('[data-edxf-type="exercise"]'))return;
+  var found=scopeFor(cont);
+  if(!found||excluded(found.scope,cont))return;
+  var row=document.createElement('div');row.className='edww-row';
+  cont.parentNode.insertBefore(row,cont);
+  cont.classList.add('edww-cont');
+  var btn=document.createElement('button');
+  btn.type='button';btn.className='edww-btn';btn.textContent='ليش غلط؟';
+  btn.setAttribute('aria-label','ليش إجابتي غلط؟');
+  row.appendChild(cont);row.appendChild(btn);
+  var screen=cont.closest('.edxf-screen');
+  if(screen)screen.classList.add('edww-has');
+  wire(btn,row,found.data,'lesson');
+}
+function installStandalone(scope,data,surface){
+  if(!scope||scope.querySelector(':scope > .edww-standalone'))return;
+  var btn=document.createElement('button');
+  btn.type='button';btn.className='edww-btn edww-standalone';btn.textContent='ليش غلط؟';
+  btn.setAttribute('aria-label','ليش إجابتي غلط؟');
+  scope.appendChild(btn);
+  wire(btn,btn,data,surface);
+}
+function scan(){
+  document.querySelectorAll(CONT_SEL).forEach(function(b){
+    try{installBeside(b);}catch(e){}
+  });
+  /* post-mock review: correctness already revealed, no continue there */
+  if(/شرح أخطائك/.test(document.body.textContent||'')){
+    document.querySelectorAll('.card').forEach(function(card){
+      if(!/✗\s*إجابتك/.test(card.textContent)||!/✓\s*الصحيحة/.test(card.textContent))return;
+      var data=extract(card);
+      if(data)installStandalone(card,data,'mock_review');
+    });
+  }
+  /* favourites quiz: marked wrong + correct shown, no continue button */
+  var fav=document.getElementById('edCurrFavRes');
+  if(fav&&/الصحيح/.test(fav.textContent)){
+    var scope=fav.closest('.card')||fav.parentElement;
+    var data=scope?extract(scope):null;
+    if(data)installStandalone(scope,data,'favourites');
+  }
+}
+var scheduled=false;
+function schedule(){
+  if(scheduled)return;scheduled=true;
+  requestAnimationFrame(function(){scheduled=false;try{scan();}catch(e){}});
+}
+try{new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true});}catch(e){}
+document.addEventListener('click',function(){setTimeout(schedule,80);},true);
+setInterval(schedule,1200);
+schedule();
+window.__edWhyWrong={scan:scan,extract:extract,excluded:excluded,version:1};
+})();
+</script>
+
 </body></html>
