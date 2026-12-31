@@ -16005,7 +16005,9 @@ function hookRewards(){
  if(typeof addXP!=='function'||addXP.__edEnergy)return;
  var orig=addXP;
  var wrapped=function(n){
-  var r=orig(n);
+  /* forward every argument: kind/ref carry the server-verified XP meta
+     (lesson_pass / exam_pass). Dropping them turned lesson XP into "practice". */
+  var r=orig.apply(this,arguments);
   try{if(n===20)grantChest('daily:'+new Date().toISOString().slice(0,10),'normal');}catch(e){}
   setTimeout(checkCompletions,300);
   return r;
@@ -18455,7 +18457,7 @@ async function rpcFlex(fn,bodies){
   return last||{ok:false,status:0,j:null};
 }
 /* ---------- XP recording: idempotent queue over ed_record_xp ---------- */
-var XPQ='dipl-en-xp-queue-v1',XPDONE='dipl-en-xp-done-v1',flushing=false;
+var XPQ='dipl-en-xp-queue-v1',XPDONE='dipl-en-xp-done-v1',flushing=false,flushAgain=false;
 function qGet(){try{return JSON.parse(localStorage.getItem(XPQ)||'[]');}catch(e){return[];}}
 function qSet(q){try{localStorage.setItem(XPQ,JSON.stringify(q.slice(-300)));}catch(e){}}
 function recordXp(amount,source,ref,meta){
@@ -18470,18 +18472,26 @@ function recordXp(amount,source,ref,meta){
   qSet(q);flushXp();
 }
 async function flushXp(){
-  if(flushing||!sess())return;flushing=true;
+  if(!sess())return;
+  if(flushing){flushAgain=true;return;}
+  flushing=true;
   try{
-    var q=qGet();
-    while(q.length){
-      var it=q[0];
-      var r=await rpcFlex('ed_record_xp',[
-        {p_amount:it.amount,p_event_id:it.id,p_source:it.source,p_meta:it.meta||{}},
-        {amount:it.amount,event_id:it.id,source:it.source},
-        {p_amount:it.amount,p_event_id:it.id}]);
-      if(!r.ok)break; /* keep the same event id for the next retry: idempotent */
-      q.shift();qSet(q);
-    }
+    var failed=false;
+    do{
+      flushAgain=false;
+      while(true){
+        /* always work from the *current* queue: events pushed while a request is
+           in flight (e.g. lesson_pass right after a node's XP) must not be lost. */
+        var q=qGet();if(!q.length)break;
+        var it=q[0];
+        var r=await rpcFlex('ed_record_xp',[
+          {p_amount:it.amount,p_event_id:it.id,p_source:it.source,p_meta:it.meta||{}},
+          {amount:it.amount,event_id:it.id,source:it.source},
+          {p_amount:it.amount,p_event_id:it.id}]);
+        if(!r.ok){failed=true;break;} /* keep the same event id for the next retry: idempotent */
+        qSet(qGet().filter(function(x){return x.id!==it.id;}));
+      }
+    }while(flushAgain&&!failed);
   }finally{flushing=false;}
 }
 window.__edRecordXp=recordXp;
