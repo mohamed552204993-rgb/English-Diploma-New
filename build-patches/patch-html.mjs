@@ -21381,4 +21381,34 @@ var SECS={`,
   } catch (e) { console.log('LESSON-HEAD: sw bump skipped: ' + e.message); }
 }
 
+/* ===== WHY-WRONG «ليش غلط؟» (Mohammed 2026-12-31) =====
+   After a wrong answer is revealed, a «ليش غلط؟» button beside
+   «متابعة» explains why THIS student's chosen answer is wrong, in
+   simple Arabic with one tiny example. Pro only (server-enforced in
+   ai-tutor mode why_wrong; free/guest see an honest Pro gate and no
+   AI generation happens), cached server-side per question+chosen
+   answer, no energy deduction, «متابعة» behaviour untouched. Timed /
+   no-help answering (mock, CEFR, placement, skip/level exams, global
+   exam section) is excluded; post-exam error review is included. */
+{
+  if (!html.includes('english-diploma-why-wrong')) {
+    const raw = bpText('why-wrong.layer.html');
+    if (!raw) throw new Error('WHY-WRONG: why-wrong.layer.html not found next to patch-html.mjs');
+    if (raw.includes('</' + 'script>') && raw.split('</' + 'script>').length > 2) {
+      throw new Error('WHY-WRONG: layer contains an unexpected script terminator');
+    }
+    const at = html.lastIndexOf('</body>');
+    if (at < 0) throw new Error('WHY-WRONG: </body> not found');
+    html = html.slice(0, at) + raw + '\n' + html.slice(at);
+    console.log('WHY-WRONG: layer injected (' + raw.length + ' chars)');
+  }
+  try {
+    const swP = 'www/sw.js';
+    const swA = fs.readFileSync(swP, 'utf8');
+    fs.writeFileSync(swP, swA.replace(/english-diploma-shell-v[0-9]+/, 'english-diploma-shell-v71'), 'utf8');
+    console.log('WHY-WRONG: service worker cache bumped to v71.');
+  } catch (e) { console.log('WHY-WRONG: sw bump skipped: ' + e.message); }
+}
+
+
 fs.writeFileSync(file, html, 'utf8');
