@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="ar" dir="rtl"><head>
+<meta name="referrer" content="no-referrer">
 <script id="english-diploma-lazy">
 (function(){
  if(window.__edLazyArray)return;
@@ -6832,7 +6833,7 @@ function profilePanel(){const cur=localStorage.getItem(AK);modal('الملف ا�
   modal('الملف: '+a,(b,close)=>{const pn=h('input',{class:'tin',type:'password',inputmode:'numeric',placeholder:'PIN',dir:'ltr'});
     b.append(pn,grid(h('button',{class:'pri',id:'unlock',onclick:async()=>{if(await hashPin(pn.value,p.salt)!==p.hash){toast('رمز PIN غير صحيح');return;}close();switchTo(a);}},'دخول'),h('button',{onclick:()=>{close();switchTo(null);}},'متابعة كزائر')));},false);})();
 /* Supabase (REST, no SDK, public anon key only) */
-const sbCfg=()=>{const c=window.SUPABASE_CONFIG;if(c&&c.url&&c.key){try{localStorage.setItem('dipl-en-sbc',JSON.stringify({url:c.url,key:c.key}));}catch(e){}return c;}try{const x=JSON.parse(localStorage.getItem('dipl-en-sb'))||JSON.parse(localStorage.getItem('dipl-en-sbc'));return x&&x.url&&x.key?x:null;}catch(e){return null;}};
+const sbCfg=()=>{/* P1-8: the Supabase URL/key come ONLY from the bundled window.SUPABASE_CONFIG; a localStorage copy could be planted to redirect sign-in tokens to another host. */const c=window.SUPABASE_CONFIG;if(c&&c.url&&c.key)return c;try{localStorage.removeItem('dipl-en-sb');localStorage.removeItem('dipl-en-sbc');}catch(e){}return null;};
 const sess=()=>{try{return JSON.parse(localStorage.getItem('dipl-en-sess'));}catch(e){return null;}};
 const jwt=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));}catch(e){return{};}};
 async function sbReq(path,opt={},retry=true){const c=sbCfg(),se=sess();if(!c)throw new Error('لم تُضبط إعدادات Supabase');
@@ -22925,14 +22926,37 @@ try{
  if(window.caches&&window.fetch&&!window.__edTtsCacheWrapped){
   window.__edTtsCacheWrapped=true;
   var origFetch=window.fetch.bind(window);
+  /* P0-5: new (not yet stored) audio needs a short-lived server ticket.
+     ed_tts_ticket() (authenticated, confirmed accounts only) returns
+     {ticket:'v1....', exp}. Cached audio is served without any ticket. */
+  var edTtsTk={t:'',exp:0};
+  function edTtsTicket(){
+    try{
+      var c=window.SUPABASE_CONFIG||{};if(!c.url||!c.key)return Promise.resolve('');
+      var s=null;try{s=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');}catch(e){}
+      if(!s||!s.access_token)return Promise.resolve('');
+      var now=Math.floor(Date.now()/1000);
+      if(edTtsTk.t&&edTtsTk.exp>now+120)return Promise.resolve(edTtsTk.t);
+      return origFetch(c.url.replace(/\/$/,'')+'/rest/v1/rpc/ed_tts_ticket',{method:'POST',headers:{'apikey':c.key,'Authorization':'Bearer '+s.access_token,'Content-Type':'application/json'},body:'{}',cache:'no-store'}).then(function(r){return r&&r.ok?r.json():null;}).then(function(j){
+        if(j&&j.ticket){edTtsTk.t=j.ticket;edTtsTk.exp=j.exp||0;return j.ticket;}
+        return '';
+      }).catch(function(){return '';});
+    }catch(e){return Promise.resolve('');}
+  }
   window.fetch=function(input,init){
    var url=typeof input==='string'?input:(input&&input.url)||'';
    if(url.indexOf('/functions/v1/tts')<0)return origFetch(input,init);
-   var key=url.replace(/([?&])rate=[^&]*&/,'$1').replace(/[?&]rate=[^&]*$/,'');
+   /* cache key: no rate, no ticket */
+   var key=url.replace(/([?&])(rate|tk)=[^&]*&/g,'$1').replace(/[?&](rate|tk)=[^&]*$/g,'');
    return caches.open('english-diploma-audio-v1').then(function(c){
     return c.match(key).then(function(hit){
      if(hit){window.__edAudioLru&&window.__edAudioLru.touch(key);return hit;}
-     return origFetch(input,init).then(function(res){
+     var send=function(tk){
+       if(!tk||typeof input!=='string')return origFetch(input,init);
+       var u=url+(url.indexOf('?')>=0?'&':'?')+'tk='+encodeURIComponent(tk);
+       return origFetch(u,init);
+     };
+     return edTtsTicket().then(send).then(function(res){
       if(res&&res.ok&&window.__edAudioLru)window.__edAudioLru.put(c,key,res.clone());
       return res;
      });

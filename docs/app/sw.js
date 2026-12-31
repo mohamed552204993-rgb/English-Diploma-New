@@ -3,7 +3,7 @@
    50MB. The cache key drops the rate parameter, matching the page
    fetch wrapper, so page + service worker never keep two copies of
    the same clip and slow/normal playback share one entry. */
-const CACHE_NAME='english-diploma-shell-v71';
+const CACHE_NAME='english-diploma-shell-v72';
 const AUDIO_CACHE='english-diploma-audio-v1';
 const AUDIO_META='english-diploma-audio-meta-v1';
 const AUDIO_CAP=50*1024*1024;
@@ -15,6 +15,9 @@ const APP_SHELL=['./','./index.html','./manifest.webmanifest','./icon-192.png','
 function audioKey(url){
   const u=new URL(url);
   u.searchParams.delete('rate');
+  // P0-5: the short-lived TTS ticket (?tk=) is never part of the cache key,
+  // so one stored clip keeps a single entry and tickets never pile up.
+  u.searchParams.delete('tk');
   return u.toString();
 }
 async function loadIndex(){
