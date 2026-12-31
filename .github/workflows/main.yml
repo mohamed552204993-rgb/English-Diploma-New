@@ -63,9 +63,24 @@ jobs:
           mkdir -p "$PROJECT_DIR/assets"
           cp "$PROJECT_DIR/resources/icon.png" "$PROJECT_DIR/assets/icon.png"
           cd "$PROJECT_DIR"
-          node "$GITHUB_WORKSPACE/build-patches/patch-html.mjs"
+          # Single source of truth for the web app bundled in the APK: docs/app in
+          # this repository (the exact files served live). The old
+          # `node patch-html.mjs` step was last in sync at sw v71 and produced an
+          # APK without the MADAR identity, the client security/perf fixes and the
+          # ui3b/ui4 layers, so it is no longer run here.
+          WEB_SRC="$GITHUB_WORKSPACE/docs/app"
+          for f in index.html sw.js manifest.webmanifest icon-192.png icon-512.png; do
+            test -s "$WEB_SRC/$f"
+            cp "$WEB_SRC/$f" "www/$f"
+          done
+          cmp -s "$WEB_SRC/index.html" www/index.html
+          grep -q 'id="ed-ui4-js"' www/index.html
+          grep -q 'id="madar-brand-js"' www/index.html
+          grep -q 'id="ed-hidden-timer-guard"' www/index.html
           node -e "const fs=require('fs');const p='www/manifest.webmanifest';const m=JSON.parse(fs.readFileSync(p,'utf8'));m.icons=m.icons.map(i=>({...i,purpose:'any maskable'}));fs.writeFileSync(p,JSON.stringify(m,null,2)+'\n')"
-          if [ -f www/sw.js ]; then sed -i 's/english-diploma-shell-v[0-9]*/english-diploma-shell-v12/' www/sw.js; fi
+          # Cache name unique per build so an app update never reuses an old shell cache.
+          sed -i "s/english-diploma-shell-v[0-9]*/english-diploma-shell-apk${GITHUB_RUN_NUMBER}/" www/sw.js
+          grep -q "english-diploma-shell-apk${GITHUB_RUN_NUMBER}" www/sw.js
           echo "PROJECT_DIR=$PWD" >> "$GITHUB_ENV"
       - name: Install and prepare Android
         run: |
