@@ -10692,7 +10692,7 @@ function failMsg(r){
 sbPush=async function(quiet){
   if(quiet===true){
     var wait=30000-(now()-lastAt);                       /* لا نرفع أكثر من مرة كل 30 ثانية بسبب الحفظ المتكرر */
-    if(wait>0){clearTimeout(thT);thT=setTimeout(function(){syncNow()},wait);return false}
+    if(wait>0){clearTimeout(thT);if(!document.hidden)thT=setTimeout(function(){syncNow()},wait);return false} /* Phase 2: no deferred push while hidden; visibility handler syncs when shown */
   }
   var r=await syncNow();
   if(quiet!==true)toastS(r.ok?'تمت المزامنة ✅':failMsg(r));
