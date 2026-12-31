@@ -585,6 +585,8 @@ function openDrill(t,sec){
 function mockTitle(m){return String((m&&m.name)||'').replace(/^الاختبار التجريبي/,'محاكاة');}
 function startMock(t,m){
  var ov=openOv(mockTitle(m));
+ /* timed mock = lesson-like mode: the shell hides the bottom nav while it runs */
+ try{document.body.classList.add('ed-mock-live');ov.onClose=function(){document.body.classList.remove('ed-mock-live');};}catch(e){}
  var parts=m.parts,pi=0,ii=0;
  var answers={},items=[],order=[];
  parts.forEach(function(p,pidx){p.items.forEach(function(it,idx){items.push({part:p,partIdx:pidx,idx:idx,it:it});});});
@@ -648,7 +650,7 @@ function startMock(t,m){
   if(finished){ov.close();return;}
   if(confirm('إذا خرجت الآن لن تُحفظ المحاولة. تريد الخروج؟')){stopTimer();finished=true;ov.close();}
  }
- ov.onClose=function(){if(timer){clearInterval(timer);timer=null;}};
+ var _prevClose=ov.onClose;ov.onClose=function(){if(timer){clearInterval(timer);timer=null;}if(typeof _prevClose==='function'){try{_prevClose();}catch(e){}}};
  var oldBack=ov.el.querySelector('[data-ex=back]');oldBack.onclick=confirmClose;
  partIntro();
 }

@@ -1,0 +1,63 @@
+<style id="ed-ui4-css">
+/* Phase 3 part 3 (item 3): the bottom navigation is hidden while a lesson,
+   a study overlay or a timed mock is open; it returns the moment the student
+   leaves. Only lesson/mock screens are affected - every other screen keeps
+   the current nav exactly as it is. */
+body.ed-nonav #dsNav{display:none!important}
+body.ed-nonav{padding-bottom:0!important}
+/* lesson path: the fixed «فهمت — متابعة» button drops to the thumb zone
+   (it used to sit 74px up to clear the nav) and becomes symmetric
+   (width:100% + inset-inline pushed it 14px past the left edge). */
+body.ed-nonav .edxf-screen .edp-cont,
+body.ed-nonav .edxf-screen [data-ed-continue]{bottom:calc(14px + env(safe-area-inset-bottom,0px))!important;width:auto!important}
+body.ed-nonav .edp-act{padding-bottom:calc(30px + env(safe-area-inset-bottom,0px))!important}
+/* curriculum lesson overlay (reading / listening / writing / speaking / pronunciation / dictionary) */
+body.ed-nonav #edCurrOv{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))!important}
+body.ed-nonav #edSrsOv{padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))!important}
+/* legacy lesson / exam views render inside #app */
+body.ed-nonav[data-view="lesson"] #app,body.ed-nonav[data-view="exam"] #app{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))!important}
+/* dark theme: the «ترجم» chip used a dark-teal text colour that stayed dark
+   on the dark lesson card (contrast 2.67). Flip it to a light teal. */
+html[data-theme="dark"] .ed-tr-btn{color:#5eead4!important;border-color:rgba(94,234,212,.5)!important}
+</style>
+<script id="ed-ui4-js">
+(function(){
+ if(window.__edUi4Nav)return;window.__edUi4Nav=true;
+ function hideWanted(){
+  try{
+   var v=document.body.getAttribute('data-view');
+   if(v==='lesson'||v==='exam')return true;
+   if(document.getElementById('edCurrOv'))return true;
+   if(document.getElementById('edSrsOv'))return true;
+   if(document.querySelector('#page .edp-act'))return true;
+   if(document.body.classList.contains('ed-mock-live'))return true;
+  }catch(e){}
+  return false;
+ }
+ var busy=false;
+ function apply(){
+  busy=false;
+  var body=document.body;if(!body)return;
+  var hide=hideWanted();
+  if(body.classList.contains('ed-nonav')!==hide)body.classList.toggle('ed-nonav',hide);
+  var nav=document.getElementById('dsNav');if(!nav)return;
+  var cur=nav.style.getPropertyValue('display');
+  if(hide){if(cur!=='none')nav.style.setProperty('display','none','important');}
+  else if(cur==='none'){nav.style.setProperty('display','flex','important');}
+ }
+ function schedule(){if(busy)return;busy=true;setTimeout(apply,0);}
+ try{
+  var mo1=new MutationObserver(schedule);
+  mo1.observe(document.body,{childList:true,subtree:true});
+  var mo2=new MutationObserver(schedule);
+  mo2.observe(document.body,{attributes:true,attributeFilter:['data-view','class']});
+  var nav=document.getElementById('dsNav');
+  if(nav){var mo3=new MutationObserver(schedule);mo3.observe(nav,{attributes:true,attributeFilter:['style']});}
+  window.addEventListener('popstate',schedule);
+  window.addEventListener('hashchange',schedule);
+  window.addEventListener('load',schedule);
+ }catch(e){}
+ setTimeout(apply,0);setTimeout(apply,800);setInterval(apply,1500);
+ window.__edNavMode={active:function(){return hideWanted();},apply:apply};
+})();
+</script>

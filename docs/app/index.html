@@ -35398,6 +35398,8 @@ function openDrill(t,sec){
 function mockTitle(m){return String((m&&m.name)||'').replace(/^الاختبار التجريبي/,'محاكاة');}
 function startMock(t,m){
  var ov=openOv(mockTitle(m));
+ /* timed mock = lesson-like mode: the shell hides the bottom nav while it runs */
+ try{document.body.classList.add('ed-mock-live');ov.onClose=function(){document.body.classList.remove('ed-mock-live');};}catch(e){}
  var parts=m.parts,pi=0,ii=0;
  var answers={},items=[],order=[];
  parts.forEach(function(p,pidx){p.items.forEach(function(it,idx){items.push({part:p,partIdx:pidx,idx:idx,it:it});});});
@@ -35461,7 +35463,7 @@ function startMock(t,m){
   if(finished){ov.close();return;}
   if(confirm('إذا خرجت الآن لن تُحفظ المحاولة. تريد الخروج؟')){stopTimer();finished=true;ov.close();}
  }
- ov.onClose=function(){if(timer){clearInterval(timer);timer=null;}};
+ var _prevClose=ov.onClose;ov.onClose=function(){if(timer){clearInterval(timer);timer=null;}if(typeof _prevClose==='function'){try{_prevClose();}catch(e){}}};
  var oldBack=ov.el.querySelector('[data-ex=back]');oldBack.onclick=confirmClose;
  partIntro();
 }
@@ -36224,4 +36226,234 @@ window.__madarBrand={run:run,owl:OWL};
 })();
 </script>
 
+<style id="ed-ui4-css">
+/* Phase 3 part 3 (item 3): the bottom navigation is hidden while a lesson,
+   a study overlay or a timed mock is open; it returns the moment the student
+   leaves. Only lesson/mock screens are affected - every other screen keeps
+   the current nav exactly as it is. */
+body.ed-nonav #dsNav{display:none!important}
+body.ed-nonav{padding-bottom:0!important}
+/* lesson path: the fixed «فهمت — متابعة» button drops to the thumb zone
+   (it used to sit 74px up to clear the nav) and becomes symmetric
+   (width:100% + inset-inline pushed it 14px past the left edge). */
+body.ed-nonav .edxf-screen .edp-cont,
+body.ed-nonav .edxf-screen [data-ed-continue]{bottom:calc(14px + env(safe-area-inset-bottom,0px))!important;width:auto!important}
+body.ed-nonav .edp-act{padding-bottom:calc(30px + env(safe-area-inset-bottom,0px))!important}
+/* curriculum lesson overlay (reading / listening / writing / speaking / pronunciation / dictionary) */
+body.ed-nonav #edCurrOv{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))!important}
+body.ed-nonav #edSrsOv{padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))!important}
+/* legacy lesson / exam views render inside #app */
+body.ed-nonav[data-view="lesson"] #app,body.ed-nonav[data-view="exam"] #app{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))!important}
+/* dark theme: the «ترجم» chip used a dark-teal text colour that stayed dark
+   on the dark lesson card (contrast 2.67). Flip it to a light teal. */
+html[data-theme="dark"] .ed-tr-btn{color:#5eead4!important;border-color:rgba(94,234,212,.5)!important}
+</style>
+<script id="ed-ui4-js">
+(function(){
+ if(window.__edUi4Nav)return;window.__edUi4Nav=true;
+ function hideWanted(){
+  try{
+   var v=document.body.getAttribute('data-view');
+   if(v==='lesson'||v==='exam')return true;
+   if(document.getElementById('edCurrOv'))return true;
+   if(document.getElementById('edSrsOv'))return true;
+   if(document.querySelector('#page .edp-act'))return true;
+   if(document.body.classList.contains('ed-mock-live'))return true;
+  }catch(e){}
+  return false;
+ }
+ var busy=false;
+ function apply(){
+  busy=false;
+  var body=document.body;if(!body)return;
+  var hide=hideWanted();
+  if(body.classList.contains('ed-nonav')!==hide)body.classList.toggle('ed-nonav',hide);
+  var nav=document.getElementById('dsNav');if(!nav)return;
+  var cur=nav.style.getPropertyValue('display');
+  if(hide){if(cur!=='none')nav.style.setProperty('display','none','important');}
+  else if(cur==='none'){nav.style.setProperty('display','flex','important');}
+ }
+ function schedule(){if(busy)return;busy=true;setTimeout(apply,0);}
+ try{
+  var mo1=new MutationObserver(schedule);
+  mo1.observe(document.body,{childList:true,subtree:true});
+  var mo2=new MutationObserver(schedule);
+  mo2.observe(document.body,{attributes:true,attributeFilter:['data-view','class']});
+  var nav=document.getElementById('dsNav');
+  if(nav){var mo3=new MutationObserver(schedule);mo3.observe(nav,{attributes:true,attributeFilter:['style']});}
+  window.addEventListener('popstate',schedule);
+  window.addEventListener('hashchange',schedule);
+  window.addEventListener('load',schedule);
+ }catch(e){}
+ setTimeout(apply,0);setTimeout(apply,800);setInterval(apply,1500);
+ window.__edNavMode={active:function(){return hideWanted();},apply:apply};
+})();
+</script>
+<style id="ed-ui4-st-css">
+/* Phase 3 part 3 (item 3): one shared loading / error / empty look for the
+   four screens that fetch from the server (leaderboard, friends, profile,
+   community). Nothing is redesigned: only the placeholders that used to be a
+   bare line of text ("جارٍ التحميل…" / raw error string) become a card. */
+.ed-st-card{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;
+ margin:10px 0;padding:22px 16px;border-radius:20px;border:1px solid var(--line,#E4E8F2);
+ background:var(--paper,#fff);color:var(--ink,#172033);box-shadow:var(--sh-1,0 4px 14px rgba(16,27,51,.06));
+ font-family:var(--ff-ar,inherit);line-height:1.7}
+.ed-st-ico{display:grid;place-items:center;width:54px;height:54px;border-radius:50%;font-size:26px;
+ background:color-mix(in srgb,var(--warn,#f59e0b) 16%,transparent);border:1px solid color-mix(in srgb,var(--warn,#f59e0b) 34%,transparent)}
+.ed-st-t{font-size:1.05rem;font-weight:800}
+.ed-st-m{margin:0;font-size:.9rem;color:var(--muted,#5b667c);max-width:32ch}
+.ed-st-safe{margin:2px 0 0;font-size:.82rem;font-weight:700;color:var(--ok,#0d9488);
+ display:inline-flex;align-items:center;gap:6px}
+.ed-st-safe svg{width:15px;height:15px;flex:0 0 auto}
+.ed-st-retry{margin-top:10px;min-height:46px;padding:0 26px;border-radius:999px;border:0;cursor:pointer;
+ font:800 .95rem/1 var(--ff-ar,inherit);color:#fff;background:linear-gradient(135deg,var(--pri,#0d9488),var(--pri-2,#0f766e));
+ box-shadow:0 8px 18px color-mix(in srgb,var(--pri,#0d9488) 32%,transparent)}
+.ed-st-retry:active{transform:scale(.96)}
+.ed-st-retry:focus-visible{outline:3px solid color-mix(in srgb,var(--pri,#0d9488) 45%,transparent);outline-offset:2px}
+/* skeletons (same card rhythm as the real rows, so nothing jumps on load) */
+.ed-sk-wrap{display:flex;flex-direction:column;gap:10px;margin:10px 0}
+.ed-sk-row{display:flex;align-items:center;gap:12px;padding:12px;border-radius:18px;
+ border:1px solid var(--line,#E4E8F2);background:var(--paper,#fff)}
+.ed-sk-av{width:46px;height:46px;border-radius:50%;flex:0 0 auto}
+.ed-sk-lines{display:flex;flex-direction:column;gap:8px;flex:1 1 auto}
+.ed-sk-lines i{display:block;height:11px;border-radius:8px}
+.ed-sk-lines i:first-child{width:62%}
+.ed-sk-lines i:last-child{width:38%}
+.ed-sk-av,.ed-sk-lines i{background:linear-gradient(90deg,rgba(125,135,155,.16) 25%,rgba(125,135,155,.30) 50%,rgba(125,135,155,.16) 75%);
+ background-size:200% 100%;animation:edSkShimmer 1.25s ease-in-out infinite}
+@keyframes edSkShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.ed-sk-av,.ed-sk-lines i{animation:none}}
+html[data-theme="dark"] .ed-sk-row,body.dark .ed-sk-row{background:var(--paper,#1b2233);border-color:var(--line,#2a3346)}
+</style>
+<script id="ed-ui4-st-js">
+(function(){
+ if(window.__edUi4St)return;window.__edUi4St=true;
+ var FAIL={};window.__edUi4Fail=FAIL;
+ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+ var CHECK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+ function sk(n){
+  var rows='';for(var i=0;i<(n||3);i++)rows+='<div class="ed-sk-row"><span class="ed-sk-av"></span><span class="ed-sk-lines"><i></i><i></i></span></div>';
+  return '<div class="ed-sk-wrap" role="status" aria-live="polite" aria-label="جارٍ التحميل">'+rows+'</div>';
+ }
+ function errHtml(title,msg,key){
+  return '<div class="ed-st-card" role="alert">'+
+   '<span class="ed-st-ico" aria-hidden="true">⚠️</span>'+
+   '<b class="ed-st-t">'+esc(title)+'</b>'+
+   '<p class="ed-st-m">'+esc(msg||'تعذّر الاتصال الآن. تحقق من الإنترنت ثم أعد المحاولة.')+'</p>'+
+   '<p class="ed-st-safe">'+CHECK+' تقدمك محفوظ — لن يضيع.</p>'+
+   '<button type="button" class="ed-st-retry" data-ed-retry="'+esc(key)+'">إعادة المحاولة</button></div>';
+ }
+ function failed(){for(var i=0;i<arguments.length;i++){var t=FAIL[arguments[i]];if(t&&Date.now()-t<20000)return true;}return false;}
+ function clearFail(){for(var i=0;i<arguments.length;i++)delete FAIL[arguments[i]];}
+ window.__edUi4St={skeleton:sk,error:errHtml,fail:FAIL,failed:failed,clearFail:clearFail};
+ /* observe every RPC call (never changes the request or the reply): a failed
+    call is remembered for 20s so a screen that ends up empty can tell
+    "no data yet" from "could not reach the server". */
+ try{
+  var _f=window.fetch;
+  window.fetch=function(input,init){
+   var url=typeof input==='string'?input:(input&&input.url)||'';
+   var m=/\/rest\/v1\/rpc\/([A-Za-z0-9_]+)/.exec(url);
+   var p=_f.apply(this,arguments);
+   if(!m)return p;
+   var fn=m[1];
+   try{return p.then(function(r){try{if(r&&r.ok===false)FAIL[fn]=Date.now();else if(r&&r.ok)delete FAIL[fn];}catch(e){}return r;},
+     function(e){try{FAIL[fn]=Date.now();}catch(x){}throw e;});}catch(e){return p;}
+  };
+ }catch(e){}
+ function makeCard(html){var d=document.createElement('div');d.innerHTML=html;return d.firstChild;}
+ /* ---------- leaderboard (edlb3 screen: it already has loading + retry) ---------- */
+ function scanLb(){
+  var pg=document.querySelector('[data-edlb3]')||document.querySelector('[data-edlb]');if(!pg)return;
+  if(pg.querySelector('.edlb3-row')||pg.querySelector('.edlb3-podium'))return;
+  var em=pg.querySelector('.edlb-empty');if(!em)return;
+  if(em.querySelector('.ed-sk-wrap')||em.querySelector('.ed-st-safe'))return;
+  var t=em.textContent||'';
+  if(/جارٍ/.test(t)){em.innerHTML=sk(4);return;}
+  if(t.indexOf('تعذّر')>=0){
+   em.classList.add('ed-st-card','ed-st-inline');
+   var note=document.createElement('p');note.className='ed-st-safe';note.innerHTML=CHECK+' تقدمك محفوظ — لن يضيع.';
+   var btn=em.querySelector('button');
+   if(btn){btn.classList.add('ed-st-retry');btn.removeAttribute('style');em.insertBefore(note,btn);}else em.appendChild(note);
+  }
+ }
+ /* ---------- friends / requests ---------- */
+ function scanSoc(){
+  var el=document.getElementById('edSocBody');if(!el)return;
+  if(el.querySelector('.ed-st-card')||el.querySelector('.edfr-card')||el.querySelector('.edfr-empty'))return;
+  for(var i=0;i<el.children.length;i++){
+   var c=el.children[i];
+   if(!c.classList||!c.classList.contains('card'))continue;
+   if(c.querySelector('.ed-sk-wrap'))continue;
+   var t=(c.textContent||'').replace(/\s+/g,' ').trim();
+   if(!t)continue;
+   if(/^جارٍ التحميل/.test(t)){c.outerHTML=sk(4);return;}
+   if(/^تعذّر|^تأكد من اتصالك|^تعذر/.test(t)){
+    var req=failed('ed_friend_requests_list');
+    c.outerHTML=errHtml(req?'تعذّر تحميل الطلبات':'تعذّر تحميل الأصدقاء',t,'soc');
+    return;
+   }
+  }
+ }
+ /* ---------- community feed ---------- */
+ function scanFeed(){
+  var list=document.getElementById('edVsList');if(!list)return;
+  if(list.querySelector('.ed-st-card')||list.querySelector('.ed-sk-wrap'))return;
+  if(list.children.length!==1)return;
+  var c=list.children[0];if(!c.classList||!c.classList.contains('card'))return;
+  if(c.getAttribute('style'))return;
+  var t=(c.textContent||'').trim();
+  if(!t)return;
+  if(/^جارٍ/.test(t)){list.innerHTML=sk(3);return;}
+  if(/^لا تسجيلات/.test(t))return;
+  if(!failed('ed_voice_feed','ed_voice_admin_list'))return;
+  list.innerHTML=errHtml('تعذّر تحميل المجتمع',t,'feed');
+ }
+ /* ---------- student profile ---------- */
+ function scanProfile(){
+  var ov=document.querySelector('.edpv-ov');if(!ov)return;
+  if(ov.querySelector('.ed-st-card'))return;
+  var em=ov.querySelector('.edpv-empty');if(!em)return;
+  if((em.textContent||'').indexOf('تعذّر')<0)return;
+  em.replaceWith(makeCard(errHtml('تعذّر فتح الملف',String(em.textContent||'').replace(/\s+/g,' ').trim().slice(0,140),'pf')));
+ }
+ var busy=false;
+ function scan(){
+  busy=false;
+  try{scanLb();}catch(e){}
+  try{scanSoc();}catch(e){}
+  try{scanFeed();}catch(e){}
+  try{scanProfile();}catch(e){}
+ }
+ function schedule(){if(busy)return;busy=true;setTimeout(scan,40);}
+ try{new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true});}catch(e){}
+ setInterval(scan,1200);
+ /* keep the arguments of the profile that is being opened, for «إعادة المحاولة» */
+ try{
+  var pv=window.__edProfileV2;
+  if(pv&&typeof pv.open==='function'&&!pv.__ui4w){
+   var oO=pv.open;
+   pv.open=function(uid,name){window.__edUi4Pf={uid:uid,name:name};return oO.apply(this,arguments);};
+   pv.__ui4w=true;
+  }
+ }catch(e){}
+ document.addEventListener('click',function(e){
+  var b=e.target&&e.target.closest?e.target.closest('[data-ed-retry]'):null;
+  if(!b)return;
+  var k=b.getAttribute('data-ed-retry');
+  e.preventDefault();e.stopPropagation();
+  try{
+   if(k==='lb'){clearFail('ed_leaderboard_global','ed_leaderboard_weekly','ed_my_league');
+    if(window.__edLeaderboard&&window.__edLeaderboard.open)window.__edLeaderboard.open();}
+   else if(k==='soc'){clearFail('ed_friends_list','ed_friend_requests_list');
+    var t=document.querySelector('#edSocOv [data-soc-tab]:not(.ghost)');if(t)t.click();}
+   else if(k==='pf'){clearFail('ed_social_profile','ed_social_card','ed_friends_list');
+    var a=window.__edUi4Pf||{};if(window.__edProfileV2&&window.__edProfileV2.open)window.__edProfileV2.open(a.uid,a.name);}
+   else if(k==='feed'){clearFail('ed_voice_feed','ed_voice_admin_list');
+    var r=document.getElementById('edVsRefresh');if(r)r.click();}
+  }catch(x){}
+ },true);
+ setTimeout(scan,0);
+})();
+</script>
 </body></html>
