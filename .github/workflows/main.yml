@@ -1,5 +1,4 @@
 name: Build English Diploma Android APK
-
 on:
   workflow_dispatch:
   push:
@@ -7,23 +6,29 @@ on:
       - 'English-Diploma-New-GitHub.zip'
       - '.github/workflows/main.yml'
       - 'build-patches/**'
-
 permissions:
   contents: read
-
+concurrency:
+  group: android-apk-build
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
       - name: Checkout project
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: temurin
           java-version: '21'
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Extract project
@@ -66,8 +71,12 @@ jobs:
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          npm install
-          if [ ! -d android ]; then npx cap add android; fi
+          # P1-9: تثبيت إصدارات Capacitor وأدواتها بدل «الأحدث» المتغيّر.
+          npm install --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund \
+            @capacitor/cli@7.4.3 @capacitor/android@7.4.3 @capacitor/core@7.4.3 @capacitor/assets@4.0.0
+          test -x node_modules/.bin/cap
+          if [ ! -d android ]; then ./node_modules/.bin/cap add android; fi
           MANIFEST=android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.RECORD_AUDIO' "$MANIFEST" || sed -i '/<manifest/a\    <uses-permission android:name="android.permission.RECORD_AUDIO" />' "$MANIFEST"
           grep -q 'android.permission.MODIFY_AUDIO_SETTINGS' "$MANIFEST" || sed -i '/<manifest/a\    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />' "$MANIFEST"
@@ -89,7 +98,7 @@ jobs:
           ! grep -q 'android:debuggable' "$MANIFEST"
           sed -i 's/android:usesCleartextTraffic="true"/android:usesCleartextTraffic="false"/' "$MANIFEST"
           grep -q 'android:usesCleartextTraffic' "$MANIFEST" || sed -i 's/<application/<application android:usesCleartextTraffic="false"/' "$MANIFEST"
-          npx cap sync android
+          ./node_modules/.bin/cap sync android
           # Phase E item 15: remove zero-byte cordova placeholders from assets
           find android/app/src/main/assets -name 'cordova*.js' -size 0 -delete 2>/dev/null || true
           if [ -f android/variables.gradle ]; then
@@ -105,17 +114,38 @@ jobs:
           for f in icon-foreground.png icon-background.png; do
             if [ -f "resources/$f" ]; then cp "resources/$f" "assets/$f"; fi
           done
-          npx @capacitor/assets generate --android
+          ./node_modules/.bin/capacitor-assets generate --android
           mkdir -p android/app/src/main/java/com/englishdiploma/standalone
           cp native/android/MainActivity.java android/app/src/main/java/com/englishdiploma/standalone/MainActivity.java
           cp native/android/NativeTextToSpeechPlugin.java android/app/src/main/java/com/englishdiploma/standalone/NativeTextToSpeechPlugin.java
           cp native/android/NativeFilePlugin.java android/app/src/main/java/com/englishdiploma/standalone/NativeFilePlugin.java
-      - name: Build Android APK
+      - name: Build Android APK (unsigned)
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR/android"
           chmod +x gradlew
           ./gradlew assembleRelease
+      - name: Upload unsigned APK for signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: English-Diploma-New-APK-unsigned
+          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 7
+          if-no-files-found: error
+  # P1-9: التوقيع في job منفصل لا يشغّل npm/npx ولا أي سكربت من المشروع،
+  # فلا يستطيع كود المشروع قراءة أسرار التوقيع.
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Download unsigned APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: English-Diploma-New-APK-unsigned
+          path: apk
       - name: Sign APK with the permanent app key
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -128,14 +158,20 @@ jobs:
           test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "Missing GitHub Actions secret: ANDROID_KEYSTORE_PASSWORD"; exit 1; }
           test -n "$ANDROID_KEY_ALIAS" || { echo "Missing GitHub Actions secret: ANDROID_KEY_ALIAS"; exit 1; }
           test -n "$ANDROID_KEY_PASSWORD" || { echo "Missing GitHub Actions secret: ANDROID_KEY_PASSWORD"; exit 1; }
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/english-diploma.jks"
+          umask 077
+          KS="$RUNNER_TEMP/english-diploma.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KS"
           BUILD_TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
-          APK="$PROJECT_DIR/android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          APK="apk/app-release-unsigned.apk"
           "$BUILD_TOOLS/zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/english-diploma-aligned.apk"
-          "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/english-diploma.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "$PROJECT_DIR/android/app/build/outputs/apk/release/English-Diploma-New.apk" "$RUNNER_TEMP/english-diploma-aligned.apk"
-          "$BUILD_TOOLS/apksigner" verify --verbose "$PROJECT_DIR/android/app/build/outputs/apk/release/English-Diploma-New.apk"
+          "$BUILD_TOOLS/apksigner" sign --ks "$KS" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "$RUNNER_TEMP/English-Diploma-New.apk" "$RUNNER_TEMP/english-diploma-aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$RUNNER_TEMP/English-Diploma-New.apk"
+          shred -u "$KS" 2>/dev/null || rm -f "$KS"
+          echo "SIGNED_APK=$RUNNER_TEMP/English-Diploma-New.apk" >> "$GITHUB_ENV"
       - name: Upload installable APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: English-Diploma-New-APK
-          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/release/English-Diploma-New.apk
+          path: ${{ env.SIGNED_APK }}
+          retention-days: 30
+          if-no-files-found: error

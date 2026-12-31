@@ -355,8 +355,9 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
     const question = cleanText(w.question, 800);
     const context = cleanText(w.context, 1600);
     const chosen = cleanText(w.chosen, 300);
-    const correct = cleanText(w.correct, 300);
+    let correct = cleanText(w.correct, 300);
     const existing = cleanText(w.explanation, 900);
+    const wQkey = cleanText(w.qkey, 64);
     const options = (Array.isArray(w.options) ? w.options : [])
       .map((o) => cleanText(o, 300)).filter(Boolean).slice(0, 8);
     if (!question || !chosen || !correct || normKey(chosen) === normKey(correct)) {
@@ -364,6 +365,16 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
     }
     const svcWw = env("SUPABASE_SERVICE_ROLE_KEY");
     if (!svcWw) return json({ error: "why_wrong_not_configured" }, 501);
+    // P1-10: إذا أرسل التطبيق معرف السؤال المنهجي (qkey) نأخذ الإجابة
+    // الصحيحة من بنك الأسئلة في الخادم (ed_qbank) بدلاً من الثقة بنص العميل.
+    if (/^q[0-9a-f]{8,16}$/.test(wQkey)) {
+      const bk = await svcRpc(supabaseUrl, svcWw, "ed_why_wrong_bank", { p_qkey: wQkey });
+      const bankAns = bk.ok && bk.data ? cleanText((bk.data as any).answer, 300) : "";
+      if (bankAns) correct = bankAns;
+    }
+    if (!correct || normKey(chosen) === normKey(correct)) {
+      return json({ error: "why_wrong_bad_input" }, 400);
+    }
     const hash = await sha256Hex(JSON.stringify({
       q: normKey(question), c: normKey(context),
       o: options.map(normKey).sort(), chosen: normKey(chosen),
@@ -392,6 +403,13 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
     }
     if (claim.data.state !== "claim") {
       return json({ error: "why_wrong_not_configured" }, 501);
+    }
+    // P1-10: سقف يومي ذرّي لكل مستخدم على التوليد الأول (الكاش لا يُحسب).
+    const wwUserHit = await svcRpc(supabaseUrl, svcWw, "ed_rate_hit", {
+      p_bucket: "why_wrong_user", p_key: user.id, p_limit: 15, p_window_seconds: 86400 });
+    if (wwUserHit.ok && wwUserHit.data === false) {
+      await svcRpc(supabaseUrl, svcWw, "ed_why_wrong_release", { p_hash: hash, p_refund: true });
+      return json({ error: "why_wrong_daily_cap", state: "user_cap" }, 429);
     }
     // ميزانية «ليش غلط؟» اليومية على مستوى المشروع (migration 15)
     const wwBudget = await aiBudgetHit(supabaseUrl, svcWw, "why_wrong");

@@ -41,6 +41,20 @@ type RestResult = { ok: boolean; status: number; j: unknown };
 const firstRow = (r: RestResult): Record<string, unknown> | null =>
   Array.isArray(r.j) ? ((r.j[0] as Record<string, unknown>) ?? null) : null;
 const rows = (r: RestResult): unknown[] => (Array.isArray(r.j) ? r.j : []);
+async function sha256Hex(input: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+// Server-derived device fingerprint ("srv:" + sha256(ip|ua|platform)).
+// The client cannot choose it; changing device_hash in the request changes nothing.
+async function serverDeviceFp(req: Request, platform: string): Promise<string | null> {
+  const ip = (req.headers.get("cf-connecting-ip") ??
+    req.headers.get("x-real-ip") ??
+    (req.headers.get("x-forwarded-for") ?? "").split(",")[0] ?? "").trim();
+  const ua = (req.headers.get("user-agent") ?? "").trim().slice(0, 300);
+  if (!ip && !ua) return null;
+  return "srv:" + (await sha256Hex(`${ip}|${ua}|${platform}`));
+}
 const cleanCode = (v: unknown): string | null => {
   const c = typeof v === "string" ? v.trim().toUpperCase() : "";
   return c || null;
@@ -110,12 +124,15 @@ Deno.serve(async (req: Request) => {
       ? "claim"
       : "status";
   const rawHash = body.device_hash ?? body.deviceHash ?? body.install_id ?? body.device_id;
-  const deviceHash = typeof rawHash === "string" && rawHash ? rawHash.slice(0, 128) : null;
+  const clientHash = typeof rawHash === "string" && rawHash ? rawHash.slice(0, 128) : null;
   const platform = typeof body.platform === "string" ? body.platform.slice(0, 20) : "web";
+  // P0-1: the referral fingerprint is derived on the server from the request
+  // itself (IP + user agent + platform) and never from a client-sent value.
+  const deviceHash = await serverDeviceFp(req, platform);
 
   if (action === "register_device") {
     const r = await rpc("ed_register_device", {
-      p_user: uid, p_hash: deviceHash, p_platform: platform,
+      p_user: uid, p_hash: clientHash ?? deviceHash, p_platform: platform,
     });
     if (!r.ok) return fail("register_device_failed", r);
     const out = r.j && typeof r.j === "object" ? (r.j as Record<string, unknown>) : {};
@@ -126,7 +143,7 @@ Deno.serve(async (req: Request) => {
     if (!inviteCode) return json({ ok: false, status: "rejected", reason: "code_not_found" });
     // Device anti-abuse is mandatory (server RPC enforces it too);
     // the app always sends a stable install hash.
-    if (!deviceHash || deviceHash.length < 16) {
+    if (!deviceHash) {
       return json({ ok: false, status: "rejected", reason: "device_required" });
     }
     const banR = await rpc("ed_ban_status", { p_user: uid }).catch(() => null);
@@ -164,9 +181,9 @@ Deno.serve(async (req: Request) => {
   // as a clear 502 naming the stage — never an empty "ok" payload.
   const ensured = await rpc("ed_ensure_profile", { p_user: uid });
   if (!ensured.ok) return fail("ensure_profile_failed", ensured);
-  if (deviceHash) {
+  if (clientHash || deviceHash) {
     const dev = await rpc("ed_register_device", {
-      p_user: uid, p_hash: deviceHash, p_platform: platform,
+      p_user: uid, p_hash: clientHash ?? deviceHash, p_platform: platform,
     });
     if (!dev.ok) return fail("register_device_failed", dev);
   }

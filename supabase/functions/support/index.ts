@@ -66,12 +66,38 @@ async function isAdmin(u:any){
   if(!u||!u.email) return false;
   const email=String(u.email).toLowerCase();
   try{
-    if(!adminCache||Date.now()-adminCache.at>60000){
+    if(!adminCache||Date.now()-adminCache.at>20000){
       const rows=await db("ed_support_admins?select=email");
       adminCache={at:Date.now(),emails:new Set((rows||[]).map((r:any)=>String(r.email||"").toLowerCase()))};
     }
     return adminCache.emails.has(email);
   }catch{ return email===ADMIN_EMAIL; }
+}
+// P2-11: إعادة تأكيد هوية المشرف قبل الإجراءات الخطرة (إنذار/حظر، رفع حظر،
+// حذف حساب). تُقبل فقط شهادة وصول صدرت خلال 300 ثانية لنفس المستخدم
+// ويُتحقق منها مع خدمة المصادقة (لا تُقبل شهادة منتهية أو لحساب آخر).
+function jwtPayload(t:string){try{
+  const p=t.split(".")[1]||"";const s=p.replace(/-/g,"+").replace(/_/g,"/");
+  return JSON.parse(atob(s+"===".slice((s.length+3)%4)));
+}catch{return null}}
+async function freshReauth(tok:any,u:any){
+  const t=clip(tok,4096); if(t.length<20||!u||!u.id) return false;
+  const p=jwtPayload(t); if(!p||p.sub!==u.id) return false;
+  const iat=Number(p.iat||0); if(!iat) return false;
+  const age=Date.now()/1000-iat; if(age<-60||age>300) return false;
+  try{
+    const r=await fetch(`${SUPABASE_URL}/auth/v1/user`,{headers:{
+      apikey:ANON||SERVICE,Authorization:`Bearer ${t}`}});
+    if(!r.ok) return false; const j=await r.json(); return !!(j&&j.id===u.id);
+  }catch{return false}
+}
+const REAUTH_ACTIONS:Record<string,boolean>={admin_warn:true,admin_unban:true,admin_delete_account:true};
+async function rateHit(bucket:string,key:string,limit:number,win:number){
+  try{
+    const r=await db("rpc/ed_rate_hit",{method:"POST",body:JSON.stringify(
+      {p_bucket:bucket,p_key:key,p_limit:limit,p_window_seconds:win})});
+    return r===true||r==="true";
+  }catch{return null}
 }
 const clip=(v:any,n:number)=>String(v??"").trim().slice(0,n);
 async function queueEmail(subject:string,body:string,kind:string,ref:string){
@@ -128,8 +154,12 @@ Deno.serve(async(req)=>{
       if(ban&&ban.banned) return J({ok:false,error:"account_banned"},403);
       const title=clip(b.title,140),body=clip(b.body,4000);
       if(title.length<3||body.length<5) return J({ok:false,error:"invalid"},400);
-      const recent=await db(`ed_support_tickets?user_id=eq.${u.id}&created_at=gte.${new Date(Date.now()-3600e3).toISOString()}&select=id`);
-      if(Array.isArray(recent)&&recent.length>=5) return J({ok:false,error:"rate_limited"},429);
+      // P1-10: حدود ذرية (عدّاد في قاعدة البيانات) بدل قراءة ثم إدراج —
+      // 5 تذاكر/ساعة لكل مستخدم + 200/ساعة على مستوى المشروع.
+      const uHit=await rateHit("support_ticket_user",u.id,5,3600);
+      if(uHit===false) return J({ok:false,error:"rate_limited"},429);
+      const gHit=await rateHit("support_ticket_global","all",200,3600);
+      if(gHit===false) return J({ok:false,error:"rate_limited"},429);
       const rows=await db("ed_support_tickets",{method:"POST",body:JSON.stringify({
         user_id:u.id,user_email:u.email||null,
         user_name:clip(u.user_metadata?.full_name||u.user_metadata?.name,120)||null,
@@ -153,6 +183,8 @@ Deno.serve(async(req)=>{
     }
     // ---- admin only below ----
     if(!(await isAdmin(u))) return J({ok:false,error:"forbidden"},403);
+    if(REAUTH_ACTIONS[action]&&!(await freshReauth(b.reauth_token,u)))
+      return J({ok:false,error:"reauth_required"},401);
     if(action==="admin_stats"){
       // Fast path: one DB-side count (migration 14). Falls back to the old
       // row-fetching path only if the RPC is unavailable.

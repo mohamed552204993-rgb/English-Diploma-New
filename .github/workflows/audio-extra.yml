@@ -3,8 +3,7 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '*/20 * * * *'
-permissions:
-  contents: write
+permissions: {}
 concurrency:
   group: audio-extra-pack
   cancel-in-progress: false
@@ -12,9 +11,13 @@ jobs:
   extra:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - name: Checkout project
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: Build extra pack from new Supabase clips
         id: build
         run: |
@@ -50,6 +53,8 @@ jobs:
           gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"'
       - name: Update extra summary on audio-extra branch
         if: steps.build.outputs.built == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           rm -rf /tmp/extra-branch && mkdir -p /tmp/extra-branch/audio-packs
@@ -61,4 +66,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git add audio-packs/extra-summary.json
           git commit -q -m "extra audio summary $(date -u +%Y-%m-%dT%H:%MZ)"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/audio-extra
+          # P1-9: لا يوضع التوكن داخل الرابط (كان يظهر في سجلات/أخطاء git)؛
+          # يُمرَّر في ترويسة Authorization مؤقتة لا تُحفظ في الإعدادات.
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" push -f \
+            "https://github.com/${{ github.repository }}.git" HEAD:refs/heads/audio-extra
