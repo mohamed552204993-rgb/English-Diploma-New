@@ -12406,6 +12406,8 @@ function badgeSummary(){
 function pageHome(){try{setTimeout(function(){window.__edRedesign.renderHome();},0);}catch(e){}return '<div data-edr-home-pending="1"></div>';}
 
 function pagePractice(){
+  /* Mohammed 2027-01-01: draw the final training screen in ONE pass (ed-render-once) */
+  if(window.__edFinalPractice)return window.__edFinalPractice();
   var d=dataNow();
   var h='<div class="dsPage"><div class="dsh"><div><h1>'+T('التدرّب','Practice')+'</h1><small>'+T('نمِّ مهاراتك واحدة تلو الأخرى','Build your skills one at a time')+'</small></div></div>';
   h+='<div class="pgrid p3">'+[
@@ -18767,7 +18769,7 @@ async function loadLeaderboard(){
   }finally{state.loading=false;}
   if(document.querySelector('[data-edlb]')&&!document.querySelector('[data-edlb3]'))renderLeaderboard();
 }
-function openLeaderboard(){renderLeaderboard();loadLeaderboard();}
+function openLeaderboard(){if(window.__edLbFinal&&window.__edLbFinal.open){window.__edLbFinal.open();return;}renderLeaderboard();loadLeaderboard();}
 window.__edLeaderboard={open:openLeaderboard,recordXp:recordXp};
 /* ---------- bottom nav: replace الدروس with المتصدرون 🏆 ---------- */
 function convertNav(){
@@ -29645,7 +29647,7 @@ var REMOVE={'دفتر أخطائي':1,'مجتمع مدار':1,'الأصدقاء'
 function cleanTraining(){
   if(document.body.getAttribute('data-tab')!=='practice')return;
   document.querySelectorAll('#edTrainingIcons .edhi-tile').forEach(function(t){
-    if(REMOVE[t.getAttribute('data-edhi-tile')])t.style.display='none';
+    if(REMOVE[t.getAttribute('data-edhi-tile')]&&t.style.display!=='none')t.style.display='none';
   });
 }
 function injectCommunity(){
@@ -30404,6 +30406,11 @@ function ensureChip(container){
  };
 }
 function inputKey(el,i){
+ /* Mohammed 2027-01-01: every option of a radio/checkbox group needs its own key,
+    otherwise all options share the group name and the autosave keeps only the last
+    checked one (the mock exam options lost their highlight after <1s). */
+ var ty=(el.type||'').toLowerCase();
+ if((ty==='radio'||ty==='checkbox')&&(el.name||el.id))return (el.name||el.id)+'='+(el.value||i);
  return el.id||el.name||el.getAttribute('data-ed-lt')||('i'+i+':'+(el.placeholder||el.type||el.tagName));
 }
 /* Saved answers belong to ONE question: the signature carries the current
@@ -31819,22 +31826,22 @@ function podiumHtml(rows){
    '<span class="edlb3-name" dir="auto" title="'+esc(r.name)+'">'+esc(r.name)+
    (r.me?' <span class="edlb3-you">(أنت)</span>':'')+'</span>'+
    '<span class="edlb3-meta"><span class="edlb3-rankpill">المركز '+r.rank+'</span>'+
-   '<span class="edlb3-xp">⚡ '+r.xp+' XP</span></span>'+
+   '<span class="edlb3-xp">'+eicSvg('zap')+' '+r.xp+' XP</span></span>'+
    (r.level?'<span class="edlb3-lvl" dir="rtl">المستوى '+esc(r.level)+'</span>':'')+
    '</div>';}).join('')+'</div>';
 }
 function actionHtml(r){
  var rel=relationOf(r);
  if(rel==='self')return '<span class="edlb3-rel">أنت</span>';
- if(rel==='friend')return '<span class="edlb3-rel" style="color:#047857">🤝 صديق</span>';
+ if(rel==='friend')return '<span class="edlb3-rel" style="color:#047857">'+eicSvg('users')+' صديق</span>';
  if(rel==='request_sent')
-  return '<button type="button" class="edlb3-add" disabled>⏳ قيد الانتظار</button>';
+  return '<button type="button" class="edlb3-add" disabled>'+eicSvg('timer')+' قيد الانتظار</button>';
  if(rel==='request_received')
-  return '<span class="edlb3-rel" style="color:#b45309">📩 طلب وارد</span>';
- if(rel==='blocked_by_me')return '<span class="edlb3-rel">⛔ محظور</span>';
+  return '<span class="edlb3-rel" style="color:#b45309">'+eicSvg('mail')+' طلب وارد</span>';
+ if(rel==='blocked_by_me')return '<span class="edlb3-rel">'+eicSvg('ban')+' محظور</span>';
  if(!r.user_id)return'';
  return '<button type="button" class="edlb3-add" data-edlb3-add="'+esc(r.user_id)+
-  '" data-edlb3-name="'+esc(r.name)+'" aria-label="إضافة صديق">➕ إضافة</button>';
+  '" data-edlb3-name="'+esc(r.name)+'" aria-label="إضافة صديق">'+eicSvg('plus')+' إضافة</button>';
 }
 function rowHtml(r){
  return '<div class="edlb3-row'+(r.me?' me':'')+'">'+
@@ -31843,7 +31850,7 @@ function rowHtml(r){
   '<span class="edlb3-rank">'+r.rank+'</span>'+avatar(r)+
   '<span class="edlb3-info"><span class="edlb3-name" dir="auto" title="'+esc(r.name)+'">'+esc(r.name)+
   (r.me?' <span class="edlb3-you">(أنت)</span>':'')+'</span>'+
-  '<span class="edlb3-sub"><span class="edlb3-xp">⚡ '+r.xp+' XP</span>'+
+  '<span class="edlb3-sub"><span class="edlb3-xp">'+eicSvg('zap')+' '+r.xp+' XP</span>'+
   (r.level?'<span class="edlb3-lvl">· المستوى '+esc(r.level)+'</span>':'')+
   '</span></span></button>'+
   actionHtml(r)+'</div>';
@@ -31874,6 +31881,10 @@ function myRow(rows){
   if(n){n.me=true;return n;}}
  return null;
 }
+/* inline icons instead of emoji: the emoji->icon converters used to rewrite this
+   markup ~40ms after every render (extra visible state). Mohammed 2027-01-01 */
+function eicSvg(n){try{return '<span class="eic" aria-hidden="true">'+(window.__ds&&window.__ds.ic?window.__ds.ic(n):'')+'</span>';}catch(e){return '';}}
+function eicSvg2(n){try{return '<span class="eic" data-eic="2" aria-hidden="true">'+(window.__edIco?window.__edIco(n):(window.__ds&&window.__ds.ic?window.__ds.ic(n):''))+'</span>';}catch(e){return '';}}
 function renderLeaderboard3(){
  var page=document.querySelector('[data-edlb]');if(!page)return;
  state.pageEl=page;
@@ -31881,28 +31892,28 @@ function renderLeaderboard3(){
  var hasData=state.tab==='friends'?state.friends!==null
   :state.tab==='weekly'?(state.weekly!==null||state.league!==null)
   :state.global!==null;
- var tabs=[['all','🌍','الكل'],['friends','🤝','أصدقائي'],['weekly','🗓️','الدوري الأسبوعي']];
- var html='<h1>المتصدرون</h1>'+
+ var tabs=[['all',eicSvg('globe'),'الكل'],['friends',eicSvg('users'),'أصدقائي'],['weekly',eicSvg2('calendar-days'),'الدوري الأسبوعي']];
+ var html='<h1 class="ed-ui-dup-title">المتصدرون</h1>'+
   '<p class="edlb-sub">تنافس مع الطلاب في نقاط الخبرة (XP) واصعد بين الدوريات.</p>'+
   /* class edlb2-tabs keeps the previous redesign layer from re-rendering over us */
   '<div class="edlb2-tabs edlb3-tabs" role="tablist">'+tabs.map(function(t){
    return '<button type="button" class="edlb2-tab edlb3-tab" role="tab" data-edlb3-tab="'+t[0]+
     '" aria-selected="'+(state.tab===t[0])+'"><span class="edlb3-tico" aria-hidden="true">'+t[1]+
     '</span><span class="edlb3-tlab">'+t[2]+'</span></button>';}).join('')+'</div>';
- if(state.loading&&!hasData){
+ if(state.loading&&!hasData&&sess()){
   html+='<div class="edlb-empty">جارٍ تحميل الترتيب…</div>';
  }else if(!rows.length){
   if(!sess())
-   html+='<div class="edlb-empty">🏆<br><b>سجّل الدخول لترى المتصدرين</b><br>'+
+   html+='<div class="edlb-empty">'+eicSvg('trophy')+'<br><b>سجّل الدخول لترى المتصدرين</b><br>'+
     'وأكمل درساً أو اختباراً لتكسب XP وتظهر هنا.</div>';
   else if(state.tab==='friends')
-   html+='<div class="edlb-empty">🤝<br><b>لا أصدقاء بعد</b><br>'+
+   html+='<div class="edlb-empty">'+eicSvg('users')+'<br><b>لا أصدقاء بعد</b><br>'+
     'أضف أصدقاء من تبويب «الكل» وسيظهر ترتيبهم هنا حسب XP.</div>';
   else if(!hasData)
    html+='<div class="edlb-empty">تعذّر تحميل الترتيب الآن.<br>'+
     '<button type="button" class="edlb3-add" data-edlb3-retry style="margin-top:10px">إعادة المحاولة</button></div>';
   else
-   html+='<div class="edlb-empty">🏆<br><b>لا يوجد متصدرون بعد</b><br>'+
+   html+='<div class="edlb-empty">'+eicSvg('trophy')+'<br><b>لا يوجد متصدرون بعد</b><br>'+
     'أكمل درساً أو اختباراً لتكسب XP وتظهر هنا.</div>';
  }else{
   html+=podiumHtml(rows);
@@ -31911,29 +31922,32 @@ function renderLeaderboard3(){
           (state.league&&state.league.season&&state.league.season.week_start)||'';
    var we=(state.weekly&&state.weekly.week_end)||
           (state.league&&state.league.season&&state.league.season.week_end)||'';
-   html+='<div class="edlb-legend"><span class="edlb-zone-up">▲ منطقة الصعود: 1–10</span>'+
-    '<span class="edlb-zone-mid">⇄ المنطقة الآمنة: 11–25</span>'+
-    '<span class="edlb-zone-down">▼ منطقة الهبوط: آخر 5</span></div>'+
+   html+='<div class="edlb-legend"><span class="edlb-zone-up">'+eicSvg2('arrow-up')+' منطقة الصعود: 1–10</span>'+
+    '<span class="edlb-zone-mid">'+eicSvg2('arrow-left-right')+' المنطقة الآمنة: 11–25</span>'+
+    '<span class="edlb-zone-down">'+eicSvg2('arrow-down')+' منطقة الهبوط: آخر 5</span></div>'+
     '<p style="opacity:.8;margin:4px 0">نقاط هذا الأسبوع فقط'+
     (ws?' · من '+esc(String(ws).slice(0,10)):'')+
     (we?' إلى '+esc(String(we).slice(0,10)):'')+' (بتوقيت السعودية)</p>';
   }
   var rest=rows.slice(3);
   html+='<div id="edLb3List">'+(rest.length?rest.map(rowHtml).join('')
-   :'<div class="edlb-empty">هؤلاء كل المتصدرين حتى الآن 🏆</div>')+'</div>';
+   :'<div class="edlb-empty">هؤلاء كل المتصدرين حتى الآن '+eicSvg('trophy')+'</div>')+'</div>';
  }
  if(state.tab==='friends'){
   var gme=state.global&&state.global.me?normRow(state.global.me,0,'all'):null;
-  if(gme)html+='<div class="edlb-mebar"><b>نقاطك: <span class="edlb3-xp">⚡ '+gme.xp+' XP</span></b>'+
+  if(gme)html+='<div class="edlb-mebar"><b>نقاطك: <span class="edlb3-xp">'+eicSvg('zap')+' '+gme.xp+' XP</span></b>'+
    ' · مركزك العام: '+gme.rank+'</div>';
  }else{
   var me=myRow(rows);
-  if(me)html+='<div class="edlb-mebar"><b>مركزك: '+me.rank+'</b> · <span class="edlb3-xp">⚡ '+me.xp+' XP</span></div>';
+  if(me)html+='<div class="edlb-mebar"><b>مركزك: '+me.rank+'</b> · <span class="edlb3-xp">'+eicSvg('zap')+' '+me.xp+' XP</span></div>';
   else if(sess()&&rows.length)
    html+='<div class="edlb-mebar">لم تظهر في الترتيب بعد — أكمل درساً أو اختباراً لتكسب نقاط الخبرة <span dir="ltr">(XP)</span>.</div>';
  }
  html+='<p class="edlb3-note">يتم تحديث الترتيب بشكل دوري حسب نقاط الخبرة (XP)</p>';
  page.setAttribute('data-edlb3','1');
+ /* never rewrite identical markup: a refresh with the same rows must not repaint */
+ if(page.__edlbHtml===html&&page.querySelector('.edlb2-tabs'))return;
+ page.__edlbHtml=html;
  page.innerHTML=html;
  page.querySelectorAll('[data-edlb3-tab]').forEach(function(b){
   b.onclick=function(){
@@ -31954,7 +31968,7 @@ function renderLeaderboard3(){
     toast2('✅ أُرسل طلب الصداقة');
     renderLeaderboard3();
    }else{
-    b.disabled=false;b.textContent='➕ إضافة';
+    b.disabled=false;b.innerHTML=eicSvg('plus')+' إضافة';
     var m=(r.j&&(r.j.message||r.j.error))||'';
     toast2(/already/.test(m)?'أرسلت له طلباً من قبل، بانتظار رده.'
      :'تعذّر إرسال الطلب الآن، حاول مرة أخرى.');
@@ -31968,7 +31982,9 @@ function requestIds(list){
  }).filter(Boolean);
 }
 async function loadLeaderboard3(){
- if(state.loading)return;state.loading=true;renderLeaderboard3();
+ if(state.loading)return;state.loading=true;
+ /* show the loading line only when the page is open with nothing to display yet */
+ if(!state.loadedOnce&&document.querySelector('[data-edlb]'))renderLeaderboard3();
  try{
   var jobs=[
    rpc('ed_leaderboard_global',{p_limit:50}).then(function(r){
@@ -31987,9 +32003,40 @@ async function loadLeaderboard3(){
   ];
   await Promise.all(jobs);
  }catch(e){}
- state.loading=false;state.loadedOnce=true;
+ state.loading=false;state.loadedOnce=true;state.loadedAt=Date.now();
  if(document.querySelector('[data-edlb]'))renderLeaderboard3();
 }
+
+/* ---- one-shot open + silent prefetch (Mohammed 2027-01-01) ---- */
+function openFinal(){
+ var page=document.getElementById('page');if(!page)return;
+ document.body.setAttribute('data-tab','leaderboard');
+ var ttl=document.querySelector('#dsTop .ttl');if(ttl)ttl.textContent='المتصدرون';
+ document.querySelectorAll('#dsNav [data-tab]').forEach(function(b){
+  if(b.getAttribute('data-tab')==='leaderboard')b.setAttribute('aria-current','page');
+  else b.removeAttribute('aria-current');});
+ var host=page.querySelector('[data-edlb]');
+ if(!host){
+  /* empty shell first, filled synchronously below: one visible state only */
+  page.innerHTML='<div class="dsPage edlb-page" data-edlb="1"></div>';
+  host=page.querySelector('[data-edlb]');
+ }
+ if(!host)return;
+ state.pageEl=host;
+ /* start the fetch first: its synchronous part marks loading and paints the loading
+    line once, so the screen never shows "could not load" before trying */
+ if(sess()&&!state.loading&&(!state.loadedOnce||Date.now()-(state.loadedAt||0)>60000))loadLeaderboard3();
+ renderLeaderboard3(); /* cached rows, or a no-op when the html is identical */
+ try{window.scrollTo(0,0);}catch(e){}
+}
+function warm(){
+ try{
+  if(state.loading||!sess())return;
+  if(state.loadedOnce&&Date.now()-(state.loadedAt||0)<60000)return;
+  loadLeaderboard3();
+ }catch(e){}
+}
+window.__edLbFinal={open:openFinal,warm:warm};
 
 /* ---------------- training ---------------- */
 /* Pro sections = the existing pro-gate list (english-diploma-pro-gate
@@ -32086,6 +32133,10 @@ try{new MutationObserver(schedule).observe(document.body,
  {childList:true,subtree:true,attributes:true,attributeFilter:['data-tab']});}catch(e){}
 setInterval(schedule,1200);
 injectCss();schedule();
+/* prefetch the leaderboard in the background so the first tap paints the rows
+   immediately instead of a loading line followed by a rebuild */
+setTimeout(function(){try{if(document.body.getAttribute('data-tab')!=='leaderboard')warm();}catch(e){}},600);
+setTimeout(function(){try{if(document.body.getAttribute('data-tab')!=='leaderboard')warm();}catch(e){}},4500);
 window.__edLbTrain={render:renderLeaderboard3,load:loadLeaderboard3,
  training:trainingTransform3,state:state,
  setTab:function(t){state.tab=t;renderLeaderboard3();}};
@@ -36381,7 +36432,7 @@ html[data-theme="dark"] .ed-sk-row,body.dark .ed-sk-row{background:var(--paper,#
   var em=pg.querySelector('.edlb-empty');if(!em)return;
   if(em.querySelector('.ed-sk-wrap')||em.querySelector('.ed-st-safe'))return;
   var t=em.textContent||'';
-  if(/جارٍ/.test(t)){em.innerHTML=sk(4);return;}
+  if(/جارٍ/.test(t)){if(window.__edLbFinal)return;em.innerHTML=sk(4);return;}
   if(t.indexOf('تعذّر')>=0){
    em.classList.add('ed-st-card','ed-st-inline');
    var note=document.createElement('p');note.className='ed-st-safe';note.innerHTML=CHECK+' تقدمك محفوظ — لن يضيع.';
@@ -36466,6 +36517,97 @@ html[data-theme="dark"] .ed-sk-row,body.dark .ed-sk-row{background:var(--paper,#
   }catch(x){}
  },true);
  setTimeout(scan,0);
+})();
+</script>
+<script id="ed-render-once">
+/* Draw the Practice tab once, already in its final shape (Mohammed 2027-01-01).
+   Before this layer the tab was painted by 5 layers in sequence: pagePractice()
+   square cards -> english-diploma-home-icons -> voice-chat tile -> fix358
+   foundation tile -> ed-layer-lb-training badges/titles -> emoji converter.
+   Here the same final markup (same tiles, same order, same labels, same badges,
+   same icons, same handlers) is produced in a single pass; every older layer
+   keeps its own guards and becomes a no-op. */
+(function(){
+'use strict';
+if(window.__edFinalPractice)return;
+function _ds(){return window.__ds||{};}
+function _ic(n){try{var d=_ds();return d.ic?d.ic(n):'';}catch(e){return '';}}
+function _ico(n){try{return window.__edIco?window.__edIco(n):_ic(n);}catch(e){return '';}}
+function _eic(n){return '<span class="eic" aria-hidden="true">'+_ic(n)+'</span>';}
+function _T(a,b){try{var d=_ds();return d.T?d.T(a,b):a;}catch(e){return a;}}
+/* the four icons only the old training layer knew (kept verbatim) */
+var RAW={"nb": "<svg viewBox=\"0 0 24 24\"><path d=\"M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20\"></path></svg>", "timer": "<svg viewBox=\"0 0 24 24\"><line x1=\"10\" x2=\"14\" y1=\"2\" y2=\"2\"></line><line x1=\"12\" x2=\"15\" y1=\"14\" y2=\"11\"></line><circle cx=\"12\" cy=\"14\" r=\"8\"></circle></svg>", "users": "<svg viewBox=\"0 0 24 24\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"></path><circle cx=\"9\" cy=\"7\" r=\"4\"></circle><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"></path><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"></path></svg>", "uplus": "<svg viewBox=\"0 0 24 24\"><path d=\"M2 21a8 8 0 0 1 13.292-6\"></path><circle cx=\"10\" cy=\"8\" r=\"5\"></circle><path d=\"M16 19h6\"></path><path d=\"M19 16v6\"></path></svg>"};
+var TILES=[
+ {lab:'التأسيسية',attrs:'',k:'eic',n:'sprout',c:'#65a30d',free:1,found:1},
+ {lab:'محادثة صوتية',attrs:' data-vc-tile="1"',k:'eic',n:'mic',style:'background:#0f766e;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:26px',pro:1},
+ {lab:'دفتر أخطائي',attrs:' data-act="s:errbook2" data-ed-errbook-card="1"',k:'raw',n:'nb',c:'#b91c1c',hide:1,count:'err'},
+ {lab:'اختبار محاكاة',attrs:' data-act="s:mock" data-ed-mock-card="1"',k:'raw',n:'timer',c:'#b45309',pro:1},
+ {lab:'مجتمع مدار',attrs:' data-ed-voice-card="1"',k:'raw',n:'users',c:'#0369a1',hide:1,count:'vs'},
+ {lab:'الأصدقاء',attrs:' data-ed-social-card="1"',k:'raw',n:'uplus',c:'#7c3aed',hide:1,count:'soc'},
+ {lab:'القراءة',attrs:' data-act="s:reading"',k:'ic',n:'book-open-text',c:'#0f766e',pro:1},
+ {lab:'الاستماع',attrs:' data-act="s:listening"',k:'ic',n:'headphones',c:'#0284c7',pro:1},
+ {lab:'المحادثة',attrs:' data-act="s:talk"',k:'ic',n:'mic',c:'#db2777',pro:1},
+ {lab:'الكتابة',attrs:' data-act="s:writing"',k:'ic',n:'pen-line',c:'#ea580c',pro:1},
+ {lab:'القاموس',attrs:' data-act="x:dict"',k:'ic',n:'book-a',c:'#4f46e5',pro:1},
+ {lab:'استوديو النطق',attrs:' data-act="x:pron"',k:'ic',n:'audio-lines',c:'#0891b2',pro:1},
+ {lab:'المفردات',attrs:' data-act="s:vocab"',k:'ic',n:'languages',c:'#65a30d',pro:1},
+ {lab:'المراجعة اليومية',attrs:' data-act="s:daily"',k:'ic',n:'calendar-check',c:'#0d9488',pro:1},
+ {lab:'الاختبارات',attrs:' data-act="s:tests" data-edicon="file-text"',k:'ico',n:'file-text',c:'#b45309',free:1},
+ {lab:'بطاقات المراجعة',attrs:' data-act="x:flash"',k:'ic',n:'layers',c:'#7c3aed',pro:1},
+ {lab:'مدرّس الذكاء',attrs:' data-act="x:tutor"',k:'ic',n:'sparkles',c:'#9333ea',pro:1},
+ {lab:'مركز المذاكرة',attrs:' data-act="study" data-edicon="book-marked"',k:'ico',n:'book-marked',c:'#2563eb',pro:1},
+ {lab:'التخصصات',attrs:' data-act="s:spec"',k:'ic',n:'briefcase',c:'#475569',pro:1}
+];
+function tileHtml(t){
+ var ico=t.k==='raw'?(RAW[t.n]||''):(t.k==='eic'?_eic(t.n):(t.k==='ico'?_ico(t.n):_ic(t.n)));
+ var inner='';
+ if(t.free)inner+='<span class="edhi-free">مجاني</span>';
+ if(t.pro)inner+='<span class="edhi-pro">احترافي</span>';
+ inner+='<span class="edhi-ico" style="'+(t.style||('--c:'+t.c))+'">'+ico+'</span>';
+ inner+='<span class="edhi-lab">'+t.lab+'</span>';
+ if(t.count==='err'){
+  var n=0;try{n=window.__edErrBook?window.__edErrBook.count():0;}catch(e){}
+  if(n>0)inner+='<span class="edhi-count">'+n+'</span>';
+ }else if(t.count==='vs'){
+  inner+='<span data-vs-badge="" class="edhi-count"></span>';
+ }else if(t.count==='soc'){
+  inner+='<span data-soc-badge="" class="edhi-count"></span>';
+ }
+ return '<button type="button" class="edhi-tile"'+t.attrs+' data-edhi-tile="'+t.lab+
+  '" aria-label="'+t.lab+'"'+(t.hide?' style="display:none"':'')+'>'+inner+'</button>';
+}
+function pageHtml(){
+ var title=_T('التدرّب','Practice');
+ var sub=_T('نمِّ مهاراتك واحدة تلو الأخرى','Build your skills one at a time');
+ var dup=(title==='التدرّب')?' class="ed-ui-dup-title"':'';
+ return '<div class="dsPage"><div class="dsh"><div><h1'+dup+'>'+title+'</h1><small>'+sub+'</small></div></div>'+
+  '<div id="edLbTrainTitle">تمارين متنوعة لتطوير مهاراتك في الإنجليزية</div>'+
+  '<div id="edTrainingIcons" class="pgrid p3">'+TILES.map(tileHtml).join('')+'</div></div>';
+}
+window.__edFinalPractice=pageHtml;
+/* the three tiles that had no data-act: same actions as their old onclick */
+document.addEventListener('click',function(e){
+ var t=e.target&&e.target.closest?e.target.closest('#edTrainingIcons .edhi-tile'):null;
+ if(!t)return;
+ try{
+  if(t.hasAttribute('data-vc-tile')){
+   e.preventDefault();e.stopPropagation();
+   if(window.__edVoiceChat&&window.__edVoiceChat.open)window.__edVoiceChat.open();
+   return;
+  }
+  if(t.hasAttribute('data-ed-social-card')){
+   e.preventDefault();e.stopPropagation();
+   if(window.__edSocialUI&&window.__edSocialUI.open)window.__edSocialUI.open('friends');
+   return;
+  }
+  if(t.getAttribute('data-edhi-tile')==='التأسيسية'){
+   e.preventDefault();e.stopPropagation();
+   if(window.__dsx&&window.__dsx.foundation)window.__dsx.foundation();
+   else if(window.__fnd&&window.__fnd.go)window.__fnd.go('home');
+   return;
+  }
+ }catch(x){}
+},true);
 })();
 </script>
 </body></html>
