@@ -330,5 +330,10 @@ Deno.serve(async(req)=>{
       return J({ok:true});
     }
     return J({ok:false,error:"unknown_action"},400);
-  }catch(e){ return J({ok:false,error:String(e).slice(0,200)},502); }
+  }catch(e){
+    // L-5 (round-3 audit): never echo the raw exception text back to the client.
+    // Log it server-side and return a generic error code.
+    console.error("support_fn_error", e);
+    return J({ok:false,error:"internal_error"},500);
+  }
 });

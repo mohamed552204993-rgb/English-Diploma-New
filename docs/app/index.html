@@ -21465,7 +21465,7 @@ function open(lv){
    sp=localScore(speakTx,Math.round(t.words*0.8)).score;
    wr=localScore(writeTx,t.words).score;
    detail='النص '+(qSpeak.ok?'المكتوب':'المنطوق')+' يبدو كلمات عشوائية أو غير مترابطة، فلا يمكن أن ينجح في تقييم CEFR. اكتب/تحدّث بجمل إنجليزية حقيقية مترابطة ثم أعد المحاولة.';
-  }else try{var ai=await aiScore(lv,speakTx,writeTx);sp=ai.speak;wr=ai.write;method='ai';detail=ai.reply;}
+  }else try{var ai=await aiScore(lv,speakTx,writeTx);sp=ai.speak;wr=ai.write;method='ai';detail=String(ai.reply||'').replace(/^.*نتيجة\s*(الكلام|الكتابة)[:：]?\s*\d{1,3}.*$/gm,'').trim();}
   catch(e){
    var ls=localScore(speakTx,Math.round(t.words*0.8)),lw=localScore(writeTx,t.words);
    sp=ls.score;wr=lw.score;
@@ -21474,8 +21474,31 @@ function open(lv){
     (c===403?'تقييم المدرس الذكي للمشتركين الاحترافيين.':c===429?'وصلت إلى حد المدرس الذكي اليومي.':c===401?'سجّل الدخول لتقييم المدرس الذكي.':'تعذّر الوصول إلى المدرس الذكي.')+
     ' التقييم المحلي تقدير أساسي لا يسمع نطقك ولا يصحح كل القواعد.';
   }
-  var total=Math.round((sp+wr)/2),pass=total>=70&&sp>=60&&wr>=60;
-  var _prev=store()[lv];if(!(_prev&&_prev.pass&&!pass))store()[lv]={pass:pass,score:total,speaking:sp,writing:wr,method:method,at:new Date().toISOString().slice(0,10),recSec:recSec};
+  /* M-1 (round-3 security audit): the speaking/writing scores, the total and the
+     pass decision are computed and stored by the server (ed_cefr_submit) from the
+     rubric. The browser only displays what the server returns, so editing local
+     storage or the JS can no longer produce a passing CEFR result. */
+  var _sess=null;try{_sess=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');}catch(e){}
+  var _cfg=window.SUPABASE_CONFIG||{},srv=null,_err='';
+  if(_sess&&_sess.access_token&&_cfg.url){
+   try{
+    var _res=await fetch(_cfg.url.replace(/\/$/,'')+'/rest/v1/rpc/ed_cefr_submit',{method:'POST',headers:{'Content-Type':'application/json','apikey':_cfg.key,'Authorization':'Bearer '+_sess.access_token},body:JSON.stringify({p_level:lv,p_speak:speakTx,p_write:writeTx})});
+    var _j=null;try{_j=await _res.json();}catch(e){}
+    if(_res.ok&&_j&&_j.ok===true&&typeof _j.total==='number')srv=_j;
+    else _err=(_j&&(_j.error||_j.message))||('http_'+_res.status);
+   }catch(e){_err='network';}
+  }else{_err='not_authenticated';}
+  if(!srv){
+   out.innerHTML='<b>تعذّر اعتماد التقييم من الخادم الآن.</b> '+
+    (_err==='not_authenticated'?'سجّل الدخول إلى حسابك ثم أعد المحاولة.':_err==='speak_too_short'?'إجابة الكلام أقصر من المطلوب لهذا المستوى — تحدّث أكثر ثم أعد التسجيل.':_err==='write_too_short'?'إجابة الكتابة أقصر من المطلوب لهذا المستوى — أكملها ثم أعد الإرسال.':_err==='too_long'?'النص أطول من الحد المسموح.':_err==='rate_limited'?'وصلت إلى حد المحاولات في الساعة — حاول بعد قليل.':_err==='bad_level'?'المستوى غير معروف.':'تحقّق من اتصالك ثم أعد المحاولة.')+
+    ' لم تُسجَّل أي نتيجة.';
+   btn.disabled=false;return;
+  }
+  sp=Number(srv.speaking)||0;wr=Number(srv.writing)||0;method=srv.method||'server_rubric';
+  var total=Number(srv.total)||0,pass=!!srv.pass;
+  if(srv.gibberish){detail='النص يبدو كلمات عشوائية أو غير مترابطة، فلا يمكن أن ينجح في تقييم CEFR. اكتب/تحدّث بجمل إنجليزية حقيقية مترابطة ثم أعد المحاولة.';}
+  var _best=(srv.best&&typeof srv.best.score==='number')?srv.best:{pass:pass,score:total,speaking:sp,writing:wr,method:method};
+  var _prev=store()[lv];if(!(_prev&&_prev.pass&&!_best.pass))store()[lv]={pass:!!_best.pass,score:_best.score,speaking:_best.speaking,writing:_best.writing,method:_best.method||method,at:new Date().toISOString().slice(0,10),recSec:recSec};
   persist();
   out.innerHTML='<div style="border:2px solid '+(pass?'#059669':'#dc2626')+';border-radius:12px;padding:14px">'+
    '<b>'+(pass?'🎉 نجحت في تقييم '+lv+' — الشهادة متاحة الآن للإصدار':'لم تنجح هذه المرة في تقييم '+lv)+'</b><br>'+
