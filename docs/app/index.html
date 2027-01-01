@@ -16798,6 +16798,11 @@ function mapHtml(items,kind){
   });
   return h+'</div>';
 }
+function greetName(nm){
+ /* اسم لاتيني داخل عنوان عربي: اعزله باتجاه LTR حتى تظهر «!» على يمين الاسم */
+ var s=esc(nm)+'!';
+ return /[\u0600-\u06FF]/.test(nm)?s:'<bdi dir="ltr">'+s+'</bdi>';
+}
 function sigHome(){return 'home|'+curLevel()+'|'+(S.xp||0)+'|'+Object.keys(S.done||{}).length+'|'+whoName()+'|'+(ar()?'ar':'en');}
 function renderHome(){
   var page=document.getElementById('page');if(!page)return;
@@ -16813,7 +16818,7 @@ function renderHome(){
   page.innerHTML='<div class="dsPage edr-page" data-edr-home="1">'+
     '<div class="edr-brand"><img src="./icon-192.png" alt="" width="44" height="44"><div><b>Madar Lugha</b><small>مدار لغة</small></div>'+
     '<span class="edr-xp">⚡ '+esc(S.xp||0)+' XP</span></div>'+
-    '<div class="edr-greet"><small>'+greet()+'</small><h1>'+(nm?esc(nm)+'!':t('أهلاً بك!','Welcome!'))+'</h1>'+
+    '<div class="edr-greet"><small>'+greet()+'</small><h1>'+(nm?greetName(nm):t('أهلاً بك!','Welcome!'))+'</h1>'+
     '<p>'+t('هيّا نتعلّم اليوم','Let’s learn today')+'</p></div>'+
     '<section class="edr-card" aria-label="'+t('مستواك الحالي','Your level')+'">'+
       '<small>'+t('مستواك الحالي','Your Level')+'</small>'+
@@ -24309,7 +24314,7 @@ if(window.__edPhaseB)return;window.__edPhaseB=true;
 function toast2(t){try{if(typeof toast==='function')toast(t);}catch(e){}}
 
 /* ================= 3) OAuth PKCE S256 + state ================= */
-var PKCE_KEY='dipl-en-oauth-pkce',DONE_KEY='dipl-en-oauth-done';
+var PKCE_KEY='dipl-en-oauth-pkce',DONE_KEY='dipl-en-oauth-done',LAST_KEY='dipl-en-oauth-last',HANDOFF_KEY='dipl-en-oauth-handoff';
 var EMAIL_TYPES=['recovery','signup','invite','magiclink','email_change'];
 function b64url(bytes){
  var bin='';for(var i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
@@ -24412,19 +24417,96 @@ function parseCallback(url){
 function cleanWebUrl(){
  try{history.replaceState(null,'',location.pathname);}catch(e){}
 }
-function rejectCallback(clean){
- clearPkce();if(clean)cleanWebUrl();
+function rejectCallback(clean,keepPkce){
+ if(!keepPkce)clearPkce();
+ if(clean)cleanWebUrl();
  toast2('تم رفض رابط دخول غير موثّق. سجّل الدخول من جديد.');
  return false;
 }
+/* ---- نقل الكود من تبويب المتصفح إلى التطبيق المثبّت + منع الرفض الكاذب ---- */
+function sessAlive(){
+ try{var s=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');return !!(s&&s.access_token);}catch(e){return false;}
+}
+function doneFlag(){try{return localStorage.getItem(DONE_KEY)==='1';}catch(e){return false;}}
+function codeHash(c){
+ c=String(c||'');var a=0x811c9dc5,b=0x9e3779b9,i;
+ for(i=0;i<c.length;i++){a^=c.charCodeAt(i);a=Math.imul(a,0x01000193)>>>0;}
+ for(i=c.length-1;i>=0;i--){b^=c.charCodeAt(i);b=Math.imul(b,0x85ebca6b)>>>0;}
+ return (a>>>0).toString(16)+'.'+(b>>>0).toString(16);
+}
+function lastCode(){try{return localStorage.getItem(LAST_KEY)||'';}catch(e){return '';}}
+function markCode(c){try{localStorage.setItem(LAST_KEY,codeHash(c));}catch(e){}}
+function getHandoff(){try{return sessionStorage.getItem(HANDOFF_KEY)||'';}catch(e){return '';}}
+function setHandoff(s){try{if(s)sessionStorage.setItem(HANDOFF_KEY,String(s));else sessionStorage.removeItem(HANDOFF_KEY);}catch(e){}}
+function isStandalone(){
+ try{return (window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||window.navigator.standalone===true;}catch(e){return false;}
+}
+function esc2(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function handoffStyle(){
+ if(document.getElementById('edOhCss'))return;
+ var st=document.createElement('style');st.id='edOhCss';
+ st.textContent='#edOAuthHandoff{position:fixed;inset:0;z-index:100070;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;background:radial-gradient(120% 90% at 50% 0%,#0d7a6b 0%,#04271e 62%);font-family:var(--ff-ar,"IBM Plex Sans Arabic",system-ui,sans-serif)}'+
+ '#edOAuthHandoff .oh-card{width:100%;max-width:420px;background:var(--paper,#fff);color:var(--ink,#0a3d2e);border-radius:28px;padding:24px 20px 18px;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.35)}'+
+ '#edOAuthHandoff .oh-ic{width:76px;height:76px;border-radius:22px;margin:0 auto 12px;display:block;box-shadow:0 6px 18px rgba(4,39,30,.25)}'+
+ '#edOAuthHandoff h2{margin:0 0 8px;font-size:calc(20px*var(--ed-font-scale,1));line-height:1.5;font-weight:800}'+
+ '#edOAuthHandoff p{margin:0 0 16px;font-size:calc(15px*var(--ed-font-scale,1));line-height:1.9;color:#3b4a45}'+
+ '#edOAuthHandoff .oh-btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;padding:0 16px;border-radius:18px;background:linear-gradient(135deg,#0a4a39,#0d7a6b);color:#fff;font:800 calc(17px*var(--ed-font-scale,1)) var(--ff-ar,system-ui,sans-serif);text-decoration:none;box-shadow:0 6px 16px rgba(10,74,57,.28);margin:0 0 10px}'+
+ '#edOAuthHandoff .oh-btn:active{transform:scale(.99)}'+
+ '#edOAuthHandoff .oh-alt{display:block;width:100%;min-height:48px;border:2px solid #0d9488;background:transparent;color:#0a4a39;border-radius:16px;font:700 calc(15px*var(--ed-font-scale,1)) var(--ff-ar,system-ui,sans-serif);cursor:pointer;margin:0 0 8px}'+
+ '#edOAuthHandoff .oh-note{font-size:calc(12.5px*var(--ed-font-scale,1));color:#5b6b66;margin:4px 0 0;line-height:1.8}';
+ document.head.appendChild(st);
+}
+function closeHandoff(){var e=document.getElementById('edOAuthHandoff');if(e&&e.parentNode)e.parentNode.removeChild(e);}
+function showHandoffCard(opt){
+ try{
+  handoffStyle();closeHandoff();
+  var d=document.createElement('div');d.id='edOAuthHandoff';d.dir='rtl';d.lang='ar';
+  d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');d.setAttribute('aria-labelledby','edOhTitle');
+  var h='<div class="oh-card"><img class="oh-ic" src="./icon-192.png" alt="" width="76" height="76">'+
+   '<h2 id="edOhTitle">'+esc2(opt.title)+'</h2><p>'+esc2(opt.text)+'</p>';
+  if(opt.href)h+='<a class="oh-btn" id="edOhGo" href="'+esc2(opt.href)+'">'+esc2(opt.cta)+'</a>';
+  h+='<button type="button" class="oh-alt" id="edOhClose">إغلاق</button>'+
+   (opt.note?'<p class="oh-note">'+esc2(opt.note)+'</p>':'')+'</div>';
+  d.innerHTML=h;
+  document.body.appendChild(d);
+  var go=d.querySelector('#edOhGo');
+  if(go&&opt.onGo)go.addEventListener('click',opt.onGo);
+  var cl=d.querySelector('#edOhClose');if(cl)cl.addEventListener('click',closeHandoff);
+  return true;
+ }catch(e){return false;}
+}
+/* الرابط وصل في تبويب متصفح بينما التطبيق المثبّت هو الذي يحفظ الـ verifier:
+   نعرض بطاقة برابط <a> حقيقي (نقرة مستخدم) يعيد نفس الكود إلى التطبيق. */
+function showHandoff(p){
+ var base=location.origin+location.pathname;
+ var state=String(p.state||'');
+ var href=base+'?ed_state='+encodeURIComponent(state)+'&code='+encodeURIComponent(p.code||'');
+ var ok=showHandoffCard({title:'أكمل تسجيل الدخول في التطبيق',
+  text:'فُتح رابط الدخول بحساب Google في المتصفح. اضغط الزر أدناه ليعود الدخول إلى تطبيق مدار لغة المثبّت ويكمل تلقائياً.',
+  cta:'افتح التطبيق وأكمل الدخول',href:href,
+  note:'لم يفتح التطبيق؟ افتح تطبيق مدار لغة من شاشتك الرئيسية ثم اضغط «المتابعة باستخدام Google» من جديد.',
+  onGo:function(){setHandoff(state);}});
+ cleanWebUrl();
+ return ok;
+}
+function showHandoffExpired(){
+ return showHandoffCard({title:'انتهت صلاحية جلسة الدخول',
+  text:'أعد المحاولة من تطبيق مدار لغة المثبّت: افتح التطبيق واضغط «المتابعة باستخدام Google» من جديد.',
+  cta:'فتح التطبيق',href:location.origin+location.pathname,
+  note:'إن لم يفتح التطبيق، افتحه من شاشتك الرئيسية.'});
+}
 async function exchangeCode(code,verifier){
- var c=oauthCfg();if(!c)return null;
- var r=await fetch(c.url.replace(/\/$/,'')+'/auth/v1/token?grant_type=pkce',{
-  method:'POST',
-  headers:{'Content-Type':'application/json','apikey':c.key},
-  body:JSON.stringify({auth_code:code,code_verifier:verifier})});
- var j={};try{j=await r.json();}catch(e){}
- return r.ok&&j.access_token&&j.refresh_token?j:null;
+ var c=oauthCfg();if(!c)return {ok:false,err:'nocfg'};
+ var r,j={};
+ try{
+  r=await fetch(c.url.replace(/\/$/,'')+'/auth/v1/token?grant_type=pkce',{
+   method:'POST',
+   headers:{'Content-Type':'application/json','apikey':c.key},
+   body:JSON.stringify({auth_code:code,code_verifier:verifier})});
+  try{j=await r.json();}catch(e){}
+ }catch(e){return {ok:false,err:'network'};}
+ if(r.ok&&j.access_token&&j.refresh_token)return {ok:true,j:j};
+ return {ok:false,err:String(j.error_code||j.error||j.msg||j.message||'').toLowerCase()};
 }
 /* Returns true only for a verified PKCE callback or a narrow
    email-link token callback. Direct tokens and state mismatches are
@@ -24448,22 +24530,46 @@ window.__edOAuthHandleUrl=async function(url,isWeb){
    if(p.error)return rejectCallback(isWeb);
    return false;
   }
+  var used=lastCode()===codeHash(p.code);
+  /* نفس الكود عولج سابقاً في هذا السياق والجلسة موجودة: لا رفض كاذب. */
+  if(used&&(sessAlive()||doneFlag())){
+   setHandoff('');if(isWeb)cleanWebUrl();
+   return true;
+  }
   var stored=storedPkce();
-  if(!stored||!sameStr(p.state,stored.state)||
-     Date.now()-(stored.at||0)>15*60*1000){
-   return rejectCallback(isWeb);
+  var stateOk=!!(stored&&sameStr(p.state,stored.state));
+  var fresh=stateOk&&(Date.now()-(stored.at||0)<=15*60*1000);
+  if(!fresh){
+   if(stateOk)clearPkce(); /* verifier مطابق لكن منتهي الصلاحية */
+   /* الكود وصل في سياق تخزين غير الذي بدأ الدخول (تبويب Chrome) وليس
+      نافذة التطبيق المثبّت: سلّمه للتطبيق بنقرة مستخدم بدل الرفض. */
+   if(isWeb&&!isStandalone()){
+    if(getHandoff()&&getHandoff()===String(p.state||''))return showHandoffExpired();
+    return showHandoff(p);
+   }
+   return rejectCallback(isWeb,!stateOk);
   }
   var verifier=stored.verifier;
   clearPkce(); /* one-time: verifier/state cannot be replayed */
-  var j=null;
-  try{j=await exchangeCode(p.code,verifier);}catch(e){}
-  if(!j)return rejectCallback(isWeb);
-  localStorage.setItem('dipl-en-sess',
-   JSON.stringify({access_token:j.access_token,refresh_token:j.refresh_token}));
-  try{localStorage.setItem(DONE_KEY,'1');}catch(e){}
-  if(isWeb)cleanWebUrl();
-  location.reload();
-  return true;
+  var res=null;
+  try{res=await exchangeCode(p.code,verifier);}catch(e){}
+  if(res&&res.ok){
+   markCode(p.code);
+   localStorage.setItem('dipl-en-sess',
+    JSON.stringify({access_token:res.j.access_token,refresh_token:res.j.refresh_token}));
+   try{localStorage.setItem(DONE_KEY,'1');}catch(e){}
+   setHandoff('');closeHandoff();
+   if(isWeb)cleanWebUrl();
+   location.reload();
+   return true;
+  }
+  /* رفض كاذب: الكود استُهلك للتو (تحميل مزدوج/إعادة تحميل) لكن الجلسة موجودة. */
+  if(/flow_state_not_found|flow_state_already_used|already_used|already used|invalid_grant|code.?used/.test(String((res&&res.err)||''))&&(sessAlive()||doneFlag())){
+   markCode(p.code);setHandoff('');
+   if(isWeb)cleanWebUrl();
+   return true;
+  }
+  return rejectCallback(isWeb);
  }catch(e){return rejectCallback(isWeb);}
 };
 window.__edOAuth={handleUrl:window.__edOAuthHandleUrl,
@@ -24479,6 +24585,27 @@ window.__edOAuth={handleUrl:window.__edOAuthHandleUrl,
   var u=window.__edOAuthPendingUrl;window.__edOAuthPendingUrl=null;
   window.__edOAuthHandleUrl(u,false);
  }
+ /* (c) عند الرجوع للتطبيق: لو صارت الجلسة موجودة (تخزين مشترك/تم الدخول
+    في المتصفح) أغلق البوابة وحدّث الرئيسية. لا يلمس أي شاشة أخرى. */
+ (function(){
+  var had=sessAlive();
+  function check(){
+   var ok=sessAlive();
+   if(ok&&!had){
+    var g=document.getElementById('gate');
+    if(g&&!g.hidden){
+     try{if(window.__gate&&window.__gate.close)window.__gate.close();}catch(e){}
+     try{if(window.__edRedesign&&window.__edRedesign.renderHome)window.__edRedesign.renderHome();}catch(e){}
+     toast2('تم تسجيل الدخول ✅');
+     try{if(typeof sbPull==='function'&&typeof sbPush==='function')sbPull(true).then(function(){return sbPush(true);});}catch(e){}
+    }
+   }
+   had=ok;
+  }
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')check();});
+  window.addEventListener('pageshow',check);
+  window.addEventListener('focus',check);
+ })();
  try{
   if(localStorage.getItem(DONE_KEY)==='1'){
    localStorage.removeItem(DONE_KEY);
