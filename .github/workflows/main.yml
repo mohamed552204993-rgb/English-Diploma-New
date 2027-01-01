@@ -41,6 +41,7 @@ jobs:
           mkdir -p "$PROJECT_DIR/native/android"
           cp build-patches/NativeTextToSpeechPlugin.java "$PROJECT_DIR/native/android/NativeTextToSpeechPlugin.java"
           cp build-patches/NativeFilePlugin.java "$PROJECT_DIR/native/android/NativeFilePlugin.java"
+          cp build-patches/AuthReturnPlugin.java "$PROJECT_DIR/native/android/AuthReturnPlugin.java"
           if [ ! -f "$PROJECT_DIR/native/android/MainActivity.java" ]; then
             cat > "$PROJECT_DIR/native/android/MainActivity.java" <<'JAVA'
           package com.englishdiploma.standalone;
@@ -50,6 +51,7 @@ jobs:
             @Override public void onCreate(Bundle savedInstanceState) {
               registerPlugin(NativeTextToSpeechPlugin.class);
               registerPlugin(NativeFilePlugin.class);
+              registerPlugin(AuthReturnPlugin.class);
               super.onCreate(savedInstanceState);
             }
           }
@@ -60,6 +62,12 @@ jobs:
           elif ! grep -q 'registerPlugin(NativeFilePlugin.class)' "$PROJECT_DIR/native/android/MainActivity.java"; then
             sed -i 's/registerPlugin(NativeTextToSpeechPlugin.class);/registerPlugin(NativeTextToSpeechPlugin.class);\n            registerPlugin(NativeFilePlugin.class);/' "$PROJECT_DIR/native/android/MainActivity.java"
           fi
+          # AuthReturn (deep-link return after Google/email sign-in) must be registered
+          # in both the freshly written and the pre-existing MainActivity.java.
+          if ! grep -q 'registerPlugin(AuthReturnPlugin.class)' "$PROJECT_DIR/native/android/MainActivity.java"; then
+            sed -i 's/registerPlugin(NativeFilePlugin.class);/registerPlugin(NativeFilePlugin.class);\n            registerPlugin(AuthReturnPlugin.class);/' "$PROJECT_DIR/native/android/MainActivity.java"
+          fi
+          grep -q 'registerPlugin(AuthReturnPlugin.class)' "$PROJECT_DIR/native/android/MainActivity.java"
           mkdir -p "$PROJECT_DIR/assets"
           cp "$PROJECT_DIR/resources/icon.png" "$PROJECT_DIR/assets/icon.png"
           cd "$PROJECT_DIR"
@@ -107,6 +115,45 @@ jobs:
               t=t.replace('</manifest>','    <uses-permission android:name="android.permission.USE_EXACT_ALARM" tools:node="remove" />\n</manifest>',1)
               m.write_text(t)
           PYEOF
+          # Auth deep link: com.englishdiploma.standalone://auth-callback returns the
+          # Google/email sign-in result to the installed app (idempotent).
+          python3 - <<'PYEOF'
+          import pathlib, re
+          m=pathlib.Path('android/app/src/main/AndroidManifest.xml');t=m.read_text()
+          if 'auth-callback' not in t or 'com.englishdiploma.standalone' not in t:
+              pat=re.compile(r'(<activity[^>]*android:name="(?:[A-Za-z0-9_.]*\.)?MainActivity"[^>]*>)(.*?)(</activity>)', re.S)
+              mm=pat.search(t)
+              if not mm:
+                  raise SystemExit('MainActivity element not found in AndroidManifest.xml')
+              filt=('\n            <intent-filter>\n'
+                    '                <action android:name="android.intent.action.VIEW" />\n'
+                    '                <category android:name="android.intent.category.DEFAULT" />\n'
+                    '                <category android:name="android.intent.category.BROWSABLE" />\n'
+                    '                <data android:scheme="com.englishdiploma.standalone" android:host="auth-callback" />\n'
+                    '            </intent-filter>\n        ')
+              t=t[:mm.end(2)]+filt+t[mm.end(2):]
+          if 'android.support.customtabs.action.CustomTabsService' not in t:
+              q=('    <queries>\n'
+                 '        <intent>\n'
+                 '            <action android:name="android.support.customtabs.action.CustomTabsService" />\n'
+                 '        </intent>\n'
+                 '    </queries>\n')
+              t=t.replace('</manifest>', q+'</manifest>',1)
+          m.write_text(t)
+          PYEOF
+          grep -q 'android:host="auth-callback"' "$MANIFEST"
+          grep -q 'android.intent.category.BROWSABLE' "$MANIFEST"
+          # androidx.browser for Chrome Custom Tabs (idempotent)
+          python3 - <<'PYEOF'
+          import pathlib
+          g=pathlib.Path('android/app/build.gradle');s=g.read_text()
+          if 'androidx.browser' not in s:
+              if 'dependencies {' not in s:
+                  raise SystemExit('dependencies block not found in android/app/build.gradle')
+              s=s.replace('dependencies {','dependencies {\n    implementation "androidx.browser:browser:1.8.0"',1)
+              g.write_text(s)
+          PYEOF
+          grep -q 'androidx.browser:browser' android/app/build.gradle
           sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' "$MANIFEST"
           grep -q 'android:allowBackup' "$MANIFEST" || sed -i 's/<application/<application android:allowBackup="false"/' "$MANIFEST"
           sed -i 's/ android:debuggable="[^"]*"//' "$MANIFEST"
@@ -134,6 +181,10 @@ jobs:
           cp native/android/MainActivity.java android/app/src/main/java/com/englishdiploma/standalone/MainActivity.java
           cp native/android/NativeTextToSpeechPlugin.java android/app/src/main/java/com/englishdiploma/standalone/NativeTextToSpeechPlugin.java
           cp native/android/NativeFilePlugin.java android/app/src/main/java/com/englishdiploma/standalone/NativeFilePlugin.java
+          cp native/android/AuthReturnPlugin.java android/app/src/main/java/com/englishdiploma/standalone/AuthReturnPlugin.java
+          grep -q 'registerPlugin(AuthReturnPlugin.class)' android/app/src/main/java/com/englishdiploma/standalone/MainActivity.java
+          grep -q 'android:host="auth-callback"' "$MANIFEST"
+          grep -q 'androidx.browser:browser' android/app/build.gradle
       - name: Build Android APK (unsigned)
         run: |
           set -euo pipefail

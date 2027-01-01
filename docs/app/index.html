@@ -15666,16 +15666,42 @@ window.__fndGames={G,KEYS,save,open,lastQ:null};
   window.__authRedirect = function () {
     return nativeReady ? 'com.englishdiploma.standalone://auth-callback' : (location.origin + location.pathname.replace(/index\.html$/, ''));
   };
+  /* يفتح رابط تسجيل الدخول (Supabase/Google) في Chrome Custom Tabs — متصفح حقيقي
+     بدل WebView — ثم يعود الرابط com.englishdiploma.standalone://auth-callback
+     إلى داخل التطبيق المثبّت. يرجع true إذا بدأ الفتح فعلاً. */
+  window.__edAuthOpen = function (url) {
+    if (!nativeReady || !plugin || !url) return false;
+    try {
+      var p = plugin.openAuth({ url: String(url) });
+      if (p && typeof p.catch === 'function') {
+        p.catch(function () { try { location.assign(String(url)); } catch (e) {} });
+      }
+      return true;
+    } catch (e) { return false; }
+  };
   if (!nativeReady) return;
+  var lastHandled = '';
   function handle(url) {
     try {
-      if (!url || url.indexOf('auth-callback') < 0) return;
+      if (!url) return;
+      url = String(url);
+      if (url.indexOf('auth-callback') < 0) return;
+      if (url === lastHandled) return;
+      lastHandled = url;
       if (window.__edOAuthHandleUrl) window.__edOAuthHandleUrl(url);
       else window.__edOAuthPendingUrl = url;
     } catch (e) {}
   }
   try { plugin.addListener('authReturn', function (data) { handle(data && data.url); }); } catch (e) {}
-  try { plugin.getLaunchUrl().then(function (data) { handle(data && data.url); }).catch(function () {}); } catch (e) {}
+  function pullLaunch() {
+    try { plugin.getLaunchUrl().then(function (data) { handle(data && data.url); }).catch(function () {}); } catch (e) {}
+  }
+  pullLaunch();
+  /* عند العودة للتطبيق من المتصفح: إن كان الـ WebView متوقفاً وقت وصول الرابط
+     نقرأ رابط الإطلاق مرة أخرى (المعالجة المكررة للرابط نفسه مُتجاهلة أعلاه). */
+  try { document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') pullLaunch(); }); } catch (e) {}
+  try { window.addEventListener('pageshow', pullLaunch); } catch (e) {}
+  try { window.addEventListener('focus', pullLaunch); } catch (e) {}
 })();
 </script>
 <script id="english-diploma-subscriptions">
@@ -24401,6 +24427,10 @@ window.__edOAuthStart=function(c,redirectBase){
    '&redirect_to='+encodeURIComponent(redirectTo)+
    '&code_challenge='+encodeURIComponent(challengeS256(verifier))+
    '&code_challenge_method=s256&state='+encodeURIComponent(state);
+  /* التطبيق المثبّت: افتح صفحة الدخول في Chrome Custom Tabs (متصفح حقيقي)
+     ثم يعود الرابط إلى التطبيق عبر com.englishdiploma.standalone://auth-callback.
+     الويب كما هو: location.assign. */
+  if(native&&typeof window.__edAuthOpen==='function'&&window.__edAuthOpen(target))return;
   location.assign(target);
  }catch(e){toast2('تعذّر بدء تسجيل الدخول. حاول مجدداً.');}
 };
@@ -24417,10 +24447,15 @@ function parseCallback(url){
 function cleanWebUrl(){
  try{history.replaceState(null,'',location.pathname);}catch(e){}
 }
+function isNativeApp(){
+ try{return !!(window.Capacitor&&typeof window.Capacitor.isNativePlatform==='function'&&window.Capacitor.isNativePlatform());}catch(e){return false;}
+}
 function rejectCallback(clean,keepPkce){
  if(!keepPkce)clearPkce();
  if(clean)cleanWebUrl();
- toast2('تم رفض رابط دخول غير موثّق. سجّل الدخول من جديد.');
+ /* في التطبيق المثبّت: رسالة واضحة بدل رسالة الرفض العامة للويب. */
+ if(isNativeApp())toast2('تعذّر إكمال تسجيل الدخول. أعد المحاولة.');
+ else toast2('تم رفض رابط دخول غير موثّق. سجّل الدخول من جديد.');
  return false;
 }
 /* ---- نقل الكود من تبويب المتصفح إلى التطبيق المثبّت + منع الرفض الكاذب ---- */
