@@ -24340,7 +24340,7 @@ if(window.__edPhaseB)return;window.__edPhaseB=true;
 function toast2(t){try{if(typeof toast==='function')toast(t);}catch(e){}}
 
 /* ================= 3) OAuth PKCE S256 + state ================= */
-var PKCE_KEY='dipl-en-oauth-pkce',DONE_KEY='dipl-en-oauth-done',LAST_KEY='dipl-en-oauth-last',HANDOFF_KEY='dipl-en-oauth-handoff';
+var PKCE_KEY='dipl-en-oauth-pkce',DONE_KEY='dipl-en-oauth-done',LAST_KEY='dipl-en-oauth-last',HANDOFF_KEY='dipl-en-oauth-handoff',DONEURL_KEY='dipl-en-oauth-done-url';
 var EMAIL_TYPES=['recovery','signup','invite','magiclink','email_change'];
 function b64url(bytes){
  var bin='';for(var i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
@@ -24548,6 +24548,10 @@ async function exchangeCode(code,verifier){
    rejected and never store a session. */
 window.__edOAuthHandleUrl=async function(url,isWeb){
  try{
+  /* نفس رابط الدخول (deep link) عولج بنجاح سابقاً في هذا الجهاز: لا تعِده
+     (يمنع إعادة تحميل/توست مكرر عند قراءة رابط الإطلاق مع كل عودة للتطبيق). */
+  var uh=codeHash(String(url||''));
+  try{if(localStorage.getItem(DONEURL_KEY)===uh)return true;}catch(e){}
   var p=parseCallback(String(url||''));
   if(p.at||p.rt){
    if(p.at&&p.rt&&EMAIL_TYPES.indexOf(p.type)>=0){
@@ -24556,6 +24560,7 @@ window.__edOAuthHandleUrl=async function(url,isWeb){
     if(p.type==='recovery'){
      try{sessionStorage.setItem('dipl-en-flow','recovery');}catch(e){}
     }
+    try{localStorage.setItem(DONEURL_KEY,uh);}catch(e){}
     if(isWeb)cleanWebUrl();else location.reload();
     return true;
    }
@@ -24568,6 +24573,7 @@ window.__edOAuthHandleUrl=async function(url,isWeb){
   var used=lastCode()===codeHash(p.code);
   /* نفس الكود عولج سابقاً في هذا السياق والجلسة موجودة: لا رفض كاذب. */
   if(used&&(sessAlive()||doneFlag())){
+   try{localStorage.setItem(DONEURL_KEY,uh);}catch(e){}
    setHandoff('');if(isWeb)cleanWebUrl();
    return true;
   }
@@ -24593,6 +24599,7 @@ window.__edOAuthHandleUrl=async function(url,isWeb){
    localStorage.setItem('dipl-en-sess',
     JSON.stringify({access_token:res.j.access_token,refresh_token:res.j.refresh_token}));
    try{localStorage.setItem(DONE_KEY,'1');}catch(e){}
+   try{localStorage.setItem(DONEURL_KEY,uh);}catch(e){}
    setHandoff('');closeHandoff();
    if(isWeb)cleanWebUrl();
    location.reload();
