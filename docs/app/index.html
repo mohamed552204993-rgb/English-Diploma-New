@@ -12285,7 +12285,18 @@ var VIEW2TAB={index:'learn',unit:'learn',lesson:'learn',exam:'learn',map:'learn'
 var own=null;            /* 'home' | 'practice' | 'progress' | 'profile' | null (legacy screen shown) */
 
 function tabNow(){return own||VIEW2TAB[safe(function(){return R.view;},'index')]||'learn';}
-function tabTitle(id){var t=TABS.filter(function(x){return x.id===id;})[0];return t?T(t.t[0],t.t[1]):'';}
+var NAV4=[ /* FIX-TABS-20270101: the only source for the 4 bottom tabs (same final look as before) */
+  {id:'home',       ic:'house',               t:['الرئيسية','Home']},
+  {id:'leaderboard',trophy:1,                 t:['المتصدرون','Leaderboard']},
+  {id:'practice',   ic:'target',              t:['التدريب','Practice']},
+  {id:'progress',   ic:'chart-no-axes-column',t:['العدادات','Stats']}
+];
+var NAV_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>';
+function navTabActive(cur){
+  var id=(document.body.classList.contains('edr-home')||document.body.classList.contains('edr-map'))?'home':cur;
+  return NAV4.some(function(x){return x.id===id;})?id:'';
+}
+function tabTitle(id){if(id==='learn')id='home';var t=NAV4.filter(function(x){return x.id===id;})[0]||TABS.filter(function(x){return x.id===id;})[0];return t?T(t.t[0],t.t[1]):'';}
 
 /* ---------- legacy bridges ---------- */
 function section(titleAr){
@@ -12571,7 +12582,7 @@ function buildChrome(){
 }
 function paint(){
   var top=$('#dsTop'),nav=$('#dsNav');if(!top||!nav)return;
-  var cur=tabNow(),view=own?'own':safe(function(){return R.view;},'index');
+  var cur=tabNow(),act=navTabActive(cur),view=own?'own':safe(function(){return R.view;},'index');
   document.body.setAttribute('data-view',view);document.body.setAttribute('data-tab',cur);
   var dark=safe(function(){return S.theme?S.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;},false);
   top.innerHTML='<button type="button" class="brand" data-top="home" aria-label="Madar English"><img src="'+window.__edLogoPng+'" alt="" width="32" height="32"><span>Madar English</span></button>'+
@@ -12582,7 +12593,7 @@ function paint(){
     '<button type="button" class="ibtn" data-top="theme" aria-label="'+T('تبديل المظهر','Toggle theme')+'">'+ic(dark?'sun':'moon')+'</button>';
   nav.setAttribute('aria-label',T('التنقل الرئيسي','Main navigation'));
   nav.innerHTML='<div class="brandblock"><img src="'+window.__edLogoPng+'" alt="" width="40" height="40"><div>Madar English'+(lang()==='ar'?'<small>منصة مدار لتعليم الإنجليزية</small>':'')+'</div></div>'+
-    TABS.map(function(t){return '<button type="button" class="nb" data-tab="'+t.id+'"'+(t.id===cur?' aria-current="page"':'')+'>'+ic(t.ic)+'<span>'+T(t.t[0],t.t[1])+'</span></button>';}).join('');
+    NAV4.map(function(t){return '<button type="button" class="nb" data-tab="'+t.id+'"'+(t.id===act?' aria-current="page"':'')+'>'+(t.trophy?'<span data-nav-icon="1" aria-hidden="true">'+NAV_TROPHY+'</span>':ic(t.ic))+'<span>'+T(t.t[0],t.t[1])+'</span></button>';}).join('');
   var skip=$('#dsSkip');if(skip)skip.textContent=T('تخطَّ إلى المحتوى','Skip to content');
 }
 function draw(){
@@ -16782,7 +16793,8 @@ css.textContent=
 '@media(max-width:380px){.edr-node{width:66px;height:66px}.edr-label{max-width:30%}.edr-label b{font-size:.85rem}}'+
 '@media(min-width:640px){.edr-page{padding:24px 28px 34px}.edr-map{max-width:640px}.edr-label{width:min(38%,240px);max-width:240px}.edr-exam{max-width:640px}}'+
 '@media(min-width:900px){body.edr-home #dsMain,body.edr-map #dsMain{width:100%;max-width:960px;margin-inline:auto}}'+
-'#dsTop#dsTop{padding-inline:6px!important;gap:2px!important}'+'#dsTop#dsTop .ibtn{width:34px!important;min-width:34px!important}'+'#dsTop#dsTop .ttl{flex:1 1 0;min-width:0;overflow:visible!important;text-overflow:clip!important;font-size:calc(13.5px*var(--ed-font-scale,1))!important}'+'#dsTop#dsTop .brand{display:none!important}'+'#dsTop#dsTop #edTopProf{width:34px!important;min-width:34px!important;padding:0!important;display:grid;place-items:center;margin-inline-end:auto}'+'@media(max-width:400px){#dsTop#dsTop .ttl{display:none!important}}'+'.edTopProfAv{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#0f766e,#14b8a6);color:#fff;display:grid;place-items:center;font:800 calc(14px*var(--ed-font-scale,1))/1 inherit}'+'#edTopProf[aria-current="page"]{border-color:#0f766e;box-shadow:0 0 0 2px rgba(15,118,110,.18)}';
+'#dsTop#dsTop{padding-inline:6px!important;gap:2px!important}'+'#dsTop#dsTop .ibtn{width:34px!important;min-width:34px!important}'+'#dsTop#dsTop .ttl{flex:1 1 0;min-width:0;overflow:visible!important;text-overflow:clip!important;font-size:calc(13.5px*var(--ed-font-scale,1))!important}'+'#dsTop#dsTop .brand{display:none!important}'+'#dsTop#dsTop #edTopProf{width:34px!important;min-width:34px!important;padding:0!important;display:grid;place-items:center;margin-inline-end:auto}'+'@media(max-width:400px){#dsTop#dsTop .ttl{display:none!important}}'+'.edTopProfAv{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#0f766e,#14b8a6);color:#fff;display:grid;place-items:center;font:800 calc(14px*var(--ed-font-scale,1))/1 inherit}'+'#edTopProf[aria-current="page"]{border-color:#0f766e;box-shadow:0 0 0 2px rgba(15,118,110,.18)}'+
+'#page .dsPage{animation:none!important}';
 document.head.appendChild(css);
 function boot(){
   enforce();
@@ -18753,7 +18765,7 @@ async function loadLeaderboard(){
     }));
     await Promise.all(jobs);
   }finally{state.loading=false;}
-  if(document.querySelector('[data-edlb]'))renderLeaderboard();
+  if(document.querySelector('[data-edlb]')&&!document.querySelector('[data-edlb3]'))renderLeaderboard();
 }
 function openLeaderboard(){renderLeaderboard();loadLeaderboard();}
 window.__edLeaderboard={open:openLeaderboard,recordXp:recordXp};
