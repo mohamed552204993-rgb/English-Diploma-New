@@ -1,0 +1,128 @@
+<!-- ed-screenless-review-v1: additive layer only; existing UI/functions unchanged -->
+<style id="ed-screenless-css">
+#edScreenless{position:fixed;inset:0;z-index:100060;background:rgba(15,23,42,.55);display:flex;align-items:flex-end;justify-content:center;padding:14px;box-sizing:border-box}
+#edScreenless .edsl-sheet{width:min(100%,480px);max-height:92dvh;overflow:auto;background:var(--paper,#fff);color:var(--ink,#172033);border:1px solid var(--line,#dbe2ea);border-radius:22px;padding:18px;box-sizing:border-box;box-shadow:0 18px 50px rgba(0,0,0,.28)}
+#edScreenless h2{margin:0 0 6px;font-size:1.25rem}#edScreenless p{line-height:1.8;margin:6px 0}
+#edScreenless .edsl-row{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+#edScreenless .edsl-choice{flex:1 1 0;min-height:52px}#edScreenless .is-selected{outline:3px solid color-mix(in srgb,var(--accent,#2563eb) 45%,transparent)}
+#edScreenless .edsl-current{direction:ltr;text-align:center;font-size:1.15rem;font-weight:700;line-height:1.6;min-height:54px;display:flex;align-items:center;justify-content:center;padding:10px;border:1px solid var(--line,#dbe2ea);border-radius:16px;background:var(--paper-2,#f6f8fb)}
+#edScreenless .edsl-meta{text-align:center;opacity:.82}#edScreenless .edsl-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+#edScreenless .edsl-actions .dsbtn{flex:1 1 100px;min-height:50px}#edScreenless .edsl-wide{width:100%;min-height:52px}
+@media(max-width:380px){#edScreenless{padding:8px}#edScreenless .edsl-sheet{padding:14px;border-radius:18px}}
+</style>
+<script id="ed-screenless-js">
+(function(){'use strict';if(window.__edScreenless)return;
+var LS='ed-screenless-free-v1',FREE_SECONDS=300,root=null,session=null,audio=null,tickTimer=0,urlCache={},silentCache={};
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function clean(s){return String(s==null?'':s).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();}
+function english(s){s=clean(s);return /[A-Za-z]{2,}/.test(s)&&!/[؀-ۿ]/.test(s)&&s.length<=200?s:'';}
+function isPro(){try{return window.__edIsPro===true||(typeof window.__edIsPro==='function'&&window.__edIsPro())||!!(window.__edProGate&&window.__edProGate.isPro&&window.__edProGate.isPro());}catch(e){return false;}}
+function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function freeUsed(){try{var x=JSON.parse(localStorage.getItem(LS)||'{}');return x.date===today()?Math.min(FREE_SECONDS,Math.max(0,Number(x.seconds)||0)):0;}catch(e){return 0;}}
+function saveFree(sec){try{localStorage.setItem(LS,JSON.stringify({date:today(),seconds:Math.min(FREE_SECONDS,Math.max(0,sec))}));}catch(e){}}
+function exampleFromWhy(why,say){var parts=clean(why).split(/\s[—–-]\s/);for(var i=parts.length-1;i>=0;i--){var x=english(parts[i]);if(x&&x.split(/\s+/).length>2&&x.toLowerCase()!==String(say||'').toLowerCase())return x;}return '';}
+function spokenFromItem(it){if(!it)return'';var ex=exampleFromWhy(it.why,it.say);if(ex)return ex;var cands=[it.say,it.answer,it.o&&typeof it.a==='number'?it.o[it.a]:'',it.q];for(var i=0;i<cands.length;i++){var x=english(cands[i]);if(x)return x;}return'';}
+function buildQueue(pro){var out=[],seen={};function add(text,src){text=english(text);if(!text)return;var k=text.toLowerCase();if(seen[k])return;seen[k]=1;out.push({text:text,src:src});}
+ if(pro){try{var items=(typeof S!=='undefined'&&S.errBook&&S.errBook.items)||{};Object.keys(items).map(function(id){return items[id];}).filter(Boolean).sort(function(a,b){return((b.n||1)-(a.n||1))||((b.t||0)-(a.t||0));}).forEach(function(it){add(it.say||it.answer,'دفتر أخطائي');});}catch(e){}}
+ try{if(window.__edSRS&&window.__edSRS.due&&window.__edSRS.buildItem){window.__edSRS.due().slice(0,160).forEach(function(id){try{add(spokenFromItem(window.__edSRS.buildItem(id,0)),'المراجعة المتباعدة');}catch(e){}});}}catch(e){}
+ return out.slice(0,120);}
+function normalize(t){return String(t||'').normalize('NFKC').replace(/[​-‏⁠﻿­]/g,'').replace(/[‘’‛]/g,"'").replace(/[“”]/g,'"').replace(/\s+/g,' ').trim();}
+function sha(text){if(!window.crypto||!crypto.subtle)return Promise.resolve(null);return crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)).then(function(d){return Array.from(new Uint8Array(d)).map(function(b){return b.toString(16).padStart(2,'0');}).join('');}).catch(function(){return null;});}
+function cacheKeys(text,slow){var base='https://seerwlfzfbiunhghynch.supabase.co/functions/v1/tts?lang=en-US';return[base+'&voice=female'+(slow?'&pace=slow':'')+'&v=8&text='+encodeURIComponent(text),base+'&rate='+(slow?'0.495':'0.9')+'&voice=female'+(slow?'&pace=slow':'')+'&v=8&text='+encodeURIComponent(text)];}
+function blobUrl(resp){return resp&&resp.ok?resp.blob().then(function(b){return b&&b.size>100?URL.createObjectURL(b):null;}):Promise.resolve(null);}
+function storedAudio(text,slow){var key=(slow?'slow|':'normal|')+text;if(urlCache[key])return urlCache[key];
+ urlCache[key]=(function(){var fromCache=Promise.resolve(null);
+  if(window.caches){fromCache=caches.open('english-diploma-audio-v1').then(function(c){var keys=cacheKeys(text,slow);return c.match(keys[0]).then(function(h){return h||c.match(keys[1]);});}).then(blobUrl).catch(function(){return null;});}
+  return fromCache.then(function(u){if(u)return u;
+   /* Stored-only by construction: read the public Storage object directly.
+      This layer never calls the TTS function, so a miss cannot generate
+      a new AWS/Gemini clip. */
+   return sha('en|Ruth|'+(slow?'slow|':'')+normalize(text)).then(function(hash){if(!hash)return null;
+    var cfg=(window.SUPABASE_CONFIG&&window.SUPABASE_CONFIG.url)||'https://seerwlfzfbiunhghynch.supabase.co';
+    var url=cfg.replace(/\/$/,'')+'/storage/v1/object/public/tts-audio/v1/Ruth-generative'+(slow?'-slow':'')+'/'+hash+'.mp3';
+    return fetch(url,{method:'GET',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',cache:'force-cache'}).then(blobUrl).catch(function(){return null;});});
+  }).then(function(u){if(!u){try{var data=(typeof AUDIO!=='undefined'&&AUDIO[text])||null;if(data&&!slow)u='data:audio/mpeg;base64,'+data;}catch(e){}}return u;});
+ })();return urlCache[key];}
+function silentUrl(seconds){var key=Math.round(seconds*10);if(silentCache[key])return silentCache[key];var rate=8000,n=Math.max(1,Math.round(rate*seconds)),buf=new ArrayBuffer(44+n*2),v=new DataView(buf);
+ function str(o,s){for(var i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));}str(0,'RIFF');v.setUint32(4,36+n*2,true);str(8,'WAVE');str(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,n*2,true);
+ silentCache[key]=URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));return silentCache[key];}
+function fmt(sec){sec=Math.max(0,Math.ceil(sec));return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');}
+function elapsed(){if(!session)return 0;return session.accumulated+(session.paused||!session.segmentStart?0:(Date.now()-session.segmentStart)/1000);}
+function remaining(){return session?Math.max(0,session.duration-elapsed()):0;}
+function setText(id,text){var el=root&&root.querySelector(id);if(el)el.textContent=text;}
+function paint(){if(!root||!session)return;var item=session.queue[session.index];
+ setText('#edslCurrent',item?item.text:'');setText('#edslPhase',session.paused?'متوقفة مؤقتًا':session.phaseLabel||'');
+ setText('#edslMeta','المتبقي '+fmt(remaining())+' · أكملت '+session.played+' · تخطّينا '+session.skipped+' بلا صوت مخزّن');
+ var b=root.querySelector('#edslPause');if(b)b.textContent=session.paused?'استئناف':'إيقاف مؤقت';}
+function persistFree(){if(session&&!session.pro)saveFree(session.freeStart+elapsed());}
+function stopOtherAudio(){try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}try{document.querySelectorAll('audio').forEach(function(a){if(a!==audio)a.pause();});}catch(e){}}
+function mediaSession(item){try{if(!('mediaSession' in navigator))return;navigator.mediaSession.metadata=new MediaMetadata({title:item?item.text:'مراجعة بدون شاشة',artist:'مدار لغة',album:'مراجعة بدون شاشة'});
+ navigator.mediaSession.playbackState=session&&session.paused?'paused':'playing';
+ navigator.mediaSession.setActionHandler('play',function(){resume();});navigator.mediaSession.setActionHandler('pause',function(){pause();});
+ navigator.mediaSession.setActionHandler('nexttrack',function(){skip();});navigator.mediaSession.setActionHandler('stop',function(){finish('أوقفت الجلسة.');});}catch(e){}}
+function clearMedia(){try{if('mediaSession' in navigator){navigator.mediaSession.playbackState='none';navigator.mediaSession.metadata=null;}}catch(e){}}
+function cleanupUrls(){Object.keys(urlCache).forEach(function(k){urlCache[k].then(function(u){if(u&&u.indexOf('blob:')===0)URL.revokeObjectURL(u);}).catch(function(){});});urlCache={};
+ Object.keys(silentCache).forEach(function(k){URL.revokeObjectURL(silentCache[k]);});silentCache={};}
+function finish(message){if(!session)return;persistFree();session.gen++;if(audio){audio.onended=null;audio.onerror=null;audio.pause();audio.removeAttribute('src');}
+ clearInterval(tickTimer);tickTimer=0;var played=session.played,skipped=session.skipped;session=null;clearMedia();cleanupUrls();
+ if(root){var body=root.querySelector('.edsl-body');if(body)body.innerHTML='<p>'+esc(message||'انتهت الجلسة.')+'</p><p class="edsl-meta">أكملت '+played+' عنصرًا'+(skipped?' · تخطّينا '+skipped+' بلا صوت مخزّن':'')+'.</p><button type="button" class="dsbtn edsl-wide" id="edslClose2">إغلاق</button>';
+  var c=root.querySelector('#edslClose2');if(c)c.onclick=close;}}
+function close(){if(session){finish('أوقفت الجلسة.');}if(root){root.remove();root=null;}}
+function prefetch(from){if(!session)return;for(var i=0;i<5;i++){var item=session.queue[(from+i)%session.queue.length];if(item){storedAudio(item.text,false);storedAudio(item.text,true);}}}
+function playSrc(src,rate,label,onDone,onError){if(!session)return;var gen=session.gen;session.phaseLabel=label;paint();
+ audio.onended=function(){if(session&&gen===session.gen&&!session.paused)onDone();};
+ audio.onerror=function(){if(session&&gen===session.gen&&!session.paused)onError();};
+ audio.src=src;audio.playbackRate=rate;try{audio.preservesPitch=true;audio.webkitPreservesPitch=true;}catch(e){}
+ var p=audio.play();if(p&&p.catch)p.catch(function(){if(session&&gen===session.gen&&!session.paused)onError();});}
+function nextItem(){if(!session)return;if(remaining()<=0){finish('انتهى وقت الجلسة. أحسنت!');return;}
+ session.index++;if(session.index>=session.queue.length){session.index=0;session.cycle++;if(session.queue.length>1){var last=session.queue[session.queue.length-1];session.queue.sort(function(){return Math.random()-.5;});if(session.queue[0]===last){var t=session.queue[0];session.queue[0]=session.queue[1];session.queue[1]=t;}}}
+ playItem();}
+function playItem(){if(!session||session.paused)return;if(remaining()<=0){finish('انتهى وقت الجلسة. أحسنت!');return;}
+ var item=session.queue[session.index],gen=++session.gen;prefetch(session.index);mediaSession(item);paint();
+ storedAudio(item.text,false).then(function(normal){if(!session||gen!==session.gen||session.paused)return;
+  if(!normal){session.skipped++;if(session.skipped>=session.queue.length&&session.played===0){finish('ما لقيت صوتًا مخزّنًا لعناصرك المستحقة، فما شغّلت شيئًا ولا ولّدت صوتًا جديدًا.');return;}nextItem();return;}
+  playSrc(normal,1,'استمع…',function(){if(!session||gen!==session.gen)return;
+   var pauseSec=Math.min(4,Math.max(1.4,item.text.split(/\s+/).length*.38));
+   playSrc(silentUrl(pauseSec),1,'كرّرها بصوتك…',function(){if(!session||gen!==session.gen)return;
+    storedAudio(item.text,true).then(function(slow){if(!session||gen!==session.gen||session.paused)return;
+     var done=function(){if(!session||gen!==session.gen)return;session.played++;paint();
+      playSrc(silentUrl(.7),1,'التالي…',function(){nextItem();},function(){nextItem();});};
+     if(slow)playSrc(slow,1,'استمع ببطء…',done,function(){playSrc(normal,.55,'استمع ببطء…',done,done);});
+     else playSrc(normal,.55,'استمع ببطء…',done,done);});
+   },function(){nextItem();});
+  },function(){session.skipped++;nextItem();});
+ });}
+function pause(){if(!session||session.paused)return;session.accumulated=elapsed();session.segmentStart=0;session.paused=true;session.gen++;if(audio)audio.pause();persistFree();mediaSession(session.queue[session.index]);paint();}
+function resume(){if(!session||!session.paused)return;session.paused=false;session.segmentStart=Date.now();mediaSession(session.queue[session.index]);paint();
+ if(audio&&audio.src&&!audio.ended){var p=audio.play();if(p&&p.catch)p.catch(function(){playItem();});}else playItem();}
+function skip(){if(!session)return;session.gen++;if(audio)audio.pause();if(session.paused){session.paused=false;session.segmentStart=Date.now();}nextItem();}
+function start(minutes){var pro=isPro();if(minutes>5&&!pro){try{if(window.__edProGate&&window.__edProGate.upgrade)window.__edProGate.upgrade();}catch(e){}return;}
+ var queue=buildQueue(pro);if(!queue.length){showMessage('ما عندك عناصر مستحقة الآن للمراجعة. أكمل درسًا أو راجع لاحقًا، وبتظهر هنا كلماتك وجملك المستحقة.');return;}
+ var duration=minutes*60,freeStart=freeUsed();if(!pro){duration=Math.min(duration,FREE_SECONDS-freeStart);if(duration<=0){showMessage('خلصت خمس دقائقك المجانية اليوم. الجلسات الأطول وأولوية دفتر الأخطاء للاحترافي.');return;}}
+ stopOtherAudio();audio=new Audio();audio.preload='auto';audio.setAttribute('playsinline','');
+ session={queue:queue,index:-1,cycle:0,duration:duration,accumulated:0,segmentStart:Date.now(),paused:false,played:0,skipped:0,gen:0,pro:pro,freeStart:freeStart,phaseLabel:'نجهّز الصوت المخزّن…'};
+ renderSession();clearInterval(tickTimer);tickTimer=setInterval(function(){if(!session)return;persistFree();paint();if(remaining()<=0)finish('انتهى وقت الجلسة. أحسنت!');},500);
+ nextItem();}
+function showMessage(msg){if(!root)return;var body=root.querySelector('.edsl-body');if(body)body.innerHTML='<p>'+esc(msg)+'</p><button type="button" class="dsbtn edsl-wide" id="edslBack">رجوع</button>';
+ var b=root.querySelector('#edslBack');if(b)b.onclick=function(){renderHome();};}
+function renderSession(){var body=root.querySelector('.edsl-body');body.innerHTML='<div class="edsl-current" id="edslCurrent" dir="ltr"></div><p class="edsl-meta" id="edslPhase"></p><p class="edsl-meta" id="edslMeta"></p><div class="edsl-actions"><button type="button" class="dsbtn" id="edslPause">إيقاف مؤقت</button><button type="button" class="dsbtn ghost" id="edslSkip">تخطي</button><button type="button" class="dsbtn ghost" id="edslStop">إنهاء</button></div><p class="edsl-meta">اقفل الشاشة وامشِ؛ التحكم يظهر في إشعار الوسائط إن دعمه جهازك.</p>';
+ root.querySelector('#edslPause').onclick=function(){session&&session.paused?resume():pause();};
+ root.querySelector('#edslSkip').onclick=skip;root.querySelector('#edslStop').onclick=function(){finish('أوقفت الجلسة.');};paint();}
+function renderHome(){var pro=isPro(),queue=buildQueue(pro),left=Math.max(0,FREE_SECONDS-freeUsed()),body=root.querySelector('.edsl-body');
+ body.innerHTML='<p>اسمع الجملة، كرّرها بصوتك في الوقفة، ثم اسمعها ببطء. بدون نظر للشاشة.</p>'+
+ '<p class="edsl-meta">'+(queue.length?(pro?'نبدأ بدفتر أخطائك ثم المراجعة المتباعدة.':'من مراجعتك المتباعدة المستحقة.'):'ما عندك عناصر مستحقة الآن.')+'</p>'+
+ '<div class="edsl-row">'+[5,10,15].map(function(m){var locked=m>5&&!pro;return '<button type="button" class="dsbtn '+(m===5?'':'ghost ')+'edsl-choice" data-edsl-min="'+m+'">'+m+' دقائق'+(locked?'<br><small>احترافي</small>':'')+'</button>';}).join('')+'</div>'+
+ '<p class="edsl-meta">'+(pro?'أنت احترافي: الجلسات الأطول وأولوية دفتر الأخطاء مفتوحة.':'المجاني اليوم: '+fmt(left)+' متبقية من 5 دقائق. 10 و15 دقيقة وأولوية دفتر الأخطاء للاحترافي.')+'</p>'+
+ '<p class="edsl-meta">الصوت من المخزّن فقط؛ ما نولّد صوتًا جديدًا.</p>';
+ body.querySelectorAll('[data-edsl-min]').forEach(function(b){b.onclick=function(){start(Number(b.getAttribute('data-edsl-min')));};});}
+function open(){if(root)return;root=document.createElement('div');root.id='edScreenless';root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','مراجعة بدون شاشة');
+ root.innerHTML='<div class="edsl-sheet"><h2>🎧 مراجعة بدون شاشة</h2><div class="edsl-body"></div><div class="edsl-actions"><button type="button" class="dsbtn ghost" id="edslClose">إغلاق</button></div></div>';
+ document.body.appendChild(root);root.querySelector('#edslClose').onclick=close;
+ root.addEventListener('click',function(e){if(e.target===root)close();});renderHome();}
+document.addEventListener('click',function(e){var t=e.target&&e.target.closest?e.target.closest('[data-ed-screenless]'):null;
+ if(t){e.preventDefault();e.stopPropagation();open();return;}
+ if(session&&root&&!root.contains(e.target)&&e.target.closest&&e.target.closest('[data-tab],[data-nav],nav'))close();},true);
+window.addEventListener('beforeunload',function(){persistFree();});
+window.__edScreenless={open:open,close:close,state:function(){return{open:!!root,playing:!!session,paused:!!(session&&session.paused),played:session?session.played:0,skipped:session?session.skipped:0,remaining:remaining(),freeUsed:freeUsed(),queue:session?session.queue.map(function(x){return x.text;}):buildQueue(isPro()).map(function(x){return x.text;})};}};
+})();
+</script>
