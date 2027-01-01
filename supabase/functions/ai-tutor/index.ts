@@ -235,6 +235,44 @@ async function handle(req: Request, ctx: { stage: string }): Promise<Response> {
     if (ban.data.banned === true) return json({ error: "account_banned" }, 403);
   }
 
+  // MADAR: the AI tutor is closed to everyone except the owner's admin
+  // account (public.ed_support_admins). This is a server-side gate: the app
+  // only hides the buttons. Fails CLOSED — a missing service key, an
+  // unreachable table or any read error refuses the request (403).
+  ctx.stage = "admin_gate";
+  {
+    const svcA = env("SUPABASE_SERVICE_ROLE_KEY");
+    const rawEmail = (user as { email?: unknown }).email;
+    const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
+    let allowed = false;
+    if (!svcA) {
+      console.error("admin_gate_not_configured");
+    } else if (email) {
+      try {
+        const admRes = await fetch(
+          `${supabaseUrl}/rest/v1/ed_support_admins?select=email&email=ilike.${encodeURIComponent(email)}&limit=1`,
+          {
+            headers: { apikey: svcA, Authorization: `Bearer ${svcA}`, Accept: "application/json" },
+            signal: AbortSignal.timeout(10000),
+          },
+        );
+        if (admRes.ok) {
+          const rows = await admRes.json().catch(() => null);
+          if (Array.isArray(rows)) {
+            allowed = rows.some(
+              (r) => String((r as { email?: unknown })?.email ?? "").trim().toLowerCase() === email,
+            );
+          }
+        } else {
+          console.error("admin_gate_failed", admRes.status);
+        }
+      } catch (e) {
+        console.error("admin_gate_unavailable", e instanceof Error ? e.name : String(e));
+      }
+    }
+    if (!allowed) return json({ error: "ai_tutor_soon", coming_soon: true }, 403);
+  }
+
   ctx.stage = "payload";
   let payload: {
     messages?: Array<{ role: string; content: string }>;

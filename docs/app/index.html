@@ -13289,6 +13289,203 @@ function open(){
 window.__dsx=window.__dsx||{};window.__dsx.search=open;
 })();
 </script>
+<script id="english-diploma-ai-soon">
+/* ==========================================================================
+   MADAR — «المدرس الذكي قريباً»
+   The AI tutor (Edge Function `ai-tutor`) is closed for every account except
+   the owner's admin account, and the server refuses everyone else too.
+   This layer only handles the interface: every AI entry is disabled and
+   labelled «قريباً», and no request ever leaves a non-admin device.
+   Fail-closed: only a confirmed admin (support whoami → is_admin === true)
+   is treated as allowed; every other state blocks.
+   ========================================================================== */
+(function(){
+'use strict';
+if(window.__edAiSoon)return;
+var STORE='ed-ai-admin-v1';
+var st='unknown';            /* unknown | yes | no */
+var tok='',lastTry=0,busy=false,blockedAt=0,decorating=false;
+var AI_RE=/المدرس الذكي|المدرّس الذكي|مدرّس الذكاء|قيّم محادثتي|خطة مذاكرة|المحادثة الصوتية/;
+var SEL='[data-act="x:tutor"],[data-sp="ai"],[data-wp="ai"],[data-ai="1"],[data-vc-tile]';
+
+function sess(){try{return JSON.parse(localStorage.getItem('dipl-en-sess')||'null');}catch(e){return null;}}
+function tail(t){return String(t||'').slice(-24);}
+function soon(){return st!=='yes';}
+function cfg(){return window.SUPABASE_CONFIG||{};}
+
+/* ---- remember the last confirmed answer per session token (UI only) ---- */
+function cacheGet(t){try{var j=JSON.parse(localStorage.getItem(STORE)||'null');if(j&&j.t===t&&Date.now()-(j.at||0)<10*60*1000)return !!j.a;}catch(e){}return null;}
+function cacheSet(t,a){try{localStorage.setItem(STORE,JSON.stringify({t:t,a:a?1:0,at:Date.now()}));}catch(e){}}
+
+/* ---- 1) network gate: non-admin requests to ai-tutor never leave the device ---- */
+var rawFetch=window.fetch;
+window.fetch=function(input,init){
+  var u='';try{u=typeof input==='string'?input:(input&&input.url)||'';}catch(e){}
+  if(u.indexOf('/functions/v1/ai-tutor')>=0&&soon()){
+    blockedAt=Date.now();
+    var body=JSON.stringify({error:'ai_tutor_soon',coming_soon:true,message:'المدرس الذكي قريباً'});
+    try{return Promise.resolve(new Response(body,{status:403,headers:{'Content-Type':'application/json'}}));}
+    catch(e){return Promise.resolve({ok:false,status:403,json:function(){return Promise.resolve({error:'ai_tutor_soon',coming_soon:true});},text:function(){return Promise.resolve(body);}});}
+  }
+  return rawFetch.apply(this,arguments);
+};
+/* helpers used by the app's own error texts */
+window.__edAiSoonBlocked=function(){return !!blockedAt&&Date.now()-blockedAt<8000;};
+window.__edAiSoonMsg=function(){return soon()?'المدرس الذكي قريباً.':'';};
+
+/* ---- 2) who is the account? ---- */
+function apply(){decorateAll();}
+function check(force){
+  var s=sess(),t=s&&s.access_token?tail(s.access_token):'';
+  if(t!==tok){
+    tok=t;busy=false;lastTry=0;
+    if(!t){st='no';apply();return;}
+    var c=cacheGet(t);
+    st=c===null?'unknown':(c?'yes':'no');
+    apply();
+  }
+  if(!t){if(st!=='no'){st='no';apply();}return;}
+  var now=Date.now();
+  if(busy)return;
+  if(!force&&now-lastTry<(st==='unknown'?1200:60000))return;
+  var k=cfg();
+  if(!k.url||!k.key){if(st!=='no'){st='no';apply();}return;}
+  lastTry=now;busy=true;
+  try{
+    rawFetch(String(k.url).replace(/\/$/,'')+'/functions/v1/support',{method:'POST',
+      headers:{'Content-Type':'application/json','apikey':k.key,'Authorization':'Bearer '+(sess()||{}).access_token},
+      body:JSON.stringify({action:'whoami'})})
+    .then(function(r){return r.json();})
+    .then(function(j){busy=false;
+      if(j&&typeof j.is_admin==='boolean'){
+        var a=!!j.is_admin;cacheSet(tok,a);
+        var ns=a?'yes':'no';if(ns!==st){st=ns;apply();}
+      }else{busy=false;}
+    })
+    .catch(function(){busy=false;});
+  }catch(e){busy=false;}
+}
+
+/* ---- 3) interface: disabled + «قريباً» ---- */
+function css(){
+  if(document.getElementById('edAiSoonCss'))return;
+  var s=document.createElement('style');s.id='edAiSoonCss';
+  s.textContent='.ed-ai-soon{opacity:.55!important;cursor:not-allowed!important;filter:grayscale(.35)}'+
+   '.ed-ai-soon:active{transform:none!important}'+
+   '.edhi-tile.ed-ai-soon{opacity:1!important;filter:none!important}'+
+   '.edhi-tile.ed-ai-soon .edhi-ico{opacity:.45;filter:grayscale(.45)}'+
+   '.edhi-tile.ed-ai-soon .edhi-lab{opacity:.6}'+
+   '.ed-ai-chip{position:absolute;top:-5px;inset-inline-end:calc(50% - 40px);z-index:3;display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;line-height:1.5;background:linear-gradient(180deg,#fbbf24,#f59e0b);color:#1f2937;box-shadow:0 2px 6px rgba(245,158,11,.4);pointer-events:none}'+
+   '@media(max-width:380px){.ed-ai-chip{inset-inline-end:calc(50% - 37px)}}'+
+   '.ed-ai-badge{display:inline-block;margin-inline-start:6px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:800;line-height:1.7;background:#f59e0b;color:#1f2937;vertical-align:middle;pointer-events:none}'+
+   '.ed-ai-soon .ed-ai-badge{background:#f59e0b;color:#1f2937}';
+  (document.head||document.documentElement).appendChild(s);
+}
+function mark(el){
+  if(!el||el.nodeType!==1||el.hasAttribute('data-ai-soon'))return;
+  el.setAttribute('data-ai-soon','1');
+  el.classList.add('ed-ai-soon');
+  el.setAttribute('aria-disabled','true');
+  el.setAttribute('tabindex','-1');
+  var b=document.createElement('span');
+  b.className=el.classList.contains('edhi-tile')?'ed-ai-chip':'ed-ai-badge';
+  b.textContent='قريباً';
+  el.appendChild(b);
+}
+function unmark(el){
+  el.removeAttribute('data-ai-soon');el.classList.remove('ed-ai-soon');el.removeAttribute('aria-disabled');el.removeAttribute('tabindex');
+  var b=el.querySelectorAll(':scope>.ed-ai-badge,:scope>.ed-ai-chip');for(var i=0;i<b.length;i++)b[i].remove();
+}
+function aiText(el){
+  if(!el||el.nodeType!==1)return false;
+  var tag=el.tagName;
+  var ok=(tag==='BUTTON'||tag==='A'||tag==='LABEL'||el.classList.contains('dsbtn')||el.classList.contains('ex-btn')||el.classList.contains('edhi-tile')||el.getAttribute('role')==='button'||el.hasAttribute('data-act')||el.hasAttribute('data-sp')||el.hasAttribute('data-wp')||el.hasAttribute('data-ai')||el.hasAttribute('data-vc-tile'));
+  if(!ok)return false;
+  var t=(el.textContent||'').trim();
+  return t.length>0&&t.length<=80&&AI_RE.test(t);
+}
+function decorateAll(){
+  if(decorating)return;decorating=true;
+  try{
+    css();
+    if(!soon()){
+      var old=document.querySelectorAll('[data-ai-soon]');
+      for(var i=0;i<old.length;i++)unmark(old[i]);
+      return;
+    }
+    var nodes=document.querySelectorAll(SEL);
+    for(var a=0;a<nodes.length;a++)mark(nodes[a]);
+    /* dynamic AI buttons (dictionary «بالمدرس الذكي», exam boxes, …) */
+    var all=document.querySelectorAll('button,a,.dsbtn,.ex-btn,.edhi-tile,[role="button"],[data-act]');
+    for(var k=0;k<all.length;k++){
+      var el=all[k];
+      if(el.hasAttribute('data-ai-soon'))continue;
+      if(el.closest&&el.closest('.ed-tr-wrap,#cl'))continue;
+      if(aiText(el))mark(el);
+    }
+  }catch(e){}
+  finally{decorating=false;}
+}
+
+/* clicks on an AI entry are stopped before any handler runs */
+document.addEventListener('click',function(e){
+  if(!soon())return;
+  var t=e.target;
+  if(!t||!t.closest)return;
+  var el=null;
+  try{el=t.closest(SEL);}catch(_){}
+  if(!el){
+    var c=t.closest('button,a,.dsbtn,.ex-btn,[role="button"],[data-act]');
+    if(c&&!(c.closest&&c.closest('.ed-tr-wrap,#cl'))&&aiText(c))el=c;
+  }
+  if(!el)return;
+  e.preventDefault();e.stopPropagation();
+  if(e.stopImmediatePropagation)e.stopImmediatePropagation();
+  try{if(typeof window.toast==='function')window.toast('المدرس الذكي قريباً');}catch(_){}
+},true);
+
+/* the tutor overlay is also guarded directly */
+try{
+  var dsx=window.__dsx=window.__dsx||{};
+  var _tut=dsx.tutor;
+  function guardTutor(fn){
+    if(typeof fn!=='function')return fn;
+    return function(){
+      if(soon()){try{if(typeof window.toast==='function')window.toast('المدرس الذكي قريباً');}catch(_){}return;}
+      return fn.apply(this,arguments);
+    };
+  }
+  try{
+    Object.defineProperty(dsx,'tutor',{configurable:true,enumerable:true,
+      get:function(){return _tut;},
+      set:function(f){_tut=guardTutor(f);}});
+  }catch(e){dsx.tutor=guardTutor(_tut);}
+  if(typeof _tut==='function')dsx.tutor=_tut;
+}catch(e){}
+
+/* ---- 4) clock: session changes, admin answer, re-decorating ---- */
+var lastScan=0;
+function tick(){
+  try{
+    check(false);
+    var now=Date.now();
+    if(soon()&&now-lastScan>900&&!document.hidden){lastScan=now;decorateAll();}
+  }catch(e){}
+}
+setInterval(tick,1000);
+try{window.addEventListener('ed-sess-change',function(){lastTry=0;check(true);});}catch(e){}
+try{window.addEventListener('storage',function(ev){if(ev&&ev.key==='dipl-en-sess'){lastTry=0;check(true);}});}catch(e){}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',tick);else tick();
+
+window.__edAiSoon={
+  soon:soon,
+  admin:function(){return st==='yes';},
+  refresh:function(){lastTry=0;check(true);},
+  decorate:decorateAll,
+  state:function(){return st;}
+};
+})();
+</script>
 <script>/* ==========================================================================
    English Diploma — AI tutor (Phase 2)
    A real model-backed tutor. The browser never sees an AI key: it calls the
@@ -17174,6 +17371,8 @@ function dictBind(el){
 function dictAi(q,out){
  var hit=dictCacheGet(q);
  if(hit){out.innerHTML=dictCard(hit);dictBind(out);return;}
+ if(window.__edAiSoon&&window.__edAiSoon.soon()){
+  out.innerHTML='<div class="card" style="margin-top:10px">المدرس الذكي قريباً — جرّب كلمة من قاموس التطبيق المجاني.</div>';return;}
  var sess=null;try{sess=JSON.parse(localStorage.getItem('dipl-en-sess'));}catch(e){}
  var cfg=window.SUPABASE_CONFIG;
  function fail(m){out.innerHTML='<div class="card" style="margin-top:10px">'+esc(m)+'</div>';}
@@ -17627,7 +17826,8 @@ async function correctWriting(l,el){
    (local.notes.length?'':'<p>لم أجد أخطاء أساسية في الفحص المحلي.</p>')+
    '<p style="opacity:.8">'+esc(reason)+' هذا تصحيح قواعد وإملاء أساسي داخل التطبيق، وليس تصحيح المدرس الذكي.</p>');
  }
- if(!sess||!sess.access_token||!cfg||!cfg.url){fallback('سجّل الدخول ليصحّح لك المدرس الذكي تصحيحاً كاملاً.');}
+ if(window.__edAiSoon&&window.__edAiSoon.soon()){fallback('المدرس الذكي قريباً، وهذا تصحيح محلي مجاني.');}
+ else if(!sess||!sess.access_token||!cfg||!cfg.url){fallback('سجّل الدخول ليصحّح لك المدرس الذكي تصحيحاً كاملاً.');}
  else{
   try{
    var prompt='صحّح كتابة طالب إنجليزي مستواه '+l.level+' في درس «'+l.title+'». مهمته كانت: '+(l.task||'')+
@@ -18439,6 +18639,7 @@ window.__edTranslate=function(word,context,cb){
     book=كتاب in one sentence and book=يحجز in another stay correct */
  var ctxKey=w+'|'+String(context||'').toLowerCase().replace(/s+/g,' ').trim().slice(0,120);
  var hit=cacheGet(ctxKey);if(hit){cb(hit);return;}
+ if(window.__edAiSoon&&window.__edAiSoon.soon()){cb(null,'ترجمة الكلمات بالذكاء الاصطناعي قريباً.');return;}
  var sess=null;try{sess=JSON.parse(localStorage.getItem('dipl-en-sess'));}catch(e){}
  var cfg=window.SUPABASE_CONFIG;
  if(navigator.onLine===false){cb(null,'لا يوجد اتصال بالإنترنت، ولا ترجمة محفوظة لهذه الكلمة بعد.');return;}
@@ -21444,6 +21645,7 @@ function localScore(text,target){
  return{score:Math.min(92,score),gibberish:!quality.ok,parts:{length:Math.round(len*100),range:Math.round(range*100),coherence:Math.round(coh*100),accuracy:Math.round(acc*100)}};
 }
 async function aiScore(lv,speakText,writeText){
+ if(window.__edAiSoon&&window.__edAiSoon.soon())throw{code:403};
  var sess=null;try{sess=JSON.parse(localStorage.getItem('dipl-en-sess'));}catch(e){}
  var cfg=window.SUPABASE_CONFIG;
  if(!sess||!sess.access_token||!cfg||!cfg.url)throw{code:401};
@@ -21555,7 +21757,7 @@ function open(lv){
    sp=ls.score;wr=lw.score;
    var c=e&&e.code;
    detail='تقييم محلي بمعايير CEFR (الطول والمدى والتماسك) — '+
-    (c===403?'تقييم المدرس الذكي للمشتركين الاحترافيين.':c===429?'وصلت إلى حد المدرس الذكي اليومي.':c===401?'سجّل الدخول لتقييم المدرس الذكي.':'تعذّر الوصول إلى المدرس الذكي.')+
+    (c===403?((window.__edAiSoon&&window.__edAiSoon.soon())?'تقييم المدرس الذكي قريباً.':'تقييم المدرس الذكي للمشتركين الاحترافيين.'):c===429?'وصلت إلى حد المدرس الذكي اليومي.':c===401?'سجّل الدخول لتقييم المدرس الذكي.':'تعذّر الوصول إلى المدرس الذكي.')+
     ' التقييم المحلي تقدير أساسي لا يسمع نطقك ولا يصحح كل القواعد.';
   }
   /* M-1 (round-3 security audit): the speaking/writing scores, the total and the
@@ -26670,6 +26872,7 @@ function translateText(text){
 function aiImprove(text,cb){
  var t=norm(text),c=cacheGet(t);
  if(c&&c.aiTried){cb(null);return;}
+ if(window.__edAiSoon&&window.__edAiSoon.soon()){cb(null);return;}
  var sess=null;try{sess=JSON.parse(localStorage.getItem('dipl-en-sess'));}catch(e){}
  var cfg=window.SUPABASE_CONFIG;
  if(!sess||!sess.access_token||!cfg||!cfg.url||navigator.onLine===false){cb(null);return;}
@@ -27464,9 +27667,8 @@ window.__edFriendsPlusUI={refreshBadge:refreshBadge,myCode:fetchMyCode};
  border-radius:16px;background:var(--paper,#fff);color:var(--ink,#17212f)}
 #edAudioPacks h3{margin:0 0 2px;font-size:1rem}
 #edAudioPacks .edApSub{opacity:.8;font-size:.88rem;line-height:1.7}
-.edApRow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;
- border-top:1px solid var(--line,#d6deea)}
-.edApRow:first-of-type{border-top:0}
+.edApRow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;margin-top:8px;
+ border:1px solid var(--line,#d6deea);border-radius:14px;background:var(--paper,#fff)}
 .edApInfo{flex:1;min-width:170px;line-height:1.7}
 .edApInfo b{font-size:.98rem}
 .edApMeta{opacity:.8;font-size:.86rem}
@@ -27474,6 +27676,9 @@ window.__edFriendsPlusUI={refreshBadge:refreshBadge,myCode:fetchMyCode};
 .edApBar.on{display:block}
 .edApBar i{display:block;height:100%;width:0;background:var(--accent,#2b4f9e);border-radius:99px;transition:width .3s}
 .edApBtn{flex:none}
+.edApPct{color:#16a34a;font-weight:800}
+.edApRow.edApDone{border:1px dashed #16a34a;background:rgba(22,163,74,.07)}
+.edApDone b{color:#16a34a}
 .edApErr{color:#b91c1c}
 html[data-theme="dark"] .edApErr,body.dark .edApErr{color:#fca5a5}
 </style>
@@ -27486,10 +27691,15 @@ var RELEASE_BASE='https://github.com/mohamed552204993-rgb/English-Diploma-New/re
    assets themselves send no CORS headers, so packs download through
    the native bridge in the Android app, never via in-page fetch */
 var MANIFEST_URL='https://raw.githubusercontent.com/mohamed552204993-rgb/English-Diploma-New/main/audio-packs/expected-summary.json';
+/* small per-section update packs (A1–C2, general, placement, exam) */
+var EXTRA_SUMMARY_URL='https://raw.githubusercontent.com/mohamed552204993-rgb/English-Diploma-New/audio-extra/audio-packs/extra-summary.json';
 var AUDIO_CACHE='english-diploma-audio-v1';
 var META_CACHE='english-diploma-audio-meta-v1';
 var PARTIAL_CACHE='english-diploma-audio-packs-partial-v1';
 var LEVELS=['A1','A2','B1','B2','C1','C2'];
+var SECTION_TITLE={A1:'المستوى A1',A2:'المستوى A2',B1:'المستوى B1',B2:'المستوى B2',
+ C1:'المستوى C1',C2:'المستوى C2',general:'الصوتيات العامة',
+ placement:'صوتيات اختبار تحديد المستوى',exam:'الاختبارات العالمية'};
 var manifest=null,manifestErr=false,manifestLoading=false;
 var busy={},partialInfo={},lastSig='';
 function overrideBase(){
@@ -27503,25 +27713,14 @@ function manifestUrl(){
  var o=overrideBase();
  return o?o+'packs-manifest-summary.json':MANIFEST_URL;
 }
-var EXTRA_SUMMARY_URL='https://raw.githubusercontent.com/mohamed552204993-rgb/English-Diploma-New/audio-extra/audio-packs/extra-summary.json';
+function extraUrl(){
+ var o=overrideBase();
+ return o?o+'extra-summary.json':EXTRA_SUMMARY_URL;
+}
 function packUrl(meta){
  var o=overrideBase();
  if(!o&&meta&&meta.url)return meta.url;
  return (o||RELEASE_BASE)+meta.file;
-}
-async function attachExtra(j){
- try{
-  if(!j||!Array.isArray(j.packs))return;
-  for(var i=0;i<j.packs.length;i++)if(j.packs[i]&&j.packs[i].pack==='extra')return;
-  var r=await fetch(EXTRA_SUMMARY_URL,{cache:'no-store'});
-  if(!r.ok)return;
-  var e=await r.json();
-  if(!e||!Array.isArray(e.packs))return;
-  for(var k=0;k<e.packs.length;k++){
-   var p=e.packs[k];
-   if(p&&p.pack&&p.file&&p.fingerprint&&p.pack_bytes)j.packs.push(p);
-  }
- }catch(e){}
 }
 function nativeFile(){
  try{
@@ -27540,6 +27739,10 @@ function pinHash(k){var h=0x811c9dc5;for(var i=0;i<k.length;i++){
  h^=k.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}
  var s=h.toString(16);while(s.length<8)s='0'+s;return s;}
 function fmtMB(b){return (b/1048576).toFixed(1)+' MB';}
+function fmtNum(n){try{return Number(n||0).toLocaleString('en-US');}catch(e){return String(n||0);}}
+function clipsAr(n){n=Number(n)||0;if(n===1)return 'مقطع واحد';if(n===2)return 'مقطعتان';return fmtNum(n)+' مقطعاً';}
+function newClipsAr(n){n=Number(n)||0;if(n===1)return 'مقطعة واحدة';if(n===2)return 'مقطعتان';
+ if(n>=3&&n<=10)return n+' مقاطع';return fmtNum(n)+' مقطعة';}
 function currentLevel(){
  try{
   var lessons=(typeof LESSONS!=='undefined'&&LESSONS)||[];
@@ -27559,27 +27762,102 @@ function packMeta(id){
   if(manifest.packs[i].pack===id)return manifest.packs[i];
  return null;
 }
-function visiblePacks(){
- var ids=[currentLevel(),'general','placement','extra'],inst=installed(),out=[];
+function extraMeta(id){
+ var list=(manifest&&manifest.extras)||[];
+ for(var i=0;i<list.length;i++)if(list[i].pack===id)return list[i];
+ return null;
+}
+function metaById(id){return packMeta(id)||extraMeta(id);}
+function extrasOf(id){
+ var list=(manifest&&manifest.extras)||[],out=[];
+ for(var i=0;i<list.length;i++)if(list[i].base===id)out.push(list[i]);
+ return out;
+}
+function sectionTitle(id){
+ if(SECTION_TITLE[id])return SECTION_TITLE[id];
+ var ex=extrasOf(id)[0];
+ if(ex&&ex.title_ar)return String(ex.title_ar).replace(/^تحديث\s+/,'');
+ return id;
+}
+/* everything one section needs: base pack + its small update packs */
+function secInfo(id){
+ var base=packMeta(id),extras=extrasOf(id),inst=installed();
+ var baseDone=!!(base&&inst[id]&&inst[id].fingerprint===base.fingerprint);
+ var pendingExtras=[],doneExtras=0,exClips=0,exBytes=0,exDoneClips=0,pendClips=0,pendBytes=0;
+ extras.forEach(function(e){
+  exClips+=Number(e.file_count)||0;exBytes+=Number(e.pack_bytes)||0;
+  if(inst[e.pack]&&inst[e.pack].fingerprint===e.fingerprint){doneExtras++;exDoneClips+=Number(e.file_count)||0;}
+  else{pendingExtras.push(e);pendClips+=Number(e.file_count)||0;pendBytes+=Number(e.pack_bytes)||0;}
+ });
+ var parts=[];
+ if(base&&!baseDone)parts.push(base);
+ pendingExtras.forEach(function(e){parts.push(e);});
+ var totalClips=(base?Number(base.file_count)||0:0)+exClips;
+ var totalBytes=(base?Number(base.pack_bytes)||0:0)+exBytes;
+ var doneClips=(baseDone?Number(base.file_count)||0:0)+exDoneClips;
+ var doneBytes=(baseDone?Number(base.pack_bytes)||0:0)+(exBytes-pendBytes);
+ var pct=totalClips?Math.floor(doneClips/totalClips*100):0;
+ if(parts.length&&pct>=100)pct=99;
+ if(!parts.length)pct=100;
+ return {id:id,title:sectionTitle(id),base:base,extras:extras,baseDone:baseDone,
+  pendingExtras:pendingExtras,doneExtras:doneExtras,parts:parts,complete:parts.length===0,
+  totalClips:totalClips,totalBytes:totalBytes,doneClips:doneClips,doneBytes:doneBytes,
+  pendingClips:pendClips,pendingBytes:pendBytes,pct:pct};
+}
+function visibleSections(){
+ if(!manifest)return [];
+ var lv=currentLevel(),ids=[],inst=installed();
+ function add(id){if(id&&ids.indexOf(id)<0)ids.push(id);}
+ add(lv);add('general');add('placement');
+ /* sections that already have a small update pack waiting (never another
+    level's full base pack — that one waits until the learner reaches it) */
+ ((manifest.extras)||[]).forEach(function(e){
+  var id=e&&e.base;if(!id||id==='other')return;
+  if(ids.indexOf(id)>=0)return;
+  var base=packMeta(id);
+  if(base&&!(inst[id]&&inst[id].fingerprint===base.fingerprint))return;
+  add(id);
+ });
+ var out=[];
  ids.forEach(function(id){
-  var m=packMeta(id);if(!m)return;
-  var done=inst[id]&&inst[id].fingerprint===m.fingerprint;
-  if(done&&!busy[id])return;
-  out.push({id:id,meta:m,update:!!(inst[id]&&!done)});
+  var s=secInfo(id);
+  if(!s.base&&!s.extras.length)return;
+  out.push(s);
  });
  return out;
+}
+async function attachExtra(j){
+ try{
+  var r=await fetch(extraUrl(),{cache:'no-store'});
+  if(!r.ok)return false;
+  var e=await r.json();
+  if(!e||!Array.isArray(e.packs))return false;
+  var list=[];
+  for(var k=0;k<e.packs.length;k++){
+   var p=e.packs[k];
+   if(p&&p.pack&&p.base&&p.file&&p.fingerprint&&p.pack_bytes)list.push(p);
+  }
+  j.extras=list;
+  return true;
+ }catch(e){return false;}
 }
 async function loadManifest(force){
  if(manifestLoading)return;
  if(manifest&&!force)return;
  manifestLoading=true;
  var cached=lsGet('ed-audio-packs-manifest-v1',null);
- if(cached&&cached.packs&&!manifest){manifest=cached;render(true);}
+ if(cached&&cached.packs&&!manifest){
+  cached.packs=cached.packs.filter(function(p){return p&&p.pack!=='extra';});
+  if(!cached.extras)cached.extras=[];
+  manifest=cached;render(true);
+ }
  try{
   var r=await fetch(manifestUrl(),{cache:'no-store'});
   if(!r.ok)throw new Error('http '+r.status);
   var j=await r.json();
   if(!j||!Array.isArray(j.packs))throw new Error('bad manifest');
+  j.packs=j.packs.filter(function(p){return p&&p.pack!=='extra';});
+  j.extras=(manifest&&manifest.extras)||[];
   await attachExtra(j);
   manifest=j;manifestErr=false;
   lsSet('ed-audio-packs-manifest-v1',j);
@@ -27595,15 +27873,16 @@ function partialKey(meta){
 }
 async function refreshPartials(){
  if(!manifest)return;
+ var secs=visibleSections(),metas=[];
+ secs.forEach(function(s){if(s.parts[0])metas.push(s.parts[0]);});
  var nf=nativeFile();
  if(nf&&nf.packStatus){
   try{
-   var nids=[currentLevel(),'general','placement','extra'];
-   for(var j=0;j<nids.length;j++){
-    var nm=packMeta(nids[j]);if(!nm)continue;
+   for(var j=0;j<metas.length;j++){
+    var nm=metas[j];
     var st=await nf.packStatus({filename:nm.file});
     var nb=(st&&st.bytes)||0;
-    partialInfo[nids[j]]=nb>0&&nb<nm.pack_bytes?nb:0;
+    partialInfo[nm.pack]=nb>0&&nb<nm.pack_bytes?nb:0;
    }
   }catch(e){}
   return;
@@ -27611,13 +27890,12 @@ async function refreshPartials(){
  if(!window.caches)return;
  try{
   var c=await caches.open(PARTIAL_CACHE);
-  var ids=[currentLevel(),'general','placement'];
-  for(var i=0;i<ids.length;i++){
-   var m=packMeta(ids[i]);if(!m)continue;
+  for(var i=0;i<metas.length;i++){
+   var m=metas[i];
    var hit=await c.match(partialKey(m));
    if(hit){var b=await hit.blob();
-    partialInfo[ids[i]]=b.size>0&&b.size<m.pack_bytes?b.size:0;}
-   else partialInfo[ids[i]]=0;
+    partialInfo[m.pack]=b.size>0&&b.size<m.pack_bytes?b.size:0;}
+   else partialInfo[m.pack]=0;
   }
  }catch(e){}
 }
@@ -27644,7 +27922,7 @@ async function sha256Hex(buf){
  return Array.from(new Uint8Array(d)).map(function(b){
   return b.toString(16).padStart(2,'0');}).join('');
 }
-function setBusy(id,patch){
+function secSet(id,patch){
  busy[id]=Object.assign({},busy[id]||{},patch);
  paintRow(id);
 }
@@ -27658,8 +27936,9 @@ function paintRow(id){
  if(bar)bar.classList.toggle('on',b.phase==='download'||b.phase==='unpack'||b.phase==='verify');
  if(fill)fill.style.width=pct+'%';
  if(st){
+  var partTxt=(b.partCount>1&&b.phase==='download')?' · الجزء '+((b.partIndex||0)+1)+' من '+b.partCount:'';
   if(b.phase==='download')st.textContent='جارٍ التنزيل… '+pct+'% ('+
-   fmtMB(b.received||0)+' من '+fmtMB(b.total||0)+')';
+   fmtMB(b.received||0)+' من '+fmtMB(b.total||0)+')'+partTxt;
   else if(b.phase==='verify')st.textContent='جارٍ التحقق من سلامة الحزمة…';
   else if(b.phase==='unpack')st.textContent='جارٍ فك الحزمة وتجهيز الأصوات… '+pct+'%';
   else if(b.phase==='paused')st.innerHTML='⏸️ متوقف عند '+pct+
@@ -27678,7 +27957,7 @@ function paintRow(id){
   else if(b.phase==='app'){btn.textContent='📱 من التطبيق';btn.disabled=false;}
  }
 }
-async function unpack(meta,buf){
+async function unpack(meta,buf,onProg){
  var bytes=new Uint8Array(buf);
  var magic='EDPACK1\n';
  for(var i=0;i<8;i++)
@@ -27712,7 +27991,7 @@ async function unpack(meta,buf){
   }
   off+=size;
   if(n%100===0||n===files.length-1){
-   setBusy(meta.pack,{phase:'unpack',received:n+1,total:files.length});
+   if(onProg)onProg(n+1,files.length);
    await new Promise(function(r){setTimeout(r,0);});
   }
  }
@@ -27736,22 +28015,22 @@ async function unpack(meta,buf){
  return {put:put,skipped:skipped,files:files.length,
   missing:(header.missing_files||[]).length};
 }
-async function finishPack(id,meta,buf){
- setBusy(id,{phase:'verify',received:meta.pack_bytes,total:meta.pack_bytes});
+async function finishPart(id,meta,buf,base,total){
+ secSet(id,{phase:'verify',received:base+meta.pack_bytes,total:total,part:meta.pack});
  var sha=await sha256Hex(buf);
  if(sha&&meta.pack_sha256&&sha!==meta.pack_sha256)
   throw new Error('sha256 mismatch');
- var out=await unpack(meta,buf);
+ var out=await unpack(meta,buf,function(n,len){
+  secSet(id,{phase:'unpack',part:meta.pack,
+   received:base+Math.round(meta.pack_bytes*Math.min(1,n/len)),total:total});
+ });
  var inst=installed();
- inst[id]={fingerprint:meta.fingerprint,version:meta.version,
+ inst[meta.pack]={fingerprint:meta.fingerprint,version:meta.version,
   file_count:meta.file_count,at:Date.now()};
  lsSet('ed-audio-packs-v1',inst);
  await dropPartial(meta);
  var nf=nativeFile();
  if(nf&&nf.deletePackFile)try{await nf.deletePackFile({filename:meta.file});}catch(e){}
- delete busy[id];
- toast2('✅ اكتمل تنزيل '+meta.title_ar+' — الأصوات تعمل الآن دون نت');
- render(true);
  return out;
 }
 async function readNativePack(nf,meta,uri){
@@ -27773,17 +28052,15 @@ async function readNativePack(nf,meta,uri){
  }
  return await new Blob(parts).arrayBuffer();
 }
-async function nativeDownload(id,meta){
- var nf=nativeFile();
- busy[id]={phase:'download',received:partialInfo[id]||0,
-  total:meta.pack_bytes,native:true};
+async function nativePart(id,meta,base,total,nf){
+ busy[id]={phase:'download',received:base,total:total,part:meta.pack,native:true};
  render(true);
  var handle=null;
  try{
   if(nf.addListener){
    handle=await nf.addListener('audioPackProgress',function(ev){
-    if(ev&&ev.filename===meta.file&&busy[id]&&busy[id].phase==='download')
-     setBusy(id,{received:ev.bytes||0,total:ev.total||meta.pack_bytes});
+    if(ev&&ev.filename===meta.file&&busy[id]&&busy[id].phase==='download'&&busy[id].part===meta.pack)
+     secSet(id,{received:base+(ev.bytes||0)});
    });
   }
   var res=await nf.downloadPack({url:packUrl(meta),filename:meta.file,
@@ -27794,43 +28071,28 @@ async function nativeDownload(id,meta){
   var buf=await readNativePack(nf,meta,res.uri);
   if(buf.byteLength!==meta.pack_bytes)
    throw new Error('read size '+buf.byteLength+'/'+meta.pack_bytes);
-  return await finishPack(id,meta,buf);
+  await finishPart(id,meta,buf,base,total);
+  return 'ok';
  }catch(e){
   if(handle&&handle.remove)try{handle.remove();}catch(x){}
   var have=0;
   try{var st=await nf.packStatus({filename:meta.file});
    have=(st&&st.bytes)||0;}catch(x){}
-  partialInfo[id]=have>0&&have<meta.pack_bytes?have:0;
+  partialInfo[meta.pack]=have>0&&have<meta.pack_bytes?have:0;
   var msg=String((e&&e.message)||e||'');
   if(/CANCELLED/.test(msg)){
-   busy[id]={phase:'paused',received:have,total:meta.pack_bytes,native:true};
-  }else{
-   busy[id]={phase:'error',received:have,total:meta.pack_bytes,native:true,
-    msg:have>0?'انقطع التنزيل، الجزء المنزّل محفوظ — أعد المحاولة ليُستأنف من حيث وقف.':
-     'تعذّر بدء التنزيل، تأكد من الاتصال ثم أعد المحاولة.'};
+   busy[id]={phase:'paused',received:base+have,total:total,part:meta.pack,native:true};
+   return 'paused';
   }
-  render(true);
-  return null;
+  busy[id]={phase:'error',received:base+have,total:total,part:meta.pack,native:true,
+   msg:have>0?'انقطع التنزيل، الجزء المنزّل محفوظ — أعد المحاولة ليُستأنف من حيث وقف.':
+    'تعذّر بدء التنزيل، تأكد من الاتصال ثم أعد المحاولة.'};
+  return 'error';
  }
 }
-async function downloadPack(id){
- var meta=packMeta(id);if(!meta)return;
- if(busy[id]&&(busy[id].phase==='download'||busy[id].phase==='unpack'||
-    busy[id].phase==='verify'))return;
- if(!window.caches){
-  busy[id]={phase:'error',msg:'متصفحك لا يدعم حفظ الصوتيات دون نت.'};
-  render(true);return;
- }
- try{if(navigator.storage&&navigator.storage.persist)
-  navigator.storage.persist();}catch(e){}
- if(nativeFile())return nativeDownload(id,meta);
- if(!overrideBase()){
-  busy[id]={phase:'app',received:0,total:meta.pack_bytes};
-  toast2('📱 تنزيل حزم الصوتيات متاح من تطبيق أندرويد');
-  render(true);return null;
- }
+async function webPart(id,meta,base,total){
  var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
- busy[id]={phase:'download',received:0,total:meta.pack_bytes,ctrl:ctrl};
+ busy[id]={phase:'download',received:base,total:total,part:meta.pack,ctrl:ctrl};
  render(true);
  var chunks=[],received=0,lastSave=0;
  try{
@@ -27840,7 +28102,7 @@ async function downloadPack(id){
    if(hit){var pb=await hit.blob();
     if(pb.size>0&&pb.size<meta.pack_bytes){chunks=[pb];received=pb.size;}}
   }catch(e){}
-  setBusy(id,{received:received});
+  secSet(id,{received:base+received});
   var headers={};
   if(received>0)headers['Range']='bytes='+received+'-';
   var res=await fetch(packUrl(meta),
@@ -27858,58 +28120,88 @@ async function downloadPack(id){
     var step=await reader.read();
     if(step.done)break;
     chunks.push(step.value);received+=step.value.length;
-    setBusy(id,{received:received});
+    secSet(id,{received:base+received});
     if(received-lastSave>=4194304){lastSave=received;
      savePartial(meta,chunks.slice());}
    }
   }else{
    var ab=await res.arrayBuffer();
    chunks.push(new Uint8Array(ab));received+=ab.byteLength;
-   setBusy(id,{received:received});
+   secSet(id,{received:base+received});
   }
   if(received!==meta.pack_bytes)
    throw new Error('size '+received+'/'+meta.pack_bytes);
-  setBusy(id,{phase:'verify',received:received,total:meta.pack_bytes});
   var buf=await new Blob(chunks).arrayBuffer();
-  var sha=await sha256Hex(buf);
-  if(sha&&meta.pack_sha256&&sha!==meta.pack_sha256)
-   throw new Error('sha256 mismatch');
-  var out=await unpack(meta,buf);
-  var inst=installed();
-  inst[id]={fingerprint:meta.fingerprint,version:meta.version,
-   file_count:meta.file_count,at:Date.now()};
-  lsSet('ed-audio-packs-v1',inst);
-  await dropPartial(meta);
-  delete busy[id];
-  toast2('✅ اكتمل تنزيل '+meta.title_ar+' — الأصوات تعمل الآن دون نت');
-  render(true);
-  return out;
+  await finishPart(id,meta,buf,base,total);
+  return 'ok';
  }catch(e){
   if(chunks.length&&received>0&&received<meta.pack_bytes)
    await savePartial(meta,chunks);
-  partialInfo[id]=received>0&&received<meta.pack_bytes?received:0;
+  partialInfo[meta.pack]=received>0&&received<meta.pack_bytes?received:0;
   if(e&&e.name==='AbortError'){
-   busy[id]={phase:'paused',received:received,total:meta.pack_bytes};
-  }else{
-   busy[id]={phase:'error',received:received,total:meta.pack_bytes,
-    msg:received>0?'انقطع التنزيل، الجزء المنزّل محفوظ — أعد المحاولة ليُستأنف من حيث وقف.':
-     'تعذّر بدء التنزيل، تأكد من الاتصال ثم أعد المحاولة.'};
+   busy[id]={phase:'paused',received:base+received,total:total,part:meta.pack};
+   return 'paused';
   }
-  render(true);
-  return null;
+  busy[id]={phase:'error',received:base+received,total:total,part:meta.pack,
+   msg:received>0?'انقطع التنزيل، الجزء المنزّل محفوظ — أعد المحاولة ليُستأنف من حيث وقف.':
+    'تعذّر بدء التنزيل، تأكد من الاتصال ثم أعد المحاولة.'};
+  return 'error';
  }
+}
+/* download everything a section is missing: its base pack first, then the
+   small update packs, one after another, with one progress bar */
+async function downloadSection(id){
+ var s=secInfo(id);
+ if(!s.parts.length){render(true);return;}
+ if(busy[id]&&(busy[id].phase==='download'||busy[id].phase==='unpack'||
+    busy[id].phase==='verify'))return;
+ var nf=nativeFile();
+ if(!nf&&!window.caches){
+  busy[id]={phase:'error',msg:'متصفحك لا يدعم حفظ الصوتيات دون نت.'};
+  render(true);return;
+ }
+ try{if(navigator.storage&&navigator.storage.persist)
+  navigator.storage.persist();}catch(e){}
+ if(!nf&&!overrideBase()){
+  busy[id]={phase:'app',received:0,total:s.totalBytes};
+  toast2('📱 تنزيل حزم الصوتيات متاح من تطبيق أندرويد');
+  render(true);return;
+ }
+ var total=0;s.parts.forEach(function(m){total+=Number(m.pack_bytes)||0;});
+ busy[id]={phase:'download',received:0,total:total,part:s.parts[0].pack,
+  partIndex:0,partCount:s.parts.length,native:!!nf};
+ render(true);
+ var done=0;
+ for(var i=0;i<s.parts.length;i++){
+  var meta=s.parts[i];
+  busy[id].partIndex=i;busy[id].part=meta.pack;
+  var r=nf?await nativePart(id,meta,done,total,nf):await webPart(id,meta,done,total);
+  if(r!=='ok'){render(true);return;}
+  done+=Number(meta.pack_bytes)||0;
+ }
+ delete busy[id];
+ toast2('✅ اكتمل تنزيل '+sectionTitle(id)+' — الأصوات تعمل الآن دون نت');
+ render(true);
 }
 function pausePack(id){
  var b=busy[id];
  if(!b||b.phase!=='download')return;
+ var meta=b.part?metaById(b.part):null;
  if(b.native){
-  var nf=nativeFile(),meta=packMeta(id);
+  var nf=nativeFile();
   if(nf&&nf.cancelPackDownload&&meta)
    nf.cancelPackDownload({filename:meta.file});
  }else if(b.ctrl)b.ctrl.abort();
 }
-function rowHtml(p){
- var m=p.meta,b=busy[p.id],part=partialInfo[p.id]||0;
+function doneRow(s){
+ return '<div class="edApRow edApDone" data-edap-done="'+esc(s.id)+'">'+
+  '<div class="edApInfo"><b>✅ '+esc(s.title)+' منزّل بالكامل (100%)</b>'+
+  '<div class="edApMeta">الأصوات كلها تعمل بدون نت. رجع هنا فقط لو نزلت أصوات جديدة.</div></div></div>';
+}
+function rowHtml(s){
+ var m=s.base||s.pendingExtras[0]||{};
+ var b=busy[s.id];
+ var pp=s.parts[0],part=pp?(partialInfo[pp.pack]||0):0;
  var status,btn;
  if(b){status='';btn='…';}
  else if(!canDownload()){
@@ -27917,19 +28209,24 @@ function rowHtml(p){
   btn='📱 من التطبيق';
  }
  else if(part>0){
-  status='⏸️ منزّل جزئياً '+Math.floor(part/m.pack_bytes*100)+'% — يُستأنف من حيث وقف';
+  status='⏸️ منزّل جزئياً '+Math.floor((s.doneBytes+part)/Math.max(1,s.totalBytes)*100)+'% — يُستأنف من حيث وقف';
   btn='▶️ استئناف التنزيل';
- }else if(p.update){
-  status='🔄 يوجد تحديث لهذه الحزمة (أصوات جديدة)';
+ }else if(s.baseDone&&s.pendingExtras.length){
+  status='🔄 يوجد تحديث — أصوات جديدة';
   btn='⬇️ تنزيل التحديث';
+ }else if(!s.baseDone&&s.doneExtras){
+  status='🔄 بقي إكمال الحزمة الأساسية';
+  btn='⬇️ تنزيل';
  }else{status='لم تُنزّل بعد';btn='⬇️ تنزيل';}
- return '<div class="edApRow" data-edap-row="'+p.id+'">'+
-  '<div class="edApInfo"><b>'+esc(m.title_ar)+'</b>'+
-  '<div class="edApMeta">'+fmtMB(m.pack_bytes)+' · '+m.file_count+' مقطعاً'+
-  (m.missing_count?' · بعض المقاطع تُجلب عند أول تشغيل':'')+'</div>'+
+ var meta=fmtNum(s.totalClips)+' مقطعاً · '+fmtMB(s.totalBytes);
+ if(s.baseDone&&s.pendingExtras.length)
+  meta+=' · ناقص '+newClipsAr(s.pendingClips)+' جديداً ('+fmtMB(s.pendingBytes)+')';
+ return '<div class="edApRow" data-edap-row="'+esc(s.id)+'">'+
+  '<div class="edApInfo"><b>'+esc(s.title)+' · <span class="edApPct">'+s.pct+'%</span></b>'+
+  '<div class="edApMeta">'+meta+'</div>'+
   '<div class="edApMeta" data-edap-status>'+status+'</div>'+
-  '<div class="edApBar"><i></i></div></div>'+
-  '<button type="button" class="btn edApBtn" data-edap-btn="'+p.id+'">'+btn+
+  '<div class="edApBar on"><i style="width:'+s.pct+'%"></i></div></div>'+
+  '<button type="button" class="btn edApBtn" data-edap-btn="'+esc(s.id)+'">'+btn+
   '</button></div>';
 }
 function boxHtml(){
@@ -27941,13 +28238,19 @@ function boxHtml(){
   return '<h3>⬇️ تنزيل الصوتيات</h3>'+
    '<div class="edApSub">جارٍ تجهيز قائمة الصوتيات…</div>';
  }
- var vis=visiblePacks();
- if(!vis.length)return '';
+ var secs=visibleSections();
+ if(!secs.length)return '';
+ var pending=secs.filter(function(s){return !s.complete;});
+ if(!pending.length)return '';
+ var rows=[];
+ secs.forEach(function(s){
+  rows.push(s.complete?doneRow(s):rowHtml(s));
+ });
  return '<h3>⬇️ تنزيل الصوتيات</h3>'+
   '<div class="edApSub">نزّل أصوات مستواك الحالي لتعمل الدروس دون نت. '+
-  'الحزمة تختفي بعد اكتمالها وترجع فقط عند وجود تحديث.'+
+  'الأصوات الجديدة تجي في تحديث صغير لكل قسم، والحزمة تختفي بعد اكتمالها وترجع فقط عند وجود تحديث.'+
   (canDownload()?'':' تنزيل الحزم نفسه يتم من تطبيق أندرويد.')+'</div>'+
-  vis.map(rowHtml).join('');
+  rows.join('');
 }
 function render(force){
  try{
@@ -27978,7 +28281,7 @@ function render(force){
     btn.onclick=function(){
      var id=btn.getAttribute('data-edap-btn');
      if(busy[id]&&busy[id].phase==='download')pausePack(id);
-     else downloadPack(id);
+     else downloadSection(id);
     };
    });
    var rt=box.querySelector('[data-edap-retry]');
@@ -28019,13 +28322,16 @@ try{
 setInterval(function(){render(false);prefetchPlacement();},900);
 loadManifest(false);
 render(true);
-window.__edAudioPacks={download:downloadPack,pause:pausePack,
+window.__edAudioPacks={download:downloadSection,pause:pausePack,
  refresh:function(){return loadManifest(true);},
- currentLevel:currentLevel,visible:visiblePacks,
+ currentLevel:currentLevel,visible:visibleSections,section:secInfo,
  installed:installed,state:function(){return{manifest:!!manifest,
   manifestErr:manifestErr,busy:Object.keys(busy),level:currentLevel(),
   native:!!nativeFile(),canDownload:canDownload(),
-  manifestUrl:manifestUrl()};}};
+  manifestUrl:manifestUrl(),extraUrl:extraUrl(),
+  extras:((manifest&&manifest.extras)||[]).length,
+  sections:visibleSections().map(function(s){return{id:s.id,pct:s.pct,
+   parts:s.parts.length,complete:s.complete};})};}};
 })();
 </script>
 <style id="english-diploma-smart-notifications-css">
@@ -31414,7 +31720,7 @@ function injectTile(){
 }
 try{new MutationObserver(function(){injectTile();}).observe(document.body,{childList:true,subtree:true});}catch(e){}
 injectTile();
-window.__edVoiceChat={open:open,scenarios:SCEN,usedToday:usedToday,
+window.__edVoiceChat={open:function(){if(window.__edAiSoon&&window.__edAiSoon.soon()){toast('المدرس الذكي قريباً');return;}return open.apply(this,arguments);},scenarios:SCEN,usedToday:usedToday,
  _test:{start:start,send:send,finish:finish,state:function(){return state;}}};
 })();
 </script>
@@ -35085,6 +35391,7 @@ function askTutor(scenario,prompt,onOk,onErr){
  }).catch(function(){onErr('network');});
 }
 function aiErrText(code){
+ if(code==='ai_tutor_soon')return 'المدرس الذكي قريباً.';
  if(code==='ai_daily_limit'||code==='limit')return 'وصلت حدّك اليومي من المدرس الذكي. تقدر ترجع تكمل بكرة، أو تعتمد على التقييم التقديري الفوري فوق.';
  if(code==='pro_required')return 'المدرس الذكي غير متاح لحسابك حالياً.';
  if(code==='ai_unavailable'||code==='unauthorized')return 'سجّل الدخول أولاً عشان تستخدم المدرس الذكي.';
