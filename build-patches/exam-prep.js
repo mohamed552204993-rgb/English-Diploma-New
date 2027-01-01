@@ -213,7 +213,7 @@ function openList(){
  });
  h+='</div>';
  h+='<div class="ex-row"><button type="button" class="ex-btn wide" data-ex="summary">📊 تقرير الجاهزية الشامل</button></div>';
- h+='<div class="ex-note">كل الأسئلة هنا أصلية وتمارين محاكية لبنية الاختبارات وأنواع أسئلتها، وليست أسئلة حقيقية مسرّبة. هذا القسم تدريب مستقل من منصة مدار، غير تابع ولا معتمد من أي جهة اختبارات. النتائج تقديرية للتدريب فقط، وليست درجات رسمية ولا شهادات معتمدة دولياً.</div>';
+ h+='<div class="ex-note">كل الأسئلة هنا أصلية وتمارين محاكية لبنية الاختبارات وأنواع أسئلتها، وليست أسئلة حقيقية مسرّبة. هذا القسم تدريب مستقل من مدار لغة، غير تابع ولا معتمد من أي جهة اختبارات. النتائج تقديرية للتدريب فقط، وليست درجات رسمية ولا شهادات معتمدة دولياً.</div>';
  ov.body.innerHTML=h;
  ov.body.querySelectorAll('[data-ex=test]').forEach(function(b){b.onclick=function(){var id=b.getAttribute('data-id');ov.close();openTest(id);};});
  ov.body.querySelector('[data-ex=summary]').onclick=function(){ov.close();openSummary();};
@@ -320,7 +320,7 @@ function paintMock(el,t){
  });
  if(hist.length)h+='<div class="ex-note">آخر محاولة: '+E(hist[hist.length-1].band)+' · '+arDate(hist[hist.length-1].at)+'</div>';
  h+='<div class="ex-note">وضع المحاكاة: لا يظهر التصحيح ولا الشرح ولا النتيجة أثناء الاختبار — النتيجة تظهر بعد التسليم فقط. أسئلة الكتابة والتحدث لا تُحتسب في النسبة.</div>';
- h+='<div class="ex-note">هذا تدريب مستقل من منصة مدار، غير تابع ولا معتمد من أي جهة اختبارات دولية. النتائج تقديرية ومحسوبة من إجاباتك داخل التطبيق، وقد تختلف عن درجتك في الاختبار الرسمي.</div>';
+ h+='<div class="ex-note">هذا تدريب مستقل من مدار لغة، غير تابع ولا معتمد من أي جهة اختبارات دولية. النتائج تقديرية ومحسوبة من إجاباتك داخل التطبيق، وقد تختلف عن درجتك في الاختبار الرسمي.</div>';
  el.innerHTML=h;
  el.querySelectorAll('[data-mock]').forEach(function(b){b.onclick=function(){
   var m=t.mocks.filter(function(x){return x.id===b.getAttribute('data-mock');})[0];
@@ -765,7 +765,7 @@ function openCert(t){
  var ov=openOv('شهادة إتمام تعليمية');
  function paintCert(){
  var name=certName();
- var h='<div class="ex-cert"><div class="ex-seal">🎓</div><small>منصة مدار لتعليم الإنجليزية</small><h3>شهادة إتمام تعليمية</h3><p style="line-height:1.9">تشهد هذه الوثيقة أن<br><b style="font-size:1.15rem">'+E(name)+'</b><br>أكمل اختباراً تجريبياً في قسم الاختبارات العالمية</p>'+
+ var h='<div class="ex-cert"><div class="ex-seal">🎓</div><small>مدار لغة</small><h3>شهادة إتمام تعليمية</h3><p style="line-height:1.9">تشهد هذه الوثيقة أن<br><b style="font-size:1.15rem">'+E(name)+'</b><br>أكمل اختباراً تجريبياً في قسم الاختبارات العالمية</p>'+
   '<p><b>'+E(t.ar)+' — '+E(t.en)+'</b><br>'+E(last.mockName||'')+'<br>النتيجة التقديرية: <b>'+E(last.band)+'</b> · المستوى وفق CEFR: <b>'+E(last.cefr)+'</b></p>'+
   '<p style="font-size:.82rem;opacity:.8">'+arDate(last.at)+'</p>'+
   '<small>هذه شهادة إتمام تعليمية داخل التطبيق فقط، وليست شهادة معتمدة دولياً ولا نتيجة رسمية لأي اختبار. النتائج تقديرية للتدريب.</small></div>';
