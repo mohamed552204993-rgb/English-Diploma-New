@@ -30,7 +30,19 @@ VERSION = "2026.12.30.1"
 VM = {"female": ("Ruth", "generative"), "male": ("Stephen", "generative"),
       "child-female": ("Ivy", "neural"), "child-male": ("Justin", "neural"),
       "youth-female": ("Kimberly", "neural"), "youth-male": ("Kevin", "neural"),
-      "elder-female": ("Joanna", "neural"), "elder-male": ("Matthew", "neural")}
+      "elder-female": ("Joanna", "neural"), "elder-male": ("Matthew", "neural"),
+      "female-danielle": ("Danielle", "generative"),
+      "female-salli": ("Salli", "generative"),
+      "female-tiffany": ("Tiffany", "generative"),
+      "male-nate": ("Nate", "generative"),
+      "male-kenneth": ("Kenneth", "generative"),
+      "male-matthew": ("Matthew", "generative"),
+      "child-female-kimberly": ("Kimberly", "neural"),
+      "child-male-kevin": ("Kevin", "neural"),
+      "youth-female-kendra": ("Kendra", "neural"),
+      "youth-male-joey": ("Joey", "neural"),
+      "elder-female-danielle": ("Danielle", "generative"),
+      "elder-male-gregory": ("Gregory", "neural")}
 TITLES = {"A1": "المستوى A1", "A2": "المستوى A2", "B1": "المستوى B1",
           "B2": "المستوى B2", "C1": "المستوى C1", "C2": "المستوى C2",
           "general": "الصوتيات العامة", "placement": "صوتيات اختبار تحديد المستوى"}
