@@ -37907,4 +37907,518 @@ function queueSummary(q){return q.map(function(x){return{id:x.id,kind:x.kind,lev
 window.__edScreenless={open:open,close:close,buildQueue:function(){return queueSummary(buildQueue(isPro()));},state:function(){return{open:!!root,playing:!!session,paused:!!(session&&session.paused),played:session?session.played:0,skipped:session?session.skipped:0,remaining:remaining(),freeUsed:freeUsed(),level:studentLevel(),queue:queueSummary(session?session.queue:buildQueue(isPro()))};}};
 })();
 </script>
+<!-- ed-mastery-mode-v1: additive layer only; existing UI/functions unchanged.
+     «وضع الإتقان» (Mohammed 2027-01-02): after completing a lesson, repeat
+     that lesson's own auto-graded questions shuffled, no translation, no
+     hints, no per-question feedback, timed (30s/question). >=90% earns a
+     gold star on the lesson + 25 XP once per lesson. Errors go to
+     «دفتر أخطائي». Pro feature with one free trial lesson in total.
+     No energy deduction, no AI, no new content, stored audio only. -->
+<style id="ed-mastery-css">
+#edMastery{position:fixed;inset:0;z-index:100070;background:rgba(15,23,42,.55);display:flex;align-items:flex-end;justify-content:center;padding:14px;box-sizing:border-box}
+#edMastery .edm-sheet{width:min(100%,480px);max-height:94dvh;overflow:auto;background:var(--paper,#fff);color:var(--ink,#172033);border:1px solid var(--line,#dbe2ea);border-radius:22px;padding:18px;box-sizing:border-box;box-shadow:0 18px 50px rgba(0,0,0,.28)}
+#edMastery h2{margin:0 0 6px;font-size:1.25rem}
+#edMastery p{line-height:1.85;margin:6px 0}
+#edMastery .edm-meta{opacity:.85;text-align:center}
+#edMastery .edm-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+#edMastery .edm-timer{font-weight:900;font-size:1.15rem;padding:4px 14px;border-radius:999px;background:var(--paper-2,#f6f8fb);border:1px solid var(--line,#dbe2ea)}
+#edMastery .edm-timer.low{color:#b91c1c;border-color:#fca5a5}
+#edMastery .edm-bar{height:10px;border-radius:999px;background:var(--paper-2,#eef2f7);overflow:hidden;margin:8px 0 14px}
+#edMastery .edm-bar i{display:block;height:100%;background:linear-gradient(90deg,#f59e0b,#f97316);border-radius:999px;transition:width .25s}
+#edMastery .edm-q{font-size:1.12rem;font-weight:700;line-height:1.8;margin:10px 0}
+#edMastery .edm-opts{display:grid;gap:10px;margin:14px 0}
+#edMastery .edm-opt{min-height:52px;text-align:start;padding:12px 14px;border-radius:14px;border:2px solid var(--line,#dbe2ea);background:var(--paper,#fff);color:var(--ink,#172033);font-size:1.05rem;cursor:pointer;box-sizing:border-box;width:100%}
+#edMastery .edm-opt.sel{border-color:#f59e0b;background:rgba(245,158,11,.14);font-weight:800}
+#edMastery .edm-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+#edMastery .edm-actions .dsbtn{flex:1 1 120px;min-height:52px}
+#edMastery .edm-wide{width:100%;min-height:54px}
+#edMastery .edm-input{width:100%;min-height:54px;padding:12px 14px;border-radius:14px;border:2px solid var(--line,#dbe2ea);background:var(--paper,#fff);color:var(--ink,#172033);font-size:1.1rem;box-sizing:border-box}
+#edMastery .edm-slots,#edMastery .edm-bank{display:flex;gap:8px;flex-wrap:wrap;min-height:52px;padding:10px;border:1px dashed var(--line,#dbe2ea);border-radius:14px;margin:10px 0;box-sizing:border-box}
+#edMastery .edm-chip{min-height:44px;padding:8px 14px;border-radius:999px;border:2px solid var(--line,#dbe2ea);background:var(--paper-2,#f6f8fb);color:var(--ink,#172033);font-size:1.02rem;cursor:pointer}
+#edMastery .edm-chip.used{opacity:.35}
+#edMastery .edm-big{font-size:2.6rem;font-weight:900;text-align:center;margin:8px 0}
+#edMastery .edm-star{font-size:3rem;text-align:center;line-height:1.2}
+.edm-open-btn{display:block;width:100%;margin-top:12px;min-height:52px;border:none;border-radius:14px;background:linear-gradient(145deg,#f59e0b,#f97316);color:#fff;font-size:1.05rem;font-weight:900;cursor:pointer;box-shadow:0 5px 0 rgba(180,83,9,.35)}
+.edm-path-btn{display:inline-block;margin-top:6px;min-height:36px;padding:4px 12px;border:none;border-radius:999px;background:linear-gradient(145deg,#f59e0b,#f97316);color:#fff;font-size:.85rem;font-weight:900;cursor:pointer}
+.edm-path-btn.done{background:linear-gradient(145deg,#fbbf24,#d97706)}
+.edm-gold{position:absolute;top:-8px;inset-inline-start:-8px;z-index:4;width:30px;height:30px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fde68a,#f59e0b);color:#92400e;display:flex;align-items:center;justify-content:center;font-size:1rem;box-shadow:0 3px 8px rgba(180,83,9,.45);pointer-events:none}
+@media(max-width:380px){#edMastery{padding:8px}#edMastery .edm-sheet{padding:14px;border-radius:18px}}
+</style>
+<script id="ed-mastery-js">
+(function(){'use strict';if(window.__edMastery)return;
+var XP_AWARD=25,SEC_PER_Q=30,PASS=0.9,TRIAL_LS='ed-mastery-trial-v1';
+var root=null,session=null,audio=null,decorating=false;
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function strip(t){return String(t==null?'':t).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();}
+function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t;}return a;}
+function isPro(){try{return window.__edIsPro===true||(typeof window.__edIsPro==='function'&&window.__edIsPro())||!!(window.__edProGate&&window.__edProGate.isPro&&window.__edProGate.isPro());}catch(e){return false;}}
+function isAdmin(){try{
+  var sess=JSON.parse(localStorage.getItem('dipl-en-sess')||'null');
+  var tail=sess&&sess.access_token?String(sess.access_token).slice(-24):'';
+  if(!tail)return false;
+  var j=JSON.parse(localStorage.getItem('ed-ai-admin-v1')||'null');
+  return !!(j&&j.t===tail&&j.a);
+}catch(e){return false;}}
+function allowed(){return isPro()||isAdmin();}
+function store(){try{
+  if(typeof S!=='undefined'){
+    if(!S.mastery||typeof S.mastery!=='object')S.mastery={};
+    var m=S.mastery;
+    if(!m.stars)m.stars={};if(!m.xp)m.xp={};if(!m.best)m.best={};if(!m.attempts)m.attempts={};
+    return m;
+  }
+}catch(e){}return {stars:{},xp:{},best:{},attempts:{}};}
+function persist(){try{if(typeof save==='function')save();}catch(e){}}
+function trialUsed(){try{if(store().trialUsed)return true;}catch(e){}
+  try{return !!JSON.parse(localStorage.getItem(TRIAL_LS)||'null');}catch(e){return false;}}
+function consumeTrial(lid){var m=store();m.trialUsed=true;m.trialLesson=lid;m.trialAt=Date.now();persist();
+  try{localStorage.setItem(TRIAL_LS,JSON.stringify({lesson:lid,at:Date.now()}));}catch(e){}}
+function lessonDone(lid){try{return Number(S.done&&S.done[lid])>=0.6;}catch(e){return false;}}
+function lessonOf(lid){try{return (typeof byId!=='undefined'&&byId[lid])||null;}catch(e){return null;}}
+
+/* ---- questions: the lesson's own auto-graded questions only ---- */
+var INCLUDE={mc:1,listen:1,order:1,type:1,dict:1};
+function buildQuestions(L){
+  var all=[],excluded={};
+  try{all=lessonExercises(L)||[];}catch(e){all=[];}
+  var qs=[];
+  all.forEach(function(x){
+    if(!x||!INCLUDE[x.t]){if(x&&x.t)excluded[x.t]=(excluded[x.t]||0)+1;return;}
+    var c={};for(var k in x)c[k]=x[k];c._ord=null;c._bank=null;c._lid=L.id;
+    if((c.t==='mc'||c.t==='listen')&&(!Array.isArray(c.o)||c.o.length<2||typeof c.a!=='number'))return;
+    if((c.t==='order'||c.t==='type'||c.t==='dict')&&!c.s)return;
+    qs.push(c);
+  });
+  return {qs:shuffle(qs),excluded:excluded};
+}
+/* ---- stored audio only: cache / public Storage object / embedded clip.
+        This layer never calls the TTS function, so a miss cannot generate
+        a new AWS/Gemini clip. ---- */
+function normalize(t){return String(t||'').normalize('NFKC').replace(/[​-‏⁠﻿­]/g,'').replace(/[‘’‛]/g,"'").replace(/[“”]/g,'"').replace(/\s+/g,' ').trim();}
+function sha(text){if(!window.crypto||!crypto.subtle)return Promise.resolve(null);
+  return crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)).then(function(d){
+    return Array.from(new Uint8Array(d)).map(function(b){return b.toString(16).padStart(2,'0');}).join('');}).catch(function(){return null;});}
+function storageUrl(text){return sha('en|Ruth|'+normalize(text)).then(function(hash){
+  if(!hash)return null;
+  var cfg=(window.SUPABASE_CONFIG&&window.SUPABASE_CONFIG.url)||'https://seerwlfzfbiunhghynch.supabase.co';
+  return cfg.replace(/\/$/,'')+'/storage/v1/object/public/tts-audio/v1/Ruth-generative/'+hash+'.mp3';});}
+function withTimeout(p,ms){return Promise.race([p,new Promise(function(r){setTimeout(function(){r(null);},ms);})]);}
+function storedAudioUrl(text){
+  try{var emb=(typeof AUDIO!=='undefined'&&AUDIO[text])||null;
+    if(emb)return Promise.resolve('data:audio/mpeg;base64,'+emb);}catch(e){}
+  var fromCache=Promise.resolve(null);
+  if(window.caches){
+    var base='https://seerwlfzfbiunhghynch.supabase.co/functions/v1/tts?lang=en-US';
+    var keys=[base+'&voice=female&v=8&text='+encodeURIComponent(text),
+              base+'&rate=0.9&voice=female&v=8&text='+encodeURIComponent(text)];
+    fromCache=caches.open('english-diploma-audio-v1').then(function(c){
+      return c.match(keys[0]).then(function(h){return h||c.match(keys[1]);});
+    }).then(function(resp){return resp&&resp.ok?resp.blob().then(function(b){
+      return b&&b.size>100?URL.createObjectURL(b):null;}):null;}).catch(function(){return null;});
+  }
+  return withTimeout(fromCache.then(function(u){
+    if(u)return u;
+    return storageUrl(text).then(function(url){
+      if(!url)return null;
+      return fetch(url,{method:'HEAD',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer'})
+        .then(function(r){return r&&r.ok?url:null;}).catch(function(){return null;});
+    });
+  }),5000);
+}
+function playStored(text,btn){
+  if(btn){btn.disabled=true;btn.textContent='⏳';}
+  storedAudioUrl(text).then(function(u){
+    if(btn){btn.disabled=false;btn.textContent='🔊 استمع';}
+    if(!u){try{if(typeof toast==='function')toast('الصوت غير مخزّن لهذا السؤال.');}catch(e){}return;}
+    try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}
+    if(!audio)audio=new Audio();
+    audio.src=u;var p=audio.play();if(p&&p.catch)p.catch(function(){});
+  });
+}
+/* ---- grading helpers (same tolerance as the lesson renderer) ---- */
+function normAns(v){return String(v||'').toLowerCase().replace(/[.,!?;:"'’‘]/g,'').replace(/\s+/g,' ').trim();}
+function lev(a,b){var m=a.length,n=b.length,d=[],i,j;
+  for(i=0;i<=m;i++)d[i]=[i];for(j=0;j<=n;j++)d[0][j]=j;
+  for(i=1;i<=m;i++)for(j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+  return d[m][n];}
+function grade(ex,ans){
+  if(ans==null||ans.skipped)return false;
+  if(ex.t==='mc'||ex.t==='listen')return ans.pick===ex.a;
+  if(ex.t==='order'){
+    var words=String(ex.s).split(' ');
+    var got=(ans.picks||[]).map(function(i){return words[i];}).join(' ');
+    if(normAns(got)===normAns(ex.s))return true;
+    var B=normAns(ex.s).split(' '),A=normAns(got);
+    var phrases=['yesterday','tomorrow','today','every day','last night'];
+    for(var i=0;i<phrases.length;i++){var pw=phrases[i].split(' ');
+      if(B.slice(-pw.length).join(' ')===phrases[i]&&A===pw.concat(B.slice(0,-pw.length)).join(' '))return true;}
+    return false;
+  }
+  if(ex.t==='type'||ex.t==='dict'){
+    var a=normAns(ans.val),t=normAns(ex.s);
+    if(!a)return false;
+    if(a===t)return true;
+    if((ex.alts||[]).some(function(x){return normAns(x)===a;}))return true;
+    if(t.indexOf(' ')<0&&t.length>=5&&a.length===t.length&&lev(a,t)===1)return true;
+    return false;
+  }
+  return false;
+}
+/* ---- error notebook: same entry shape as the lesson capture layer ---- */
+function ebHash(s){var n=5381;for(var i=0;i<String(s).length;i++)n=((n*33)^String(s).charCodeAt(i))>>>0;return 'e'+n.toString(36);}
+function addToErrBook(ex){
+  try{
+    if(typeof S==='undefined')return;
+    if(!S.errBook||typeof S.errBook!=='object')S.errBook={items:{},gone:{}};
+    if(!S.errBook.items)S.errBook.items={};
+    if(!S.errBook.gone)S.errBook.gone={};
+    var entry=null;
+    if((ex.t==='mc'||ex.t==='listen')&&ex.o&&typeof ex.a==='number'){
+      entry={kind:'mc',src:'وضع الإتقان',
+        text:ex.t==='listen'?'استمع ثم اختر الكلمة التي سمعتها':strip(ex.q),
+        options:ex.o.slice(),answer:ex.o[ex.a],why:strip(ex.why||''),say:ex.say||''};
+    }else if(ex.t==='order'&&ex.s){
+      entry={kind:'order',src:'وضع الإتقان',text:strip(ex.q),answer:ex.s,why:strip(ex.why||'')};
+    }else if((ex.t==='type'||ex.t==='dict')&&ex.s){
+      entry={kind:'type',src:'وضع الإتقان',
+        text:ex.t==='dict'?'اسمع الجملة ثم اكتبها بالإنجليزية':strip(ex.q),
+        answer:ex.s,alts:ex.alts||null,why:strip(ex.why||''),say:ex.say||''};
+    }
+    if(!entry||!strip(entry.text)||!strip(entry.answer))return;
+    var id=ebHash(entry.text+'|'+(entry.answer||''));
+    var old=S.errBook.items[id];
+    var now=Math.max(Date.now(),(S.errBook.gone[id]||0)+1);
+    S.errBook.items[id]={id:id,kind:entry.kind,text:entry.text,
+      options:entry.options||null,answer:entry.answer||'',why:entry.why||'',
+      say:entry.say||'',alts:entry.alts||null,src:entry.src,
+      n:(old?old.n||0:0)+1,days:[],t:now,first:old?old.first||now:now};
+  }catch(e){}
+}
+/* ---- UI ---- */
+function fmt(sec){sec=Math.max(0,Math.ceil(sec));return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');}
+function bodyEl(){return root?root.querySelector('.edm-body'):null;}
+function ensureRoot(){
+  if(root)return root;
+  root=document.createElement('div');root.id='edMastery';
+  root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');
+  root.setAttribute('aria-label','وضع الإتقان');
+  root.innerHTML='<div class="edm-sheet"><h2>🏆 وضع الإتقان</h2><div class="edm-body"></div></div>';
+  document.body.appendChild(root);
+  root.addEventListener('click',function(e){if(e.target===root&&!session)close();});
+  return root;
+}
+function close(){stopTimer();session=null;
+  if(audio){try{audio.pause();}catch(e){}}
+  if(root){root.remove();root=null;}decorate();}
+function stopTimer(){if(session&&session.timer){clearInterval(session.timer);session.timer=0;}}
+function showLocked(L){
+  ensureRoot();
+  bodyEl().innerHTML=
+    '<p>🏆 <b>وضع الإتقان</b> تحدّي الدرس الذهبي: أسئلة الدرس نفسها مخلوطة، بدون ترجمة وبدون تلميحات، ومع مؤقّت. 90% أو أكثر = نجمة ذهبية على الدرس و'+XP_AWARD+' XP مرة واحدة.</p>'+
+    '<p>استخدمت تجربتك المجانية لدرس واحد، ووضع الإتقان بعدها للاحترافي (20 ريالاً شهرياً) بلا حد للدروس.</p>'+
+    '<div class="edm-actions"><button type="button" class="dsbtn" id="edmUpgrade">⭐ الاحترافي</button>'+
+    '<button type="button" class="dsbtn ghost" id="edmClose">إغلاق</button></div>';
+  root.querySelector('#edmClose').onclick=close;
+  root.querySelector('#edmUpgrade').onclick=function(){
+    close();
+    try{if(window.__edProGate&&window.__edProGate.upgrade)window.__edProGate.upgrade();
+      else if(typeof toast==='function')toast('وضع الإتقان ميزة احترافية ⭐');}catch(e){}
+  };
+}
+function open(lid){
+  var L=lessonOf(lid);
+  ensureRoot();
+  if(!L){bodyEl().innerHTML='<p>تعذّر فتح هذا الدرس.</p><button type="button" class="dsbtn edm-wide" id="edmClose">إغلاق</button>';
+    root.querySelector('#edmClose').onclick=close;return;}
+  if(!lessonDone(lid)){
+    bodyEl().innerHTML='<p>أكمل درس «'+esc(L.ar||L.en||'')+'» أولاً، وبعدها يفتح لك وضع الإتقان 🏆</p>'+
+      '<button type="button" class="dsbtn edm-wide" id="edmClose">إغلاق</button>';
+    root.querySelector('#edmClose').onclick=close;return;}
+  if(!allowed()&&trialUsed()){showLocked(L);return;}
+  bodyEl().innerHTML='<p class="edm-meta">نجهّز أسئلة الدرس…</p>';
+  var built=buildQuestions(L);
+  /* listening/dictation questions need stored audio; exclude any whose
+     clip is not stored instead of generating a new one */
+  var checks=built.qs.map(function(ex){
+    if(ex.t==='listen'||ex.t==='dict'){
+      return storedAudioUrl(ex.say||ex.s).then(function(u){ex._audioUrl=u;return !!u;});
+    }
+    return Promise.resolve(true);
+  });
+  Promise.all(checks).then(function(keep){
+    if(!root)return;
+    var qs=built.qs.filter(function(_,i){return keep[i];});
+    var audioExcluded=built.qs.length-qs.length;
+    var m=store(),starred=!!m.stars[lid];
+    if(qs.length<3){
+      bodyEl().innerHTML='<p>أسئلة هذا الدرس القابلة للتصحيح التلقائي قليلة، فلا يصلح لوضع الإتقان الآن. ما استُهلكت تجربتك المجانية.</p>'+
+        '<button type="button" class="dsbtn edm-wide" id="edmClose">إغلاق</button>';
+      root.querySelector('#edmClose').onclick=close;return;}
+    var trial=!allowed();
+    bodyEl().innerHTML=
+      '<p><b>'+esc(L.level||'')+' · '+esc(L.ar||L.en||'')+'</b>'+(starred?' · ⭐ متقن':'')+'</p>'+
+      '<p>'+qs.length+' سؤالًا من أسئلة الدرس نفسها، مخلوطة الترتيب، <b>بدون ترجمة وبدون تلميحات</b>، ولا تظهر النتيجة إلا في النهاية.</p>'+
+      '<p>⏱️ الوقت: <b>'+fmt(qs.length*SEC_PER_Q)+'</b> ('+SEC_PER_Q+' ثانية للسؤال). عند انتهائه تُسلَّم المحاولة تلقائيًا وغير المجاب يُحسب خطأ.</p>'+
+      '<p>⭐ <b>90% أو أكثر</b> = نجمة ذهبية على الدرس'+(m.xp[lid]?' (أخذت XP الإتقان من قبل)':' و<b>+'+XP_AWARD+' XP</b> مرة واحدة فقط')+'. أخطاؤك تروح دفتر أخطائي. بدون خصم طاقة.</p>'+
+      (audioExcluded?'<p class="edm-meta">استُبعد '+audioExcluded+' سؤال استماع لأن صوته غير مخزّن، ولا نولّد صوتًا جديدًا.</p>':'')+
+      (trial?'<p>🎁 هذه <b>تجربتك المجانية الوحيدة</b> لدرس واحد؛ تُستهلك عند بدء المحاولة حتى لو أوقفتها، وبعدها وضع الإتقان للاحترافي.</p>'
+            :'<p class="edm-meta">أنت احترافي: وضع الإتقان مفتوح لكل دروسك المكتملة.</p>')+
+      '<div class="edm-actions"><button type="button" class="dsbtn" id="edmStart">🏆 ابدأ وضع الإتقان</button>'+
+      '<button type="button" class="dsbtn ghost" id="edmClose">إلغاء</button></div>';
+    root.querySelector('#edmClose').onclick=close;
+    root.querySelector('#edmStart').onclick=function(){start(L,qs,trial);};
+  });
+}
+function start(L,qs,trial){
+  if(trial)consumeTrial(L.id);
+  session={lid:L.id,lesson:L,qs:qs,i:0,ans:{},deadline:Date.now()+qs.length*SEC_PER_Q*1000,
+           timer:0,finished:false,trial:trial};
+  session.timer=setInterval(tick,250);
+  renderQ();
+}
+function remaining(){return session?Math.max(0,(session.deadline-Date.now())/1000):0;}
+function tick(){
+  if(!session||session.finished)return;
+  var el=root&&root.querySelector('#edmTimer');
+  if(el){el.textContent='⏱️ '+fmt(remaining());el.classList.toggle('low',remaining()<=30);}
+  if(remaining()<=0)finish(true);
+}
+function cleanQ(html){
+  /* question text only: no speak-on-tap, no translation controls */
+  return String(html||'').replace(/class="([^"]*)"/g,function(_,c){
+    return 'class="'+c.split(/\s+/).filter(function(x){return x!=='say';}).join(' ')+'"';});
+}
+function renderQ(){
+  if(!session||!root)return;
+  var ex=session.qs[session.i],n=session.qs.length;
+  var head='<div class="edm-head"><b>سؤال '+(session.i+1)+' من '+n+'</b>'+
+    '<span class="edm-timer" id="edmTimer">⏱️ '+fmt(remaining())+'</span></div>'+
+    '<div class="edm-bar"><i style="width:'+Math.round(100*session.i/n)+'%"></i></div>';
+  var main='';
+  if(ex.t==='mc'||ex.t==='listen'){
+    var ord=ex._ord||(ex._ord=shuffle(ex.o.map(function(_,i){return i;})));
+    main=(ex.t==='listen'
+      ?'<div class="edm-q">استمع ثم اختر الكلمة التي سمعتها</div>'+
+       '<button type="button" class="dsbtn edm-wide" id="edmPlay">🔊 استمع</button>'
+      :'<div class="edm-q" dir="auto">'+cleanQ(ex.q)+'</div>')+
+      '<div class="edm-opts">'+ord.map(function(i){
+        return '<button type="button" class="edm-opt" dir="auto" data-edm-pick="'+i+'">'+esc(ex.o[i])+'</button>';
+      }).join('')+'</div>';
+  }else if(ex.t==='order'){
+    var words=String(ex.s).split(' ');
+    if(!ex._bank){var b,tries=0;do{b=shuffle(words.map(function(_,i){return i;}));tries++;}
+      while(b.every(function(v,i){return v===i;})&&tries<10);ex._bank=b;}
+    main='<div class="edm-q" dir="auto">رتّب الكلمات لتكوّن الجملة:<br><b>'+esc(strip(ex.q))+'</b></div>'+
+      '<div class="edm-slots" id="edmSlots" dir="ltr"></div>'+
+      '<div class="edm-bank" id="edmBank" dir="ltr">'+ex._bank.map(function(i){
+        return '<button type="button" class="edm-chip" data-edm-word="'+i+'">'+esc(words[i])+'</button>';
+      }).join('')+'</div>'+
+      '<button type="button" class="dsbtn ghost" id="edmClear">مسح</button>';
+  }else{ /* type / dict */
+    main=(ex.t==='dict'
+      ?'<div class="edm-q">اسمع الجملة ثم اكتبها بالإنجليزية</div>'+
+       '<button type="button" class="dsbtn edm-wide" id="edmPlay">🔊 استمع</button>'
+      :'<div class="edm-q" dir="auto">'+cleanQ(ex.q)+'</div>')+
+      '<input type="text" class="edm-input" id="edmInput" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type in English">';
+  }
+  bodyEl().innerHTML=head+main+
+    '<div class="edm-actions"><button type="button" class="dsbtn" id="edmNext" disabled>'+
+    (session.i+1>=n?'إنهاء وتسليم':'التالي')+'</button>'+
+    '<button type="button" class="dsbtn ghost" id="edmSkip">تخطي السؤال</button>'+
+    '<button type="button" class="dsbtn ghost" id="edmQuit">إيقاف المحاولة</button></div>';
+  var next=root.querySelector('#edmNext');
+  var current=null;
+  function setAns(a){current=a;next.disabled=!a;}
+  if(ex.t==='mc'||ex.t==='listen'){
+    root.querySelectorAll('[data-edm-pick]').forEach(function(btn){
+      btn.onclick=function(){
+        root.querySelectorAll('[data-edm-pick]').forEach(function(x){x.classList.remove('sel');});
+        btn.classList.add('sel');
+        setAns({pick:Number(btn.getAttribute('data-edm-pick'))});
+      };
+    });
+  }else if(ex.t==='order'){
+    var picks=[],words2=String(ex.s).split(' ');
+    var slots=root.querySelector('#edmSlots'),bank=root.querySelector('#edmBank');
+    function draw(){
+      slots.innerHTML=picks.length?picks.map(function(bi,k){
+        return '<button type="button" class="edm-chip" data-edm-slot="'+k+'">'+esc(words2[bi])+'</button>';
+      }).join(''):'<span style="opacity:.7">اضغط على الكلمات بالترتيب</span>';
+      bank.querySelectorAll('[data-edm-word]').forEach(function(btn){
+        btn.classList.toggle('used',picks.indexOf(Number(btn.getAttribute('data-edm-word')))>=0);
+      });
+      slots.querySelectorAll('[data-edm-slot]').forEach(function(btn){
+        btn.onclick=function(){picks.splice(Number(btn.getAttribute('data-edm-slot')),1);draw();};
+      });
+      setAns(picks.length===words2.length?{picks:picks.slice()}:null);
+    }
+    bank.querySelectorAll('[data-edm-word]').forEach(function(btn){
+      btn.onclick=function(){var i=Number(btn.getAttribute('data-edm-word'));
+        if(picks.indexOf(i)<0){picks.push(i);draw();}};
+    });
+    root.querySelector('#edmClear').onclick=function(){picks=[];draw();};
+    draw();
+  }else{
+    var inp=root.querySelector('#edmInput');
+    inp.addEventListener('input',function(){
+      setAns(inp.value.trim()?{val:inp.value}:null);});
+    inp.addEventListener('keydown',function(e){
+      if(e.key==='Enter'&&!next.disabled)next.onclick();});
+    setTimeout(function(){try{inp.focus();}catch(e){}},60);
+  }
+  var play=root.querySelector('#edmPlay');
+  if(play)play.onclick=function(){
+    if(ex._audioUrl){try{if(typeof edStopAudio==='function')edStopAudio();}catch(e){}
+      if(!audio)audio=new Audio();audio.src=ex._audioUrl;
+      var p=audio.play();if(p&&p.catch)p.catch(function(){});}
+    else playStored(ex.say||ex.s,play);
+  };
+  next.onclick=function(){
+    if(!current)return;
+    session.ans[session.i]=current;advance();
+  };
+  root.querySelector('#edmSkip').onclick=function(){
+    session.ans[session.i]={skipped:true};advance();};
+  root.querySelector('#edmQuit').onclick=function(){
+    stopTimer();var lid=session.lid;session=null;
+    bodyEl().innerHTML='<p>أوقفت المحاولة، فلا نجمة ولا XP هذه المرة.'+
+      (trialUsed()&&!allowed()?' تجربتك المجانية استُهلكت عند البدء.':'')+'</p>'+
+      '<div class="edm-actions"><button type="button" class="dsbtn" id="edmClose">إغلاق</button></div>';
+    root.querySelector('#edmClose').onclick=close;decorate();};
+  tick();
+}
+function advance(){
+  if(!session)return;
+  session.i++;
+  if(session.i>=session.qs.length)finish(false);
+  else{renderQ();try{root.querySelector('.edm-sheet').scrollTop=0;}catch(e){}}
+}
+function finish(timedOut){
+  if(!session||session.finished)return;
+  session.finished=true;stopTimer();
+  var lid=session.lid,n=session.qs.length,ok=0,errors=0,unanswered=0;
+  session.qs.forEach(function(ex,i){
+    var ans=session.ans[i];
+    var good=grade(ex,ans);
+    if(good)ok++;else{errors++;if(!ans||ans.skipped)unanswered++;addToErrBook(ex);}
+    try{if(typeof noteAns==='function')noteAns(ex,good,lid);}catch(e){}
+  });
+  var pct=n?ok/n:0,pass=pct>=PASS;
+  var m=store();
+  m.attempts[lid]=(m.attempts[lid]||0)+1;
+  m.best[lid]=Math.max(Number(m.best[lid])||0,pct);
+  var starNew=false,xpNew=false;
+  if(pass){
+    if(!m.stars[lid]){m.stars[lid]={at:Date.now(),score:pct};starNew=true;}
+    if(!m.xp[lid]){m.xp[lid]=Date.now();xpNew=true;
+      try{if(typeof addXP==='function')addXP(XP_AWARD,'mastery_pass',lid);
+          else if(typeof S!=='undefined')S.xp=(Number(S.xp)||0)+XP_AWARD;}catch(e){}}
+  }
+  persist();
+  try{if(typeof sbPush==='function')sbPush(true);}catch(e){}
+  var need=Math.max(0,Math.ceil(PASS*n)-ok);
+  var doneSession=session;session=null;
+  bodyEl().innerHTML=
+    (pass?'<div class="edm-star">⭐</div>':'')+
+    '<div class="edm-big">'+Math.round(pct*100)+'%</div>'+
+    '<p class="edm-meta">'+ok+' من '+n+' صحيحة'+(timedOut?' · انتهى الوقت وسُلّمت المحاولة تلقائيًا':'')+
+    (unanswered?' · '+unanswered+' بلا إجابة حُسبت خطأ':'')+'</p>'+
+    (pass
+      ?'<p><b>أتقنت الدرس 🏆</b> '+(starNew?'حصلت على النجمة الذهبية على الدرس.':'النجمة الذهبية عندك من قبل.')+
+       (xpNew?' <b>+'+XP_AWARD+' XP</b>':' XP الإتقان أخذته مرة واحدة من قبل، فلا يتكرر.')+'</p>'
+      :'<p>ما وصلت 90% بعد: يلزمك <b>'+need+' إجابة صحيحة إضافية</b> على الأقل للنجمة الذهبية. راجع أخطاءك ثم حاول مجددًا.</p>')+
+    (errors?'<p>📕 راحت '+errors+' من أخطائك إلى دفتر أخطائي.</p>':'<p>بدون أخطاء 🎉</p>')+
+    '<div class="edm-actions">'+
+    (allowed()?'<button type="button" class="dsbtn" id="edmAgain">🏆 إعادة وضع الإتقان</button>':'')+
+    '<button type="button" class="dsbtn '+(allowed()?'ghost':'')+'" id="edmClose">رجوع</button></div>'+
+    (!allowed()?'<p class="edm-meta">كانت هذه تجربتك المجانية؛ إعادة وضع الإتقان وبقية الدروس للاحترافي.</p>':'');
+  root.querySelector('#edmClose').onclick=close;
+  var again=root.querySelector('#edmAgain');
+  if(again)again.onclick=function(){open(lid);};
+  decorate();
+  return {ok:ok,n:n,pct:pct,pass:pass,starNew:starNew,xpNew:xpNew,errors:errors};
+}
+/* ---- entry points: lesson result + challenge node on the path ---- */
+function masteryBtn(lid,cls,label){
+  var b=document.createElement('button');
+  b.type='button';b.className=cls;b.setAttribute('data-ed-mastery',lid);
+  b.textContent=label;return b;
+}
+function decorate(){
+  if(decorating)return;decorating=true;
+  try{
+    var m=store();
+    /* node result card: only when the whole lesson is complete */
+    document.querySelectorAll('.edp-sum').forEach(function(card){
+      if(card.querySelector('[data-ed-mastery]'))return;
+      var lid=null;try{lid=S&&S.last;}catch(e){}
+      if(lid&&lessonDone(lid)){
+        card.appendChild(masteryBtn(lid,'edm-open-btn',
+          m.stars[lid]?'⭐ متقن — إعادة وضع الإتقان 🏆':'🏆 وضع الإتقان'));
+      }
+    });
+    /* classic lesson result */
+    document.querySelectorAll('.sum').forEach(function(card){
+      if(card.querySelector('[data-ed-mastery]'))return;
+      var h2=card.querySelector('h2');
+      if(!h2||!/نتيجة الدرس/.test(h2.textContent||''))return;
+      var lid=null;
+      try{lid=(typeof R!=='undefined'&&R.run&&R.run.lid)||(S&&S.last);}catch(e){}
+      if(lid&&lessonDone(lid)){
+        card.appendChild(masteryBtn(lid,'edm-open-btn',
+          m.stars[lid]?'⭐ متقن — إعادة وضع الإتقان 🏆':'🏆 وضع الإتقان'));
+      }
+    });
+    /* path: gold star + one mastery button per completed lesson,
+       on its challenge (last) node only */
+    document.querySelectorAll('[data-edp-node]').forEach(function(node){
+      var parts=String(node.getAttribute('data-edp-node')||'').split('#');
+      if(parts.length<3||parts[1]!=='challenge')return;
+      var lid=parts[0];
+      if(!lessonDone(lid))return;
+      if(m.stars[lid]&&!node.querySelector('.edm-gold')){
+        var g=document.createElement('span');g.className='edm-gold';
+        g.textContent='★';g.title='أتقنت هذا الدرس';
+        node.appendChild(g);
+        node.setAttribute('aria-label',(node.getAttribute('aria-label')||'')+' · متقن ⭐');
+      }
+      var row=node.closest('.edp-row');
+      var label=row?row.querySelector('.edp-label'):null;
+      if(label&&!label.querySelector('[data-ed-mastery]')){
+        label.appendChild(document.createElement('br'));
+        label.appendChild(masteryBtn(lid,'edm-path-btn'+(m.stars[lid]?' done':''),
+          m.stars[lid]?'⭐ متقن':'🏆 الإتقان'));
+      }
+    });
+  }catch(e){}
+  decorating=false;
+}
+document.addEventListener('click',function(e){
+  var t=e.target&&e.target.closest?e.target.closest('[data-ed-mastery]'):null;
+  if(t){e.preventDefault();e.stopPropagation();open(t.getAttribute('data-ed-mastery'));}
+},true);
+function boot(){
+  decorate();
+  try{new MutationObserver(function(){decorate();})
+    .observe(document.body,{childList:true,subtree:true});}catch(e){}
+  setInterval(decorate,1500);
+}
+if(document.body)boot();else document.addEventListener('DOMContentLoaded',boot);
+window.__edMastery={
+  open:open,close:close,decorate:decorate,
+  state:function(){var m=store();return{
+    open:!!root,playing:!!session,
+    lesson:session?session.lid:null,
+    index:session?session.i:null,
+    total:session?session.qs.length:null,
+    remaining:session?remaining():null,
+    trialUsed:trialUsed(),allowed:allowed(),
+    stars:Object.keys(m.stars||{}),xpLessons:Object.keys(m.xp||{})};},
+  questions:function(lid){var L=lessonOf(lid);if(!L)return null;
+    var b=buildQuestions(L);
+    return {count:b.qs.length,types:b.qs.map(function(x){return x.t;}),excluded:b.excluded};},
+  expire:function(){if(session){session.deadline=Date.now()-1;tick();}}
+};
+})();
+</script>
 </body></html>
