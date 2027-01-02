@@ -427,6 +427,22 @@ const POLLY_VOICE_MAP: Record<string, PollyVoice> = {
   "youth-male": { voice: "Kevin", engine: "neural" },
   "elder-female": { voice: "Joanna", engine: "neural" },
   "elder-male": { voice: "Matthew", engine: "neural" },
+  // Distinct fixed character voices (Mohammed 2027-01-02): each named
+  // character keeps one stable voice inside its gender/age category.
+  // Storage keys use the real Polly voice name, so variants never
+  // overwrite correct existing clips.
+  "female-danielle": { voice: "Danielle", engine: "generative" },
+  "female-salli": { voice: "Salli", engine: "generative" },
+  "female-tiffany": { voice: "Tiffany", engine: "generative" },
+  "male-nate": { voice: "Nate", engine: "generative" },
+  "male-kenneth": { voice: "Kenneth", engine: "generative" },
+  "male-matthew": { voice: "Matthew", engine: "generative" },
+  "child-female-kimberly": { voice: "Kimberly", engine: "neural" },
+  "child-male-kevin": { voice: "Kevin", engine: "neural" },
+  "youth-female-kendra": { voice: "Kendra", engine: "neural" },
+  "youth-male-joey": { voice: "Joey", engine: "neural" },
+  "elder-female-danielle": { voice: "Danielle", engine: "generative" },
+  "elder-male-gregory": { voice: "Gregory", engine: "neural" },
 };
 const POLLY_REGION = "us-east-1";
 
