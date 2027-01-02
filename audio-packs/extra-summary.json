@@ -1,0 +1,84 @@
+{
+ "format": "ed-audio-packs",
+ "version": "2027.01.02.0719",
+ "queue_sig": "ca5d286866db34d8ea61795bb3924ada8970860e27adbc694ca0285f19403a16",
+ "sections": {
+  "exam": 3,
+  "other": 5,
+  "A2": 4,
+  "A1": 18,
+  "general": 2
+ },
+ "packs": [
+  {
+   "pack": "extra-exam",
+   "base": "exam",
+   "title_ar": "تحديث الاختبارات العالمية",
+   "version": "2027.01.02.0719",
+   "fingerprint": "e44abc5350de841ac0ba384204bb9ec2b6e12052d02f7c620c3fb90724984048",
+   "file_count": 3,
+   "clips_bytes": 80916,
+   "missing_count": 0,
+   "file": "audio-extra-exam-e44abc53.edpack",
+   "pack_bytes": 81506,
+   "pack_sha256": "084fb14c3d211f3a45cf45e4896918ad32de316a9bad6ce9ff6597dc8cf63b6d",
+   "url": "https://github.com/mohamed552204993-rgb/English-Diploma-New/releases/download/audio-extra/audio-extra-exam-e44abc53.edpack"
+  },
+  {
+   "pack": "extra-A1",
+   "base": "A1",
+   "title_ar": "تحديث المستوى A1",
+   "version": "2027.01.02.0719",
+   "fingerprint": "df47d0ae18758ebff88514357be2487587bd9c5516cfcad39a208702f47daa09",
+   "file_count": 18,
+   "clips_bytes": 314568,
+   "missing_count": 0,
+   "file": "audio-extra-a1-df47d0ae.edpack",
+   "pack_bytes": 315957,
+   "pack_sha256": "c8fbf969f32548e6193cd7b4e83336b1376102be465168ad27bbed67c6aa747b",
+   "url": "https://github.com/mohamed552204993-rgb/English-Diploma-New/releases/download/audio-extra/audio-extra-a1-df47d0ae.edpack"
+  },
+  {
+   "pack": "extra-A2",
+   "base": "A2",
+   "title_ar": "تحديث المستوى A2",
+   "version": "2027.01.02.0719",
+   "fingerprint": "fe7881601032cc30b5e2816734d9e856cecdda8b0ef5f0de9f93a7fe96831705",
+   "file_count": 4,
+   "clips_bytes": 62960,
+   "missing_count": 0,
+   "file": "audio-extra-a2-fe788160.edpack",
+   "pack_bytes": 63496,
+   "pack_sha256": "416cc7e40be665d407da82a9140327b7de1ba40fe70857bf64d907c0a69cb48a",
+   "url": "https://github.com/mohamed552204993-rgb/English-Diploma-New/releases/download/audio-extra/audio-extra-a2-fe788160.edpack"
+  },
+  {
+   "pack": "extra-general",
+   "base": "general",
+   "title_ar": "تحديث الأساسيات",
+   "version": "2027.01.02.0719",
+   "fingerprint": "7b88b60f3a95c086fc3bde83be28c7abe2d44949506356db768150178f74eb12",
+   "file_count": 2,
+   "clips_bytes": 18088,
+   "missing_count": 0,
+   "file": "audio-extra-general-7b88b60f.edpack",
+   "pack_bytes": 18479,
+   "pack_sha256": "5420041fcb455d190f9e66501a3cf4825327d37bbe1ca52662ed9f8ca87999e7",
+   "url": "https://github.com/mohamed552204993-rgb/English-Diploma-New/releases/download/audio-extra/audio-extra-general-7b88b60f.edpack"
+  },
+  {
+   "pack": "extra-other",
+   "base": "other",
+   "title_ar": "أصوات أخرى",
+   "version": "2027.01.02.0719",
+   "fingerprint": "5eba6fa57d0b0b16d402c0750aa6243c1e07e8df0461ba55f578ae4ce1727dc1",
+   "file_count": 5,
+   "clips_bytes": 178204,
+   "missing_count": 0,
+   "file": "audio-extra-other-5eba6fa5.edpack",
+   "pack_bytes": 178769,
+   "pack_sha256": "c0d7bcb0e98ae1a024bde0af3bcfcf578f56e3a0ec103a7b1539a558122df59e",
+   "url": "https://github.com/mohamed552204993-rgb/English-Diploma-New/releases/download/audio-extra/audio-extra-other-5eba6fa5.edpack"
+  }
+ ]
+}
